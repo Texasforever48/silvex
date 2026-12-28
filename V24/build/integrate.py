@@ -96,6 +96,10 @@ def build_release_helper(engine, resources, work):
     copy_release_files(engine, resources, ("Engine.tar.xz", "Engine.txt"))
     rebuild.toolchain()
     archive = resources / "Engine.tar.xz"
+    if rebuild.optimized():
+        source = regular(engine / f"engine-{package.ENGINE}-source.tar.gz")
+        command(sys.executable, "-I", "-B", package.BASE / "prepare.py", "--ensure", source)
+        archive = None
     stage = work / "worker-build"
     stage.mkdir()
     return package.package(stage, engine_archive=archive)

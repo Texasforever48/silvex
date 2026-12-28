@@ -173,8 +173,10 @@ class Fixture:
             require(args == expected, f"{label}/{stage} unexpected argv {args}")
             values = dict(row.split("=", 1) for row in records(self.root / f"record.{stage}.env"))
             require(values["WINMAC_CONSOLE"] == "series-x" and values["WINMAC_GPU"] == "metal", label)
-            require(Path(values["WINEDLLPATH"].split(":")[0]).resolve() == self.engine / "target/metal",
-                    "Bridge outside the fixture")
+            stock = self.engine / "target/metal"
+            require(Path(values["WINEDLLPATH"].split(":")[0]).resolve() == stock and
+                    Path(values["WINMAC_METAL_DYLIB"]).resolve() == stock / "arm64-unix/winmac_metal.dylib",
+                    "Manual launch must use both engine libraries")
             if stage != "0" and "WINMAC_PREWARM_JOBS" in values:
                 jobs = values["WINMAC_PREWARM_JOBS"]
                 require(values["WINMAC_METAL_COMPILER_JOBS"] == jobs, "Compiler budget lost")

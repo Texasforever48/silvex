@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build V24 Metal for Silvex 2.4.1 with the original 1.3-20 bridge libraries."""
+"""Build V24 Metal for Silvex 2.4.1 with both bridge libraries and their source."""
 import argparse
 import hashlib
 import io
@@ -84,8 +84,20 @@ def helper_hashes():
     return hashes
 
 
+def optimized_sources():
+    sources = rebuild.checked_sources()
+    rebuild.bridge_source()  # Also check the ABI before reusing prebuilt libraries.
+    inputs = ["prepare.py", "patches/README.md", "patches/manifest.json", "patches/render.patch",
+              "bridge-src/README.md", "bridge-src/winmac-family.h", "tests/batch.c", "tests/policy.c",
+              "tests/rt_plan.c", "tests/metal/README.md", "tests/metal/positions.h",
+              "tests/metal/positions.c", "tests/metal/positions.m", "tests/metal/run.py"]
+    return inputs + ["bridge-src/" + key for key in sources]
+
+
 def source_files():
     files = list(PUBLIC) + list(SWIFT)
+    if rebuild.optimized():
+        files += optimized_sources()
     if {p.name for p in (BASE / "app").glob("*.swift")} != {Path(n).name for n in SWIFT}:
         raise ValueError("Check the worker's Swift compilation and source archive list")
     notice = (BASE / "notices/NOTICE").read_text(encoding="utf-8")
@@ -160,9 +172,20 @@ def stock_bridges(archive, work):
     return work / "metal"
 
 
-def package(work, engine_archive):
-    if rebuild.optimized():
-        raise ValueError("This build uses the original engine 1.3-20 bridge.")
+def package(work, verify=False, cached=None, engine_archive=None):
+    optimized = rebuild.optimized()
+    if optimized and engine_archive is not None:
+        raise ValueError("An optimized build cannot import stock bridges.")
+    if not optimized and (engine_archive is None or verify or cached is not None):
+        raise ValueError("Stock mode requires --engine-archive and rejects optimized bridge options.")
+    if cached:
+        # These reference binaries are valid only for the original renderer.
+        # Normal source builds accept new, internally consistent patch manifests.
+        if (rebuild.digest(BASE / "patches/manifest.json") !=
+                "62137b2b5ceccb352094002ad8f8f51e09c383ead361b99dcd5ae323ac8e4475"
+                or rebuild.digest(BASE / "build/winmac-inputs.json") !=
+                "fd2b537266b61d0de554bc897f72eaab5ba64196e9b16c275fe9915fb364b997"):
+            raise ValueError("Bridge inputs changed. Build from source without --verified-metal.")
     hashes = helper_hashes()
     package = work / (NAME + ".app")
     contents = package / "Contents"
@@ -171,7 +194,10 @@ def package(work, engine_archive):
         directory.mkdir(parents=True)
     # Reject missing or changed inputs before invoking a compiler.
     source_archive(resources / "Source.zip")
-    metal = stock_bridges(engine_archive, work)
+    if optimized:
+        metal = cached or rebuild.compile_bridges(work, verify)
+    else:
+        metal = stock_bridges(engine_archive, work)
     (contents / "Info.plist").write_bytes(plistlib.dumps(PLIST))
     shutil.copyfile(BASE / "LICENSE", resources / "LICENSE")
     for name in ("NOTICE", "NOTICE-Silvex", "CHANGES.md"):
@@ -181,9 +207,11 @@ def package(work, engine_archive):
     hashes["profile.json"] = rebuild.digest(resources / "profile.json")
     for arch, name in rebuild.LIBS.items():
         file = frameworks / Path(name).name
+        if cached:
+            rebuild.verify_library(metal / name, arch, verify_reference=True)
         shutil.copyfile(metal / name, file)
         file.chmod(0o755)
-        hashes[name] = rebuild.verify_library(file, arch)
+        hashes[name] = rebuild.verify_library(file, arch, verify or cached is not None)
     (resources / "manifest.json").write_text(json.dumps(hashes, sort_keys=True, indent=2) + "\n")
     swift = ["/usr/bin/swiftc", "-swift-version", "5", "-j", "1", "-whole-module-optimization", "-num-threads", "1", "-Osize", "-target", "arm64-apple-macosx26.4",
              "-module-cache-path", work / "swift-cache", "-file-prefix-map", str(BASE) + "=."]
@@ -225,7 +253,9 @@ def archive(app, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="New directory for the app and ZIP")
-    parser.add_argument("--engine-archive", type=Path, required=True, help="Official engine 1.3-20 Engine.tar.xz.")
+    parser.add_argument("--verify-reference", action="store_true", help="Require the reference V24 Metal bridge hashes.")
+    parser.add_argument("--verified-metal", type=Path, help="Local smoke only. Require both optimized reference libraries.")
+    parser.add_argument("--engine-archive", type=Path, help="Stock mode only. Official engine 1.3-20 Engine.tar.xz.")
     args = parser.parse_args()
     if os.path.lexists(args.output):
         parser.error("Choose a new output directory.")
@@ -236,7 +266,8 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=".package-") as tmp:
         work = Path(tmp)
-        app = package(work, args.engine_archive.expanduser().resolve(strict=True))
+        app = package(work, args.verify_reference, args.verified_metal.resolve() if args.verified_metal else None,
+                      args.engine_archive.expanduser().resolve(strict=True) if args.engine_archive else None)
         finish = work / "finished"
         finish.mkdir()
         archive(app, finish / ARCHIVE)

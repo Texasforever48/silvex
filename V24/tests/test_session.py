@@ -12,8 +12,8 @@ import subprocess
 import tempfile
 
 
-def local(name):
-    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + ".py"))
+def local(name, folder=Path(__file__).resolve().parent):
+    spec = importlib.util.spec_from_file_location(name, folder / (name + ".py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -21,7 +21,9 @@ def local(name):
 
 v = local("verify_install")
 r = local("test_routes")
+rebuild = local("rebuild", Path(__file__).resolve().parents[1] / "build")
 check = v.verify
+DLL = "x86_64-windows/winmac_metal.dll"
 
 
 def read_app(app, temp, flag, *args, reject=False, env=None):
@@ -42,6 +44,25 @@ def read_app(app, temp, flag, *args, reject=False, env=None):
     return p.stdout.strip()
 
 
+def check_bridges(worker, engine, support, release, plan):
+    # An internally consistent stock app must not pass the optimized suite.
+    optimized = rebuild.optimized()
+    check(plan["optimized"] is optimized, "Worker and checkout select different bridges")
+    for name in (v.NATIVE_BRIDGE, v.WINE_BRIDGE):
+        stock = release["pins"]["target/metal/" + name]
+        staged = rebuild.digest(support / "metal" / name)
+        check(rebuild.digest(engine / "target/metal" / name) == stock, "Modified engine library " + name)
+        check(rebuild.digest(worker / "Contents/Frameworks" / Path(name).name) == staged,
+              "Staged library differs from the signed worker " + name)
+        check((staged != stock) == optimized, "Wrong bridge selected for " + name)
+    check(rebuild.digest(support / "metal" / DLL) == release["pins"]["target/metal/" + DLL],
+          "Windows bridge must come from the matching engine")
+    caps = plan["capabilities"]
+    native = optimized and caps["metal4"] and caps["temporal"] and caps["fx4"]
+    check(plan["settings"]["WINMAC_NATIVE_AA"] == ("1" if native else "0"), "Unexpected native AA request")
+    print("PASS automatic bridge pair, matching DLL and native AA policy", flush=True)
+
+
 def record(temp, engine, support, game, report):
     # Mirror just the pinned routing scripts and inert placeholders. The only
     # executable at the final dispatch point is the recorder in test_routes.py.
@@ -54,6 +75,8 @@ def record(temp, engine, support, game, report):
               "Unexpected runtime argv")
         check((engine / "target" / values["BRIDGE_DIR"]).resolve() == support / "metal", "Wrong relative bridge")
         check(values["WINMAC_METAL_DYLIB"] == str(support / "metal" / v.NATIVE_BRIDGE), "Incorrect native bridge")
+        check(values["WINMAC_METAL_DLL"] == "Z:" + str(support / "metal" / DLL).replace("/", "\\"),
+              "Incorrect Windows bridge")
         v.check_session_paths(values, support)
         synthetic = f.engine / "target" / values["BRIDGE_DIR"]
         # Substitute a directory of inert files only. Never execute staged code.
@@ -74,7 +97,7 @@ def record(temp, engine, support, game, report):
         r.check_lighting(final, values["RAYS"] == "1")
         for k in ("WINMAC_METAL4_CMD", "WINMAC_RENDER_SIZE", "WINMAC_OUTPUT", "WINMAC_FRAME_RATE",
                   "WINMAC_METALFX_FG", "WINMAC_NATIVE_AA", "WINMAC_FIDELITYFX_METALFX", "WINMAC_NATIVE_RT_BATCH",
-                  "WINMAC_METAL_RT_POSITIONS_MB", "WINMAC_CPU_BATCH", "WINMAC_METAL_DYLIB"):
+                  "WINMAC_METAL_RT_POSITIONS_MB", "WINMAC_CPU_BATCH", "WINMAC_METAL_DYLIB", "WINMAC_METAL_DLL"):
             check(final.get(k) == values.get(k), name + " changed " + k)
         print("PASS", name, "run --execute <fixture> --console series-x", "bridge", v.NATIVE_BRIDGE)
 
@@ -86,7 +109,7 @@ def main():
     opts = parser.parse_args()
     worker, outer, integrated = v.bundles(opts.app.resolve(strict=True), None)
     check(integrated, "Select the integrated app")
-    v.check_release(worker, outer)
+    release = v.check_release(worker, outer)
     # Exercise the marker check independently of the outer code signature.
     info = v.app_info(outer)
     for marker in (None, False, 1, "true"):
@@ -111,11 +134,6 @@ def main():
         check(settings["WINMAC_RENDER_SIZE"] == settings["WINMAC_OUTPUT"] == "1920x1080", "Scaling changed")
         check(json.loads(read_app(worker, tmp, "--hardware"))["settings"] == settings, "Wrong hardware plan")
         print("PLAN", json.dumps(plan, sort_keys=True), flush=True)
-        for rays in ("0", "1"):
-            out = read_app(worker, tmp, "--shell-plan", env=dict(SILVEX_RAYS=rays, SILVEX_FG="0"))
-            manual = dict(s.split("=", 1) for s in out.splitlines())
-            check(manual["WINMAC_CONSOLE"] == "series-x", "Manual console")
-            check(manual["RAYS"] == (rays if plan["capabilities"]["rayQueries"] else "0"), "Manual ray choice")
         read_app(worker, tmp, "--host-plan", reject=True)
         read_app(worker, tmp, "--silvex-check", reject=True)
         library = tmp / "Fresh" / "Library.json"
@@ -125,12 +143,27 @@ def main():
         actual = next(json.loads(line) for line in report.splitlines() if line.startswith("{"))
         check(actual["settings"] == settings, "Host preflight differs from session")
         read_app(outer, tmp, "--check-v24", "--game", game, "--new-library", library, reject=True)
-        print("PASS host identity, manual RT, first library, no overwrite", flush=True)
+        print("PASS host identity, first library, no overwrite", flush=True)
         v.offline(worker, tmp, "--check-silvex", "--silvex", outer)
         v.offline(worker, tmp, "--check-inputs", "--silvex", outer, "--toolkit", tmp / "missing.dmg", reject=True)
         engine = v.stage(worker, outer, ("--toolkit", opts.toolkit.resolve(strict=True)), tmp)
         base = v.check_staging(worker, tmp, engine, game)
         support = tmp / "V24-Metal-Silvex"
+        check_bridges(worker, engine, support, release, plan)
+        scripts = r.inputs(engine)
+        for rays in ("0", "1"):
+            # Replay the signed helper's actual response through the manual launcher.
+            options = dict(SILVEX_RAYS=rays, SILVEX_FG="0")
+            out = read_app(worker, tmp, "--shell-plan", env=options)
+            fixture = r.Fixture(tmp / ("manual-" + rays), scripts, plan=out)
+            manual = fixture.run("manual stock bridge, rays " + rays, SILVEX_EXPECTED_PLAN=out, **options, **r.STALE)
+            tracing = rays == "1" and plan["capabilities"]["rayQueries"]
+            r.check_lighting(manual, tracing)
+            if tracing:
+                disabled = ("METAL_RT_OVERLAP", "METAL_RT_FAST_TRACE", "METAL_RT_TOP_REFIT",
+                            "NATIVE_RT_BATCH", "RT_PACK", "RT_FLOAT3")
+                check(all(manual["WINMAC_" + key] == "0" for key in disabled),
+                      "Optimized RT scheduling leaked into the stock launcher")
         paths = ("--game", game, "--engine", engine, "--support", support)
         with (support / "launch.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

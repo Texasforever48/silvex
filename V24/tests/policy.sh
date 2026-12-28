@@ -16,4 +16,15 @@ swift=(/usr/bin/swiftc -Onone -j 1 -swift-version 5 -whole-module-optimization -
 "${swift[@]}" tests/Air.swift -o "$work/air"
 "$work/air" app/profile.json
 
-[[ $("$work/matrix" --bridge) == base ]]
+# Select tests using the same compiled mode as the helper. A missing bridge
+# source or test in an optimized build must fail the suite.
+case $("$work/matrix" --bridge) in
+    base) echo "Base bridge. No V24 kernel tests." ;;
+    optimized)
+        for test in batch rt_plan policy; do
+            /usr/bin/clang -O1 -I bridge-src/tools/metal/bridge "tests/$test.c" -o "$work/$test"
+            "$work/$test"
+            sleep 2
+        done ;;
+    *) echo "Unrecognized bridge mode" >&2; exit 1 ;;
+esac

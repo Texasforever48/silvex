@@ -23,8 +23,9 @@ enum Planning {
         return base
     }
 
-    static func resolve(_ hardware: Hardware, manual: Profile = [:]) throws -> SessionPlan {
-        let decision = hardware.plan(try base(), manual: manual, optimized: BridgeMode.optimized)
+    static func resolve(_ hardware: Hardware, manual: Profile = [:],
+                        optimized: Bool = BridgeMode.optimized) throws -> SessionPlan {
+        let decision = hardware.plan(try base(), manual: manual, optimized: optimized)
         if let reason = decision.blocked { throw Issue(reason, reason) }
         guard decision.settings["WINMAC_CONSOLE"] == "series-x" else { throw CocoaError(.fileReadCorruptFile) }
         return decision
@@ -52,7 +53,9 @@ enum Planning {
     static func shell(_ gpu: Hardware, _ options: Profile) throws {
         var manual = ["RAYS":options["SILVEX_RAYS"] == "1" ? "1" : "0"]
         if let fg = options["SILVEX_FG"], ["1","0"].contains(fg) { manual["WINMAC_METALFX_FG"] = fg }
-        let plan = try resolve(gpu, manual:manual)
+        // Play Silvex.command loads the engine's stock libraries. Only the
+        // automatic worker stages the matching pair of optimized libraries.
+        let plan = try resolve(gpu, manual: manual, optimized: false)
         var env = plan.settings
         env["SILVEX_FANLESS"] = gpu.cooling == .fanless ? "1" : "0"
         env["WINMAC_MTL4_FX"] = env["WINMAC_MTL4_FX"] ?? (gpu.fx4 && env["WINMAC_METAL4_CMD"] == "1" ? "1" : "0")

@@ -253,17 +253,21 @@ struct Hardware: Codable {
         func off(_ keys: [String]) { for key in keys { e["WINMAC_" + key] = "0" } }
         let rays = usesRayQueries && e["RAYS"] != "0"
         let queue = usesMetal4 && e["WINMAC_METAL4_CMD"] != "0"
-        // The signed base profile also contains optional renderer settings.
-        // Suppress them explicitly on the stock engine.
-        off(["CPU_BATCH","NATIVE_RT_BATCH","RT_PACK","RT_FLOAT3","DRAW_RUNS","SHORT_STREAM",
-             "POSITION_FIT","NATIVE_SIZE_LOG","METAL_SINGLE_CLAMP"])
-        e["WINMAC_METAL_BOUNDS"] = "1"
-        e["WINMAC_METAL_IR_YIELD"] = family >= 9 ? "1" : "0"
-        e["WINMAC_MTL4_CLAMP_BARRIER"] = "1"
-        // Overlap is on when absent. play-main-mac.sh also defaults to
-        // twelve refits on Apple10. Only explicit zeros suppress both.
-        off(["METAL_RT_OVERLAP","METAL_RT_FAST_TRACE","METAL_RT_TOP_REFIT"])
-        if family == 9 { e["WINMAC_WAIT_FOR_CULL"] = "1" }
+        let batch = optimized && unified && queue && e["WINMAC_CPU_BATCH"] == "1"
+        let fast = batch && fastBatch && rays && e["WINMAC_NATIVE_RT_BATCH"] == "1"
+        if !batch { off(["CPU_BATCH"]) }
+        if !fast {
+            off(["NATIVE_RT_BATCH", "RT_PACK", "RT_FLOAT3", "DRAW_RUNS", "SHORT_STREAM"])
+            e["WINMAC_POSITION_FIT"] = optimized ? "1" : "0"
+            e["WINMAC_METAL_BOUNDS"] = "1"
+            e["WINMAC_METAL_IR_YIELD"] = family >= 9 ? "1" : "0"
+            e["WINMAC_MTL4_CLAMP_BARRIER"] = "1"
+            // Overlap is on when absent. play-main-mac.sh also defaults to
+            // twelve refits on Apple10. Only explicit zeros suppress both.
+            off(["METAL_RT_OVERLAP","METAL_RT_FAST_TRACE","METAL_RT_TOP_REFIT"])
+            if family == 9 { e["WINMAC_WAIT_FOR_CULL"] = "1" }
+        }
+        if !optimized { off(["NATIVE_SIZE_LOG", "METAL_SINGLE_CLAMP"]) }
         if family < 10 || !queue { off(["METAL_NATIVE_LOD_BIAS", "NATIVE_ATOMICS"]) }
         if !queue {
             off(["METAL4_CMD", "MTL4_BLIT_COALESCE", "MTL4_PRESENT_WHEN_DONE", "MTL4_QUEUE_RECOVERY",
