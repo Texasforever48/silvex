@@ -6,9 +6,13 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 launcher="$here/Play Silvex.command"
 pin=c5e5aa9f6ff596ead3bf9637c83151fe4a88ffa1
 source_dir=${WINMAC_ROOT:-"$here/../WinMac-16GB"}
+[[ -d "$source_dir" ]] || { echo "Set WINMAC_ROOT to a local WinMac-16GB checkout." >&2; exit 1; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/wasd-check.XXXXXXXX")
 tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf -- "$tmp"' EXIT
+export HOME="$tmp/home" GIT_ALLOW_PROTOCOL=file
+mkdir "$HOME"
+unset WINMAC_SUPPORT_DIR WINMAC_METAL_CACHE WINMAC_DATA_DIR WINMAC_CONTROLS_FILE SILVEX_OLD_ENGINE WINEPREFIX
 export WINMAC_ROOT="$tmp/WinMac-16GB"
 git clone --quiet --no-hardlinks --no-checkout -- "$source_dir" "$WINMAC_ROOT"
 git -C "$WINMAC_ROOT" checkout --quiet --detach "$pin"
@@ -82,7 +86,7 @@ cat > "$WINMAC_ROOT/tools/macos/winmac.sh" <<'STUB'
 #!/bin/bash
 set -eu
 [[ "$#" == 5 && "$1" == run && "$2" == --execute && "$3" == "$WINMAC_GAME_DIR\\Test.exe" ]]
-[[ "$4" == --console && "$5" == series-s && "$WINMAC_KEYMAP" == pc && -z "$WINMAC_KEYS" ]]
+[[ "$4" == --console && "$5" == series-x && "$WINMAC_KEYMAP" == pc && -z "$WINMAC_KEYS" ]]
 [[ "$WINMAC_OUTPUT" == "$WINMAC_OUTPUT_SIZE" && "$SILVEX_AUDIO_CUSHION_MS" == "${EXPECT_CUSHION:-60}" ]]
 [[ "$WINMAC_AUDIO_PRIORITY$WINMAC_APU_ASYNC$WINMAC_DSP_ASYNC" == "${EXPECT_AUDIO:-111}" && -z "${WINMAC_AUDIO_RT:-}" ]]
 [[ "$WINMAC_SET" == 16gb && "$WINMAC_OUTPUT" == "${EXPECT_OUTPUT:-1920x1080}" && "$WINMAC_METAL_PRESENT_FILTER" == linear ]]
@@ -118,7 +122,7 @@ EXPECT_OUTPUT=1280x720 "$launcher" 4 "$tmp/Local Folder/Test.exe" >/dev/null
 [[ $(cat "$TEST_REPORT.low") == 'title 40' ]]
 rm "$WINMAC_ROOT/.silvex-timing"
 while read -r id expected; do
-  EXPECT_OUTPUT=1280x720 SILVEX_SAVED_ID=1 "$launcher" "$id" "$tmp/Local Folder/Test.exe" >/dev/null
+  WINMAC_CONSOLE=series-s EXPECT_OUTPUT=1280x720 SILVEX_SAVED_ID=1 "$launcher" "$id" "$tmp/Local Folder/Test.exe" >/dev/null
   [[ $(cat "$TEST_REPORT") == "$expected" ]] || { echo "Saved preset $id failed" >&2; exit 1; }
 done <<'SAVED'
 1 0.60 ultralow spatial 0 auto
@@ -171,10 +175,11 @@ STUB
 cat > "$new/tools/macos/repro-native.sh" <<'STUB'
 #!/bin/bash
 set -eu
+[[ "${WINMAC_CONSOLE:-}" == series-x ]]
 if [[ "${WINMAC_PREWARM:-}" == pipelines ]]; then echo x >> "$TEST_REPORT.every"; echo 'a.rpf: 1 of 4 containers (25%), 1 s; all files so far: 0 cached'; echo 'a.rpf: 3 of 9 pipelines to make (33%), 1 s'; echo 'b.rpf: 1 of 2 containers (50%), 2 s; all files so far: 1 cached'; exit "${TEST_EVERY:-0}"; fi
 if [[ "${WINMAC_PREWARM:-}" == recent ]]; then echo ready > "$TEST_REPORT.recent"; exit 1; fi
 [[ "$#" == 1 && "$1" == */Test.exe && "$WINMAC_ONE_PAD$WINMAC_APP" == 11 && "$WINMAC_APP_NAME" == 'Silvex Game' && "$SILVEX_TITLE" == 'Silvex Game' ]]
-[[ "$RAYS$WINMAC_GPU$WINMAC_SET$WINMAC_CONSOLE" == "${EXPECT_RAYS:-0}metal16gbseries-s" && -z "$WINMAC_KEYS" && "$WINMAC_AUDIO_CUSHION_MS" == 60 ]]
+[[ "$RAYS$WINMAC_GPU$WINMAC_SET$WINMAC_CONSOLE" == "${EXPECT_RAYS:-0}metal16gbseries-x" && -z "$WINMAC_KEYS" && "$WINMAC_AUDIO_CUSHION_MS" == 60 ]]
 echo "$WINMAC_OUTPUT ${WINMAC_UPSCALER_MODE:-${WINMAC_RENDER_SCALE}} $WINMAC_METALFX_FG $WINMAC_FG_MULTIPLIER $WINMAC_DRAW_SCALE ${WINMAC_FRAME_RATE:-none}${WINMAC_FRAME_RATE_START:+ start $WINMAC_FRAME_RATE_START}" > "$TEST_REPORT"
 [[ "$WINMAC_METALFX_TEMPORAL_CLAMP" == 1 ]]
 [[ "$WINMAC_MOTION_BLUR$WINMAC_AIM_VIGNETTE" == "${EXPECT_BLUR:-00}" ]]
@@ -217,11 +222,12 @@ every() { TEST_EVERY=$1 SILVEX_FREE_KB=${2:-9000000} SILVEX_PREPARE=all WINMAC_M
 /bin/rm -f "$TEST_REPORT.every"; printf 1.3-8 > "$new/.silvex-prebuilt"
 every 0 7000000 > "$tmp/every.txt"; grep -q "^Less than 8 GB is free" "$tmp/every.txt"; [[ ! -e "$TEST_REPORT.every" ]]
 every 1 > "$tmp/every.txt"; [[ $(grep '^SILVEX_PREPARING' "$tmp/every.txt" | head -4 | tr '\n' ,) == 'SILVEX_PREPARING 0 1,SILVEX_PREPARING 100 1000,SILVEX_PREPARING 599 1000,SILVEX_PREPARING 1 1,' ]]; grep -qx 'SILVEX_PREPARING 1 1' "$tmp/every.txt"
-every 0 >/dev/null; every 0 > "$tmp/every.txt"
-[[ $(grep -c x "$TEST_REPORT.every") == 2 && -e "$tmp/Metal Cache/.every-shader-1.3-8" ]] && ! grep -q PREPARING "$tmp/every.txt"
+WINMAC_CONSOLE=series-s every 0 >/dev/null; every 0 > "$tmp/every.txt"
+[[ $(grep -c x "$TEST_REPORT.every") == 2 && -e "$tmp/Metal Cache/.every-shader-1.3-8-series-x-m0-temporal" ]]
+if grep -q PREPARING "$tmp/every.txt"; then echo 'Unchanged shaders prepared twice' >&2; exit 1; fi
 # Ray tracing is opt-in and has shaders of its own, made once beside the others.
 EXPECT_RAYS=1 SILVEX_RAYS=1 every 0 >/dev/null; EXPECT_RAYS=1 SILVEX_RAYS=1 every 0 >/dev/null; every 0 >/dev/null
-[[ $(grep -c x "$TEST_REPORT.every") == 3 && -e "$tmp/Metal Cache/.every-shader-1.3-8-rays" ]]
+[[ $(grep -c x "$TEST_REPORT.every") == 3 && -e "$tmp/Metal Cache/.every-shader-1.3-8-series-x-m0-temporal-rays" ]]
 EXPECT_BLUR=11 SILVEX_MOTION_BLUR=1 SILVEX_AIM_SHADE=1 next 7 "$tmp/Local Folder/Test.exe" >/dev/null
 /bin/rm -f "$new/.silvex-prebuilt"
 for bad in SILVEX_SCREEN_SCALE=2 SILVEX_PRESENT_HZ=35 SILVEX_FG=2 SILVEX_SCALE=101 SILVEX_OUTPUT=4k; do
@@ -294,7 +300,7 @@ export GIT_CONFIG_COUNT=1
 export GIT_CONFIG_KEY_0="url.file://$(cd "$source_dir" && pwd -P).insteadOf"
 export GIT_CONFIG_VALUE_0="https://github.com/Dhwaj1108/WinMac-16GB.git"
 install="$here/install.zsh"
-managed="$HOME/Library/Application Support/Silvex/Engines/WinMac-1.2"
+managed="$HOME/Library/Application Support/Silvex-V24-Fork/Engines/WinMac-1.2"
 "$install" --prepare
 "$install" --prepare
 test -f "$managed/.silvex-managed"

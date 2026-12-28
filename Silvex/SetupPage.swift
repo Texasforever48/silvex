@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
+import Combine
 
 struct SetupPage: View {
     @ObservedObject var store: Store
@@ -11,12 +12,22 @@ struct SetupPage: View {
         let linked = store.game?.linked == true
         let saves = store.game?.saves ?? ""
         let modern = store.modernEngine
-        return PageView(title:"Setup",detail:linked ? "This game uses its own launcher." : store.needsEngine ? "Finish the steps below. Silvex then installs its engine by itself." : "Updates keep your games and saves.") {
+        return PageView(title:"Setup",detail:linked ? "This game uses its own launcher." : store.builtInSetup ? "Choose your game and manage local files." : store.needsEngine ? "Finish the steps below. Silvex then installs its engine by itself." : "Updates keep your games and saves.") {
             Text(tr:store.diskSpace).font(.system(size:13)).foregroundStyle(Color.soft)
         } content: {
             Heading("Language","globe")
             Row(title:"Language",detail:"For Silvex itself. Your game keeps its own language.") { LanguageMenu(store:store) }
-            if store.needsEngine { EngineSteps(store:store) } else {
+            if store.builtInSetup {
+                Heading("Engine","cpu.fill")
+                entry("Engine","Included with Silvex. Apple graphics are prepared on first play.") {
+                    if store.integrated { Button(tr("Check Setup")) { store.launch(check:true) } }
+                }.disabled(store.locked)
+                entry("Apple’s Game Porting Toolkit",store.toolkit?.lastPathComponent ?? "Choose the original .dmg from Apple if prompted.") {
+                    Button(tr("Open Page")) { store.openRequirement(.toolkit) }
+                    Button(tr("Choose .dmg")) { store.chooseToolkit() }
+                }.disabled(store.locked)
+                Heading("Game and saves","externaldrive.fill")
+            } else if store.needsEngine { EngineSteps(store:store) } else {
                 Heading("Engine","cpu.fill")
                 if let item = store.requirement, !linked {
                     entry(item.title,item == .toolkit ? (store.toolkit?.lastPathComponent ?? item.help) : item.help) {
@@ -71,9 +82,15 @@ struct SetupPage: View {
                 Button(tr("Choose…")) { store.openSpace() }
             }.disabled(store.locked)
             Heading("About","info.circle.fill")
-            UpdateRow(store:store)
+            if Library.isFork {
+                Row(title:"Silvex \(Dashboard.version)",detail:"Build \(Dashboard.build)") {
+                    Button(tr("About Silvex")) { NSApp.orderFrontStandardAboutPanel(nil) }.glassButton()
+                }
+            } else {
+                UpdateRow(store:store)
+            }
             entry("Setup guide","Requirements, game compatibility and troubleshooting.") {
-                Button(tr("Run Setup Again")) { store.openGuide() }.disabled(store.locked)
+                if !store.builtInSetup { Button(tr("Run Setup Again")) { store.openGuide() }.disabled(store.locked) }
                 Button(tr("Open Guide")) { Links.open(Links.guide) }
             }
             entry("Help","Ask questions in the Silvex group on Telegram.") {

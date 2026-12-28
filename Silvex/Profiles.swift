@@ -9,6 +9,15 @@ enum Output: Int, Codable, CaseIterable {
     var name: String { "\(rawValue)p" }
 }
 
+/// The fixed picture requested by Automatic. The launch plan supplies the
+/// device-dependent settings. A manual preset has its own render-scale limits.
+enum AutomaticPicture {
+    static let output = Output.full
+    static let resolution = "\(output.width) × \(output.rawValue)"
+    static let rate = 24
+    static let summary = "\(resolution) native, \(rate) FPS target, no frame generation"
+}
+
 /// How the frame between two rendered ones is made.
 enum FrameMethod: String, Codable, CaseIterable {
     case flow, fast, motion, metalfx
@@ -38,7 +47,7 @@ struct Graphics: Codable, Equatable {
     var multiplier: Int?
     // MetalFX enlarges the finished picture to the screen's own pixels. On unless turned off.
     var sharpScreen: Bool?
-    // 0 is the game's own Series S water, 2 its most detailed. Nil is 0.
+    // 0 keeps the game's own water, 2 requests its most detailed. Nil is 0.
     var water: Int?
     // The player's own numbers in percent of what the game itself would do. Nil follows the world detail.
     var viewDistance: Int?
@@ -54,7 +63,7 @@ struct Graphics: Codable, Equatable {
     var screenBlur: Bool?
     var darkCorners: Bool?
     var heatHaze: Bool?
-    // The game's own quality levels above Series S. Off unless turned on.
+    // Extra detail for plants and lighting. Off unless turned on.
     var richPlants: Bool?
     var richLight: Bool?
     // How the finished picture is enlarged to the display. Nil is Edge.
@@ -136,7 +145,7 @@ struct Graphics: Codable, Equatable {
         g.steadyForty = true
         return g
     }
-    var making: FrameMethod { method ?? .flow }
+    var making: FrameMethod { FrameMethod.own ? method ?? .flow : .metalfx }
     /// An M5 without a fan holds about 12 rendered frames once it is warm. Four frames shown for each look smoother there
     /// than two, and a limit of 15 fills a 60 Hz screen exactly and leaves the sound its time.
     static var easy = Hardware.fanless && FrameMethod.own
@@ -220,7 +229,9 @@ struct Graphics: Codable, Equatable {
         if fg && frames == 4 && fillScreen == false { env["WINMAC_METALFX_FG_FILL"] = "0" }
         if holdsForty { env["WINMAC_FG_TARGET"] = "40" }
         if isQuick { env["WINMAC_FG_AHEAD"] = "1" }
-        if fg, let method { env["SILVEX_FG_METHOD"] = method.rawValue }
+        // Keep the saved choice when a library moves to another GPU. The
+        // launcher otherwise defaults to Smart, even on a MetalFX-only Mac.
+        if fg, method != nil || !FrameMethod.own { env["SILVEX_FG_METHOD"] = making.rawValue }
         for (name,on) in [("STEADY_EDGES",edges),("SMOOTH_LIGHT",light),("SMOOTH_GLASS",glass)] where on {
             env["SILVEX_\(name)"] = "1"
         }
@@ -307,8 +318,8 @@ extension Library {
         set {
             let id = newValue.base.id
             // Choosing anything by hand ends the automatic choice.
-            if current == nil { defaultPreset = id; defaultGraphics = newValue; defaultAutomatic = nil; return }
-            edit { $0.preset = id; $0.graphics = newValue; $0.automatic = nil }
+            if current == nil { defaultPreset = id; defaultGraphics = newValue; defaultAutomatic = false; return }
+            edit { $0.preset = id; $0.graphics = newValue; $0.automatic = false }
         }
     }
     var input: InputSettings {
@@ -390,7 +401,10 @@ extension Library {
     }
     mutating func endProfile(success:Bool) {
         edit {
-            if success { $0.previous = $0.pendingProfile }
+            if success {
+                $0.previous = $0.pendingProfile
+                $0.previousAutomatic = $0.automatic
+            }
             $0.pendingProfile = nil
         }
     }

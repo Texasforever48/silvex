@@ -3,7 +3,7 @@ import SwiftUI
 
 struct PerformanceView: View {
     @ObservedObject var store:Store
-    private var current:Graphics { store.library.graphics }
+    private var usingSpeedProfile:Bool { !store.integrated && store.library.graphics == store.speedProfile }
     private var latest:RunReport? { store.runs.first }
     private var live:Bool { store.tracking && (store.measuring || !store.benchmark.complete) }
     private var rendered:Double? {
@@ -34,7 +34,12 @@ struct PerformanceView: View {
         }
         if store.missing { return "Shader data is unavailable. Check the engine in Setup." }
         if live { return store.sample == nil ? "Waiting for the first frames." : "Start the test, then go back to the game and play a route you can repeat." }
-        if let last = latest { return last.engine == store.engineBuild ? last.observation : "This run is from an older engine. Test again to compare." }
+        if let last = latest {
+            if (last.automatic == true) != store.integrated || (!store.integrated && last.profile != store.library.graphics) {
+                return "This run used different graphics. Test again to compare."
+            }
+            return last.engine == store.engineBuild ? last.observation : "This run is from an older engine. Test again to compare."
+        }
         return "Play first, then start a test here and go back to the game."
     }
     private func outcome(_ run:RunReport) -> String {
@@ -65,8 +70,8 @@ struct PerformanceView: View {
             Heading("Suggestions","lightbulb.fill")
             Row(title:"Native 40",detail:"Frame generation off and lighter traffic, for the lowest input delay") {
                 if store.game?.beforeOptimization != nil { Button(tr("Undo")) { store.undoPerformance() }.glassButton().disabled(store.locked) }
-                Button(tr(current == store.speedProfile ? "In Use" : "Use")) { store.applyPerformance(store.speedProfile) }.glassButton()
-                    .disabled(store.locked || !store.canTune || current == store.speedProfile)
+                Button(tr(usingSpeedProfile ? "In Use" : "Use")) { store.applyPerformance(store.speedProfile) }.glassButton()
+                    .disabled(store.locked || !store.canTune || usingSpeedProfile)
             }
             if let next = store.suggestion {
                 Row(title:"Try next: \(next.base.name)",detail:next.shortLabel) { Button(tr("Use")) { store.applyPerformance(next) }.glassButton().disabled(store.locked) }
@@ -74,7 +79,7 @@ struct PerformanceView: View {
             Heading("Recent tests","chart.bar.fill")
             if store.runs.isEmpty { Note("Nothing yet. Compare three runs on the same route.") }
             ForEach(store.runs.prefix(6)) { run in
-                Row(title:run.profile.shortLabel,detail:outcome(run) + (run.gpu.map { ", GPU \($0)%" } ?? "")) {
+                Row(title:run.resultLabel,detail:outcome(run) + (run.gpu.map { ", GPU \($0)%" } ?? "")) {
                     Text(tr:"\(number(run.fps)) FPS").font(.system(size:15,weight:.semibold)).monospacedDigit()
                     Text(tr:"1% low \(number(run.low))").font(.system(size:12)).monospacedDigit().foregroundStyle(Color.soft).frame(width:90,alignment:.trailing)
                 }

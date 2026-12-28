@@ -224,8 +224,9 @@ final class SessionLog: @unchecked Sendable {
 
 extension Graphics {
     /// Every setting that changes the picture or the speed, in one line.
-    var summary: String {
-        "\(base.name), \(render) to \(output.name), \(fg ? "\(frames)x frames, \(making.name)" : "no made frames"), limit \(pacing == 0 ? "auto" + (resolvedRate().map { " (\($0))" } ?? "") : String(pacing))"
+    var summary: String { summary(named:base.name) }
+    func summary(named name: String) -> String {
+        "\(name), \(render) to \(output.name), \(fg ? "\(frames)x frames, \(making.name)" : "no made frames"), limit \(pacing == 0 ? "auto" + (resolvedRate().map { " (\($0))" } ?? "") : String(pacing))"
             + ", view \(viewPercent) %, traffic \(trafficPercent) %, crowds \(crowdPercent) %, water \(waterLevel), sharpness \(sharpen)"
             + [(edges,"steady edges"),(light,"smooth light"),(glass,"smooth glass"),(richPlants == true,"rich plants"),(richLight == true,"rich light"),(sharpScreen == false,"no screen scaling"),(longSession,"long session"),(traces,"ray tracing"),(fsr4 == true,"FSR 4"),(scaling != nil,"\(enlarged.rawValue) scaling"),(motionBlur == true,"motion blur"),(fg && frames == 4 && !fills,"no screen filling"),(holdsForty,"steady 40"),(isQuick,"quick response"),(fills && !isQuick,"quick response off"),(upscaler != nil,upscales.name),(extraSharp == true,"extra sharpening")].filter(\.0).map { ", " + $0.1 }.joined()
     }
@@ -244,16 +245,44 @@ extension ProcessInfo.ThermalState {
 }
 
 extension Store {
+    var engineDescription: String {
+        if game?.linked == true { return "linked launcher" }
+        if integrated {
+            return engineBuild.map { "\($0) (included)" } ?? "included, version unavailable"
+        }
+        if let build = engineBuild { return build }
+        return library.engine.isEmpty ? "not installed" : "local build"
+    }
+    var graphicsDescription: String {
+        if integrated {
+            let blur = library.options.sessionMotionBlur == true ? "on" : "off"
+            return "Automatic: \(AutomaticPicture.summary), motion blur \(blur)"
+        }
+        if game?.supportsTuning == false { return "Linked launcher, preset \(library.preset.legacy)" }
+        return (library.automatic ? "Automatic: " : "Manual: ") + library.graphics.summary(named:profileLabel)
+    }
     private var facts: [String] {
         let info = Bundle.main.infoDictionary ?? [:], process = ProcessInfo.processInfo, os = process.operatingSystemVersion
-        return ["Silvex \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?")), engine \(engineBuild ?? "not installed")",
+        return ["Silvex \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?")), engine \(engineDescription)",
                 "\(Hardware.model), \(Hardware.chip), \(Hardware.memory) GB, macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion), \(diskSpace)",
                 "Now \(process.thermalState.word)" + (process.isLowPowerModeEnabled ? ", Low Power Mode is on" : "") + (ram.map { String(format:", %.1f GB memory in use",$0) } ?? "")]
     }
-    func logPlay() {
+    func logPlay(plan: String? = nil) {
         guard !isPreview else { return }
-        log.begin("Game",facts:facts + [(library.automatic ? "Automatic: " : "Graphics: ") + library.graphics.summary,
-                                        "Full screen \(library.options.fullscreen == true ? "on" : "off"), \(cache?.files ?? 0) shaders saved" + (library.oldEngine == nil ? "" : ", saves of an earlier engine folder")] + (activeMods == nil ? [] : ["Mods: " + mods.mods.filter(\.enabled).map { $0.name + ($0.version.map { " " + $0 } ?? "") }.joined(separator:", ")]),game:game?.path)
+        var lines = facts + [graphicsDescription,
+            "Full screen \(library.options.fullscreen == true ? "on" : "off"), \(cache?.files ?? 0) shaders saved" + (library.oldEngine == nil ? "" : ", saves of an earlier engine folder")]
+        // Keep the resolved values and reasons together with the chosen
+        // graphics. Ordinary engine lines are truncated to 400 characters.
+        if let plan {
+            let parts = plan.components(separatedBy:" · ").filter { !$0.isEmpty }
+            let settings = parts.filter { $0.contains("=") }.map { $0.replacingOccurrences(of:"WINMAC_",with:"") }
+            if !settings.isEmpty { lines.append("Session settings · " + settings.joined(separator:" · ")) }
+            lines += parts.filter { !$0.contains("=") }
+        }
+        if activeMods != nil {
+            lines.append("Mods: " + mods.mods.filter(\.enabled).map { $0.name + ($0.version.map { " " + $0 } ?? "") }.joined(separator:", "))
+        }
+        log.begin("Game",facts:lines,game:game?.path)
     }
     func logSetup() {
         guard !isPreview else { return }
@@ -263,10 +292,13 @@ extension Store {
     var logNote: String { heat.word + (Hardware.pressure() > 0 ? ", pressure \(Hardware.pressure())" : "") + ((gpuMean.map { Int($0.rounded()) } ?? gpu).map { ", GPU \($0) %" } ?? "") + (ram.map { String(format:", %.1f GB in use",$0) } ?? "")
         + (steady.map { ($0.memoryLow ? ", memory low" : "") + ($0.level > 0 ? ", saver \($0.level)" : "") } ?? "") }
     func showLog() {
-        let next = isPreview ? Self.exampleLog : log.recent()
+        if isPreview {
+            let example = ["Example session", graphicsDescription]
+            if logLines != example { logLines = example }
+            return
+        }
+        let next = log.recent()
         if next != logLines { logLines = next }
         if tracking || installing, Date().timeIntervalSince(logSaved) > 20 { logSaved = Date(); log.save() }
     }
-    private static let exampleLog = ["Game, 2026-01-01 12:00","Silvex 2.2, engine 1.3","MacBook Air, Apple M5, 16 GB, macOS 27.2.0","Smooth 1080, 832 × 464 to 1080p, 4x frames, limit auto (15)",
-                                     "12:00:04  INFO engine::audio: sound ready, 48000 Hz","12:00:05  INFO engine::metal: frame summary gpu_errors=0","Session ended after 42 min 10 s"]
 }

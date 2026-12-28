@@ -4,8 +4,16 @@
 set -euo pipefail
 umask 077
 here=${0:A:h}
-parent="$HOME/Library/Application Support/Silvex/Engines"
-root="$parent/WinMac-1.3"
+parent="$HOME/Library/Application Support/Silvex-V24-Fork/Engines"
+root="$parent/WinMac-1.3-20"
+session="${parent:h}/session"
+info="${here:h}/Info.plist"
+if [[ "$here" == *.app/Contents/Resources && -f "$info" && ! -L "$info" &&
+      "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$info" 2>/dev/null)" == io.github.zidhuship.Silvex ]]; then
+  parent="$HOME/Library/Application Support/Silvex/Engines"
+  root="$parent/WinMac-1.3"
+  session="${parent:h}"
+fi
 older="$parent/WinMac-1.2" # the engine before this one, only read
 wine="$root/target/wine-cx"
 prefix="$root/target/wineprefix-play"
@@ -127,7 +135,9 @@ step "Starting Wine for the first time"
 log=$(mktemp)
 fresh=1
 [[ ! -d "$prefix" ]] || fresh=0
-"$root/tools/macos/winmac.sh" --version > "$log" 2>&1 &
+# Even --version normally imports old saves. Setup needs only this engine's prefix.
+WINMAC_SUPPORT_DIR="$session" WINMAC_METAL_CACHE="${parent:h}/MetalCache" WINMAC_SAVES_FOLDER=0 \
+  WINE="$wine/bin/wine" WINEPREFIX="$prefix" "$root/tools/macos/winmac.sh" --version > "$log" 2>&1 &
 job=$!
 trap 'kill -TERM $job 2>/dev/null; /bin/rm -f -- "$log"' EXIT
 trap 'exit 1' INT TERM HUP

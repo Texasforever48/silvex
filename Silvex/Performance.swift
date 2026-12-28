@@ -120,14 +120,18 @@ struct RunReport: Codable, Identifiable {
     let shaderTime:Double
     /// The build of the engine that was tested. Nil in runs from before 2.0.
     let engine:String?
+    /// A native run uses the automatic target, irrespective of the preset
+    /// kept in the library for the standard graphics controls.
+    let automatic:Bool?
     /// From engine 1.3-14 on: see Benchmark.
     let perFrame, delay:Double?
     let pressure:Int?
-    init?(_ run:Benchmark, profile:Graphics, engine:String? = nil, date:Date = Date()) {
+    init?(_ run:Benchmark, profile:Graphics, engine:String? = nil, date:Date = Date(), automatic:Bool = false) {
         guard run.complete else { return nil }
         self.date = date
         self.profile = profile
         self.engine = engine
+        self.automatic = automatic ? true : nil
         length = run.length
         fps = run.rendered
         displayed = run.displayed
@@ -142,22 +146,28 @@ struct RunReport: Codable, Identifiable {
         pressure = run.pressureLevel
     }
     var generated:Bool { displayed > fps + 0.0001 }
-    /// With frame generation, the frames the game may render each second when that is less than the target.
-    /// Such a run is measured against its own limit: it could never reach 35.
-    var limit:Int? { profile.fg ? profile.resolvedRate().flatMap { Double($0) < Benchmark.target ? $0 : nil } : nil }
+    var resultLabel:String {
+        automatic == true ? "Automatic · \(AutomaticPicture.output.name) · \(AutomaticPicture.rate) FPS · FG off" : profile.shortLabel
+    }
+    /// A capped run must be measured against the limit that applied to it.
+    var limit:Int? {
+        if automatic == true { return AutomaticPicture.rate }
+        return profile.resolvedRate().flatMap { Double($0) < Benchmark.target ? $0 : nil }
+    }
     var goal:Double { limit.map { Double($0)*0.9 } ?? Benchmark.target }
     var reached:Bool { fps >= goal }
-    var cleanTarget:Bool { reached && !profile.fg && !generated }
+    var cleanTarget:Bool { reached && (automatic == true || !profile.fg) && !generated }
     var observation:String {
         if hot { return "High thermal pressure. Let the Mac cool before comparing runs." }
         if memory { return "Memory pressure detected. Close unused apps before retesting." }
-        if let limit, shaderTime == 0, gap <= 180 {
-            return reached ? "Held its limit of \(limit) rendered FPS. Frame generation adds the rest." : "Below its limit of \(limit) rendered FPS. Try a lower render scale and retest."
-        }
-        if limit == nil, profile.pacing == 30 { return "Try experimental 40 FPS pacing to test the 35 FPS target." }
-        if limit == nil, generated || profile.fg { return "Repeat with frame generation off to verify the rendered target." }
         if shaderTime > 0 { return "Shader activity affected \(Int(ceil(shaderTime))) s. Repeat the same route." }
         if gap > 180 { return "Long frame gaps detected. Repeat the route after the cache warms." }
+        if automatic == true && generated { return "Generated frames were reported during Automatic. Check the log before comparing runs." }
+        if let limit {
+            if !reached { return "Below its limit of \(limit) rendered FPS. Repeat the same route." }
+            return "Held its limit of \(limit) rendered FPS." + (generated ? " Frame generation adds the rest." : "")
+        }
+        if generated || profile.fg { return "Repeat with frame generation off to verify the rendered target." }
         if reached { return "35+ rendered FPS on this run. Repeat the test in a busier scene." }
         if profile.pacing == 0 { return "Below target. The default engine can limit rendering to 30 FPS." }
         if let gpu, gpu >= 90 { return "High system GPU load. Try a lower render scale and retest." }
@@ -174,11 +184,11 @@ struct RunReport: Codable, Identifiable {
     }
     // A bounded next-launch experiment. Never silently overwrite manual choices.
     func next(linked:Bool) -> Graphics? {
+        guard automatic != true else { return nil }
         var config = profile
         if limit != nil && (reached || hot || memory || shaderTime > 0) { return nil }
         if limit != nil { return lighter(config) }
-        if profile.pacing == 30 { config.presentHz = 40 }
-        else if profile.fg { config.generation = false; if !linked { config.presentHz = 40 } }
+        if profile.fg { config.generation = false; if !linked { config.presentHz = 40 } }
         else if generated || reached || hot || memory || shaderTime > 0 { return nil }
         else if !linked && profile.pacing == 0 { config.presentHz = 40 }
         else if config.extraDetail == true { config.extraDetail = nil }
@@ -203,15 +213,22 @@ struct RunReport: Codable, Identifiable {
 }
 
 extension Store {
+    // Setup is also available before a title is chosen. A saved manual default
+    // must stay visible there, even while the built-in setup page is shown.
+    var showsAutomaticPicture: Bool {
+        integrated || (game == nil && builtInSetup && library.automatic)
+    }
     var supportsTiming:Bool {
-        if isPreview { return true }
+        if isPreview || builtInSetup { return true }
         guard game?.linked != true, !library.engine.isEmpty else { return false }
         return FileManager.default.fileExists(atPath:library.engine+"/.silvex-timing")
     }
     var timingRequired:Bool { needsPerformanceUpdate && library.graphics.pacing != 0 }
     var needsPerformanceUpdate:Bool { managed && !supportsTiming }
     var profileLabel:String {
+        if showsAutomaticPicture { return "Automatic" }
         let config = library.graphics
+        if config == .forty { return "Steady 40" }
         if config == profile(config.base) { return config.base.name }
         return config.custom ? "Custom" : config.base.name + " · saved"
     }
@@ -229,7 +246,7 @@ extension Store {
         return picks.first { library.graphics == ($0 == 40 ? .forty : profile(.find($0))) }
     }
     func pick(_ id:Int) {
-        guard !locked else { return }
+        guard !locked, game?.supportsTuning != false else { return }
         if id == 0 { library.automatic = true } else if id == 40 { library.graphics = .forty } else { chooseProfile(.find(id)) }
     }
     func chooseProfile(_ preset:Preset) {
@@ -239,22 +256,24 @@ extension Store {
     var speedProfile:Graphics { profile(.find(6)) }
     /// The included engine's own version. A new engine can be faster or slower, so older runs give no advice.
     var engineBuild:String? {
+        if integrated { return PackedEngine.fitting()?.version }
+        if game?.linked == true { return nil }
         guard !library.engine.isEmpty, let text = try? String(contentsOfFile:library.engine+"/.silvex-prebuilt",encoding:.utf8) else { return nil }
         let build = text.trimmingCharacters(in:.whitespacesAndNewlines)
         return build.isEmpty ? nil : build
     }
     var runs:[RunReport] { game?.results ?? [] }
     var suggestion:Graphics? {
-        guard canTune, let result = runs.first, result.profile == library.graphics, result.engine == engineBuild else { return nil }
+        guard !integrated, canTune, let result = runs.first, result.profile == library.graphics, result.engine == engineBuild else { return nil }
         let next = result.next(linked:game?.linked == true)
         if next?.pacing == 40 && !managed && !supportsTiming { return nil }
         return next
     }
     func applyPerformance(_ config:Graphics) {
-        guard !locked, canTune, config != library.graphics else { return }
+        guard !locked, canTune, integrated || config != library.graphics else { return }
         let old = library.graphics
         var next = library
-        next.edit { $0.beforeOptimization = old }
+        next.edit { $0.beforeOptimization = old; $0.beforeOptimizationAutomatic = $0.automatic }
         next.graphics = config
         library = next
         status = "Graphics saved for next launch"
@@ -262,8 +281,9 @@ extension Store {
     func undoPerformance() {
         guard !locked, let old = game?.beforeOptimization else { return }
         var next = library
-        next.graphics = old
-        next.edit { $0.beforeOptimization = nil }
+        if game?.beforeOptimizationAutomatic == true { next.automatic = true }
+        else { next.graphics = old }
+        next.edit { $0.beforeOptimization = nil; $0.beforeOptimizationAutomatic = nil }
         library = next
         status = "Previous graphics restored"
     }

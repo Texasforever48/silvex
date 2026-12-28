@@ -2,6 +2,20 @@
 import Darwin
 import Foundation
 
+/// Serialize backup, repair and Play across copies of the app. The worker
+/// holds its own staging lock for the lifetime of the game.
+final class PlayLease: @unchecked Sendable {
+    private let fd: Int32
+    init(directory: URL = Library.directory) throws {
+        guard directory.resolvingSymlinksInPath().path == directory.path else { throw Problem("Invalid session folder.") }
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        fd = open(directory.appendingPathComponent("play.lock").path,
+                  O_CREAT | O_EXLOCK | O_WRONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw Problem("A session is already open or the Silvex folder is not writable.") }
+    }
+    deinit { close(fd) }
+}
+
 /// The game or setup Silvex started, and how to end all of it.
 enum Running {
     private static let lock = NSLock()
@@ -97,8 +111,7 @@ enum Running {
         DispatchQueue.global(qos:.userInitiated).async {
             func all() -> [pid_t] {
                 let parents = parents()
-                let mine = current() == first ? family(of:first,in:parents) : []
-                return mine + strays(under:folder,in:parents).filter { !mine.contains($0) }
+                return current() == first ? family(of:first,in:parents) : []
             }
             for pid in all() { kill(pid,SIGTERM) }
             for _ in 0..<32 {

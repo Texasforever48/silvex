@@ -47,7 +47,7 @@ enum Earlier: String, CaseIterable, Identifiable {
         return allCases.filter {
             switch $0 {
             case .settings: return fm.fileExists(atPath:support.appendingPathComponent("Library.json").path)
-            case .saves: return hasFile("Saves") { $0.pathComponents.contains("saves") }
+            case .saves: return hasFile(Library.isFork ? "session/Saves" : "Saves") { $0.pathComponents.contains("saves") }
             case .shaders: return hasFile("MetalCache")
             case .engine: return hasFolder("Engines")
             }

@@ -7,6 +7,7 @@ struct HomePage: View {
         if store.installing { return store.setupProgress.title }
         if store.locked { return store.busy }
         if store.game == nil { return "Add a Game" }
+        if store.integrated { return "Play" }
         if store.needsMetalUpdate || store.timingRequired || store.unfinishedEngine { return "Update and Play" }
         return store.needsEngine ? "Set Up and Play" : "Play"
     }
@@ -51,8 +52,12 @@ struct HomePage: View {
     private var picture:some View {
         let config = store.library.graphics
         return column(store.library.automatic ? "Graphics, chosen for this Mac" : "Graphics") {
-            Text(tr:config == .forty ? "Steady 40" : config.base.name).font(.system(size:20,weight:.semibold)).lineLimit(1)
-            Text(tr:"\(config.render) to \(config.output.name)" + (config.fg ? ", \(config.frames)x frames" : ", no made frames")).font(.system(size:12)).monospacedDigit().foregroundStyle(Color.soft).lineLimit(1)
+            Text(tr:store.profileLabel).font(.system(size:20,weight:.semibold)).lineLimit(1)
+            if store.showsAutomaticPicture {
+                Text(tr:"\(AutomaticPicture.output.name)  ·  \(AutomaticPicture.rate) FPS  ·  FG off").font(.system(size:12)).monospacedDigit().foregroundStyle(Color.soft)
+            } else {
+                Text(tr:"\(config.render) to \(config.output.name)" + (config.fg ? ", \(config.frames)x frames" : ", no made frames")).font(.system(size:12)).monospacedDigit().foregroundStyle(Color.soft).lineLimit(1)
+            }
             Button(tr("Adjust")) { store.page = .graphics }.buttonStyle(.plain).font(.system(size:12,weight:.semibold)).foregroundStyle(Color.accentBlue)
         }
     }

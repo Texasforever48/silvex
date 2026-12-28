@@ -22,7 +22,31 @@ struct GraphicsPanel: View {
     @ObservedObject var store:Store
     @LocalState private var copied = false
     var body:some View {
-        if store.performanceOpen { PerformanceView(store:store) } else { settings }
+        if store.performanceOpen { PerformanceView(store:store) }
+        else if store.showsAutomaticPicture { automaticSettings }
+        else { settings }
+    }
+    private var automaticSettings: some View {
+        PageView(title:"Graphics",detail:"Changes apply the next time you play.") {
+            if store.game?.previous != nil && store.game?.previousAutomatic != true {
+                Button(tr("Restore Last Run")) { store.restoreProfile() }.glassButton().disabled(store.locked)
+            }
+            Button(tr("Enter Code…")) { store.enterSetup() }.glassButton().disabled(store.locked)
+            Button(tr("Benchmark")) { store.performanceOpen = true }.glassButton().disabled(store.game == nil)
+        } content: {
+            ModePicker(store:store).padding(.top,16)
+            Text(tr:"Choose a preset to adjust it. Pick Automatic to let Silvex decide again.")
+                .font(.system(size:12)).foregroundStyle(Color.soft).padding(.leading,4).padding(.top,10)
+            Heading("Graphics, chosen for this Mac","display")
+            Row(title:"Resolution",detail:"Rendered at the output resolution") { Text(verbatim:AutomaticPicture.resolution) }
+            Row(title:"Target frame rate") { Text(tr:"\(AutomaticPicture.rate) FPS") }
+            Row(title:"Frame generation") { Text(tr:"Off") }
+            Row(title:"Motion blur") {
+                Toggle(tr("Motion blur"),isOn:Binding(get:{store.library.options.sessionMotionBlur == true},
+                    set:{store.library.options.sessionMotionBlur = $0})).toggleStyle(.switch)
+            }.disabled(store.locked)
+            window
+        }
     }
     private var tune:Binding<Graphics> { $store.library.graphics }
     /// A way back to the preset's own value, when the player changed it.
@@ -133,7 +157,7 @@ struct GraphicsPanel: View {
     @ViewBuilder private var water:some View {
         let config = store.library.graphics
         Heading("Water","water.waves")
-        Row(title:"Water detail",detail:["The game's own water for Series S","Larger waves and a finer surface","The most waves and the finest surface. Slowest near the sea"][config.waterLevel],
+        Row(title:"Water detail",detail:["The game's own water","Larger waves and a finer surface","The most waves and the finest surface. Slowest near the sea"][config.waterLevel],
             reset:undo(config.water != nil) { $0.water = nil }) {
             GlassPicker(Binding(get:{config.waterLevel},set:{store.library.graphics.water = $0}),[(0,"Standard"),(1,"High"),(2,"Ultra")])
         }.disabled(!store.modernEngine)
@@ -206,7 +230,7 @@ struct GraphicsPanel: View {
                 GlassPicker($store.library.options.counter,Counter.allCases.map { ($0,$0.name) })
             }
             Row(title:"Ask about open apps",detail:"Before you play, offers to quit apps that use a lot of memory") {
-                Toggle(tr("Ask about open apps"),isOn:Binding(get:{store.library.options.appWarning != false},set:{store.library.options.appWarning = $0 ? nil : false})).toggleStyle(.switch)
+                Toggle(tr("Ask about open apps"),isOn:Binding(get:{store.builtInSetup ? store.library.options.appWarning == true : store.library.options.appWarning != false},set:{store.library.options.appWarning = $0})).toggleStyle(.switch)
             }
             if store.modernEngine {
                 Row(title:"Picture on the Play page",detail:"A frame from your last session. It stays on this Mac") {

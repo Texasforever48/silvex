@@ -6,21 +6,59 @@ import Foundation
     static func reject(_ work: () throws -> Void) {
         do { try work(); fatalError("Invalid input was accepted") } catch { }
     }
+    // Older graphics tests assumed a particular Mac. Capture *all* lazy defaults
+    // before overriding any of them and restore even if a case throws.
+    @MainActor static func withGraphicsFixture(fanless: Bool, own: Bool = true, _ body: () throws -> Void) rethrows {
+        let saved = (Hardware.fanless, FrameMethod.own, Graphics.easy, Graphics.rays)
+        defer { (Hardware.fanless, FrameMethod.own, Graphics.easy, Graphics.rays) = saved }
+        Hardware.fanless = fanless
+        FrameMethod.own = own
+        Graphics.easy = fanless && own
+        Graphics.rays = true
+        try body()
+    }
     @MainActor static func main() throws {
-        // The same Mac everywhere, a MacBook Air M5, wherever the tests run.
-        Hardware.fanless = true; FrameMethod.own = true; Graphics.easy = true; Graphics.rays = true
         let fm = FileManager.default
+        guard CommandLine.arguments.count == 2 else { throw Problem("Run the checks with Tests/check.sh.") }
         let base = URL(fileURLWithPath:CommandLine.arguments[1]).resolvingSymlinksInPath()
+        // On Darwin the per-user temporary directory may come from confstr
+        // even when TMPDIR is set. Require a fresh child and a private home.
+        let build = URL(fileURLWithPath:fm.currentDirectoryPath).appendingPathComponent("build")
+        guard base.lastPathComponent.hasPrefix("silvex-host."),
+              base.deletingLastPathComponent().path == build.resolvingSymlinksInPath().path,
+              ProcessInfo.processInfo.environment["TMPDIR"] == base.path + "/",
+              Library.directory.resolvingSymlinksInPath().path.hasPrefix(base.path + "/home/")
+        else { throw Problem("The checks need a private home and temporary directory. Use Tests/check.sh.") }
+        let leaseDirectory = base.appendingPathComponent("lease")
+        try withExtendedLifetime(PlayLease(directory:leaseDirectory)) { _ in
+            reject { _ = try PlayLease(directory:leaseDirectory) }
+        }
+        _ = try PlayLease(directory:leaseDirectory)
+        print("PASS · exclusive Play and retry after release")
         try installTests(base)
         try shareTests()
         try spaceTests(base)
         try logTests(base)
         try progressTests(base)
-        try performanceTests(base)
-        longSessionTests()
-        try rayTests()
-        try shortCodeTests()
-        try airTests()
+        let detected = (Hardware.fanless, FrameMethod.own, Graphics.easy, Graphics.rays)
+        try withGraphicsFixture(fanless:true) {
+            try performanceTests(base)
+            longSessionTests()
+            try rayTests()
+            try shortCodeTests()
+            try airTests()
+        }
+        try withGraphicsFixture(fanless:false) { try graphicsChoiceTests() }
+        reject {
+            try withGraphicsFixture(fanless:false,own:false) {
+                var imported = Graphics(preset:7)
+                imported.method = .fast
+                precondition(imported.making == .metalfx && imported.environment["SILVEX_FG_METHOD"] == "metalfx")
+                precondition(imported.method == .fast && imported.summary.contains("MetalFX"))
+                throw Problem("Check restoration after a thrown error")
+            }
+        }
+        precondition((Hardware.fanless, FrameMethod.own, Graphics.easy, Graphics.rays) == detected)
         try sweepTests(base)
         steadyTests()
         try counterTests()
@@ -151,8 +189,12 @@ import Foundation
             lib.choose(preset.id)
             let job = try Job.make(lib,check:false,bundle:kit)
             precondition(job.arguments == [String(preset.id),exe.path])
+            precondition(!lib.automatic && job.environment["WINMAC_CONSOLE"] == "series-x")
             precondition(job.environment["SILVEX_FULLSCREEN"] == "1")
             precondition(job.environment["WINMAC_ROOT"] == backend.path)
+            precondition(Library.directory.lastPathComponent == "Silvex-V24-Fork")
+            precondition(Library.saves.path == Library.directory.path + "/session/Saves")
+            precondition(job.environment["WINMAC_SUPPORT_DIR"] == Library.session.path)
             var measured: Sample?
             var queued: ShaderTick?
             try Session.run(job,queue:{ queued=$0 }) { measured=$0 }
@@ -172,7 +214,7 @@ import Foundation
         precondition(stopped.hasPrefix("The game stopped unexpectedly"))
         precondition(refused == "Choose the main .exe.")
         let check = try Job.make(lib,check:true,bundle:kit)
-        precondition(check.arguments == ["--check-runtime"])
+        precondition(check.arguments == ["--check-runtime"] && check.environment["WINMAC_CONSOLE"] == "series-x")
         try Data().write(to:exe)
         reject { _ = try Job.make(lib,check:true,bundle:kit) }
         reject { _ = try Job.make(lib,check:false,bundle:kit) }
@@ -188,6 +230,7 @@ import Foundation
             precondition(job.environment["SILVEX_FULLSCREEN"] == nil)
             precondition(job.environment["WINMAC_METAL_FPS_OVERLAY"] == "1")
             precondition(job.environment["WINMAC_METAL_CACHE"] == nil)
+            precondition(job.environment["WINMAC_CONSOLE"] == nil)
         }
         precondition(ShaderLoad.read("SILVEX_PREPARING 5633 8228") == ShaderLoad(made:5633,of:8228) && ShaderLoad.read("SILVEX_PREPARING 1 1")!.done)
         precondition(ShaderLoad.ahead("/a: b/shaders.rpf: 84 of 2697 pipelines to make (3%), 3 s; 84 Metal states resolved") == ShaderLoad(made:84,of:2697))
@@ -371,45 +414,9 @@ import Foundation
         print("PASS · 1.2 migration, backup, offline paths, relocation, recovery and per-game graphics")
         precondition(Graphics.auto(chip:"Apple M5",memory:16,modern:true) == Graphics(preset:7))
         precondition(Graphics.auto(chip:"Apple M5 Pro",memory:24,modern:true) == Graphics(preset:8))
-        Graphics.easy = false
-        precondition(Graphics(preset:7).output == .full && Graphics(preset:7).fg && Graphics(preset:7).render == "864 × 480")
-        Graphics.easy = true
-        var warm = Graphics(preset:7)
-        precondition(!warm.custom && warm.frames == 4 && warm.resolvedRate(fanless:true) == 15 && warm.environment["SILVEX_FG_MULTIPLIER"] == "4")
-        precondition(warm.environment["SILVEX_STEADY_EDGES"] == "1" && warm.environment["SILVEX_SMOOTH_LIGHT"] == "1" && !Graphics(preset:6).edges)
-        precondition(warm.percent == 50 && warm.sharpen == 20 && warm.environment["SILVEX_SMOOTH_GLASS"] == "1" && Graphics(preset:8).percent == 60)
-        warm.steadyEdges = false
-        precondition(warm.custom && warm.environment["SILVEX_STEADY_EDGES"] == nil && warm.environment["SILVEX_SMOOTH_LIGHT"] == "1")
-        warm.steadyEdges = nil; warm.generate(2)
-        precondition(warm.custom && warm.frames == 2 && warm.resolvedRate(fanless:true) == 20)
-        warm.generate(4)
-        precondition(warm.multiplier == nil && warm.frames == 4)
-        var hot = Graphics.refined(.find(6)); hot.generate(2)
-        guard hot.pacing == 0, hot.frames == 2, !hot.tooHot, hot.resolvedRate(fanless:true) == 20 else { fatalError("Frame generation keeps a limit that overheats") }
-        hot.presentHz = 40
-        guard hot.tooHot else { fatalError("No warning about a limit that overheats") }
-        hot.generate(4)
-        guard hot.pacing == 0, hot.resolvedRate(fanless:true) == 15 else { fatalError("4x keeps a limit that overheats") }
-        hot.presentHz = 15; hot.generate(4); hot.generate(2)
-        guard hot.pacing == 15 else { fatalError("A limit the Mac holds was taken away") }
-        hot = .refined(.find(6)); hot.generate(1)
-        guard hot.pacing == 40, !hot.tooHot else { fatalError("Native 40 lost its limit") }
-        Graphics.easy = false
-        var paced = Graphics(preset:7)
-        precondition(paced.frames == 2 && paced.pacing == 0 && paced.environment["SILVEX_FG_MULTIPLIER"] == "2")
-        paced.generate(3); paced.presentHz = 20
-        precondition(paced.fg && paced.custom && paced.frames == 3 && paced.motion.contains("60 FPS") && paced.environment["SILVEX_FG_MULTIPLIER"] == "3")
-        paced = try JSONDecoder().decode(Graphics.self,from:JSONEncoder().encode(paced))
-        precondition(paced.frames == 3 && paced.pacing == 20)
-        paced.multiplier = 9; paced.presentHz = 35
-        precondition(paced.frames == 4 && paced.pacing == 0)
-        paced.generate(1)
-        precondition(!paced.fg && paced.frames == 1 && paced.environment["SILVEX_FG"] == "0" && paced.environment["SILVEX_FG_MULTIPLIER"] == nil)
-        precondition(!Graphics(preset:7).custom && !Graphics(preset:6).fg && Graphics.refined(.find(6)).pacing == 40)
-        precondition(Graphics(preset:4).output == .hd && !Graphics(preset:4).custom)
-        precondition(Graphics.auto(chip:"Apple M5 Max",memory:36,modern:true).output == .full)
-        precondition(Graphics.auto(chip:"Apple M3 Max",memory:36,modern:false).output == .hd)
-        precondition(Graphics(preset:4,scale:999).percent == 100)
+        withGraphicsFixture(fanless:true) { fanlessGraphicsTests() }
+        try withGraphicsFixture(fanless:false) { try cooledGraphicsTests() }
+        precondition((Hardware.fanless, FrameMethod.own, Graphics.easy, Graphics.rays) == detected)
         precondition(InputSettings.validated("AAAYLR",InputSettings.pad) == "ABXYLR")
         var measure = Benchmark()
         for n in 0...6 {
@@ -503,15 +510,6 @@ import Foundation
         precondition(Graphics(preset:9).render == "1264 × 720" && Graphics(preset:9).render == Preset.find(9).resolution)
         world.crowds = 80; world.viewDistance = 500
         precondition(world.environment["SILVEX_CROWD"] == "80" && world.environment["SILVEX_DRAW"] == "150" && world.environment["SILVEX_TRAFFIC"] == nil)
-        precondition(Graphics(preset:7).resolvedRate(fanless:true) == 20 && Graphics(preset:7).resolvedRate(fanless:false) == nil)
-        var look = Graphics(preset:7)
-        precondition(!look.touched && look.environment.keys.allSatisfy { !["SILVEX_FG_METHOD","SILVEX_STEADY_EDGES","SILVEX_PLANTS"].contains($0) })
-        look.method = .fast; look.steadyEdges = true; look.smoothLight = false; look.heatHaze = false; look.richPlants = true
-        let sent = look.environment
-        precondition(look.custom && sent["SILVEX_FG_METHOD"] == "fast" && sent["SILVEX_STEADY_EDGES"] == "1" && sent["SILVEX_HEAT_HAZE"] == "0" && sent["SILVEX_PLANTS"] == "1" && sent["SILVEX_SMOOTH_LIGHT"] == nil)
-        look.generate(1)
-        let back = try JSONDecoder().decode(Graphics.self,from:JSONEncoder().encode(look))
-        precondition(look.environment["SILVEX_FG_METHOD"] == nil && back == look)
         var log = PlayLog()
         log.add(Sample(real:20,total:40,duration:10,time:1)); log.add(Sample(real:10,total:20,duration:10,time:2))
         precondition(log.seconds == 20 && log.rendered == 15 && log.shown == 30 && PlayLog.length(3720) == "1 h 2 min")
@@ -522,6 +520,116 @@ import Foundation
         let quiet = try JSONDecoder().decode(Options.self,from:JSONEncoder().encode(Options()))
         precondition(quiet.appWarning == nil)
         print("PASS · automatic graphics with overrides, water, world, the last session and open apps")
+    }
+
+    static func fanlessGraphicsTests() {
+        var warm = Graphics(preset:7)
+        precondition(!warm.custom && warm.frames == 4 && warm.resolvedRate(fanless:true) == 15 && warm.environment["SILVEX_FG_MULTIPLIER"] == "4")
+        precondition(warm.environment["SILVEX_STEADY_EDGES"] == "1" && warm.environment["SILVEX_SMOOTH_LIGHT"] == "1" && !Graphics(preset:6).edges)
+        precondition(warm.percent == 50 && warm.sharpen == 20 && warm.environment["SILVEX_SMOOTH_GLASS"] == "1" && Graphics(preset:8).percent == 60)
+        warm.steadyEdges = false
+        precondition(warm.custom && warm.environment["SILVEX_STEADY_EDGES"] == nil && warm.environment["SILVEX_SMOOTH_LIGHT"] == "1")
+        warm.steadyEdges = nil; warm.generate(2)
+        precondition(warm.custom && warm.frames == 2 && warm.resolvedRate(fanless:true) == 20)
+        warm.generate(4)
+        precondition(warm.multiplier == nil && warm.frames == 4)
+        var hot = Graphics.refined(.find(6)); hot.generate(2)
+        guard hot.pacing == 0, hot.frames == 2, !hot.tooHot, hot.resolvedRate(fanless:true) == 20 else { fatalError("Frame generation keeps a limit that overheats") }
+        hot.presentHz = 40
+        guard hot.tooHot else { fatalError("No warning about a limit that overheats") }
+        hot.generate(4)
+        guard hot.pacing == 0, hot.resolvedRate(fanless:true) == 15 else { fatalError("4x keeps a limit that overheats") }
+        hot.presentHz = 15; hot.generate(4); hot.generate(2)
+        guard hot.pacing == 15 else { fatalError("A limit the Mac holds was taken away") }
+        hot = .refined(.find(6)); hot.generate(1)
+        guard hot.pacing == 40, !hot.tooHot else { fatalError("Native 40 lost its limit") }
+    }
+
+    static func cooledGraphicsTests() throws {
+        precondition(Graphics(preset:7).output == .full && Graphics(preset:7).fg && Graphics(preset:7).render == "864 × 480")
+        var paced = Graphics(preset:7)
+        precondition(paced.frames == 2 && paced.pacing == 0 && paced.environment["SILVEX_FG_MULTIPLIER"] == "2")
+        paced.generate(3); paced.presentHz = 20
+        precondition(paced.fg && paced.custom && paced.frames == 3 && paced.motion.contains("60 FPS") && paced.environment["SILVEX_FG_MULTIPLIER"] == "3")
+        paced = try JSONDecoder().decode(Graphics.self,from:JSONEncoder().encode(paced))
+        precondition(paced.frames == 3 && paced.pacing == 20)
+        paced.multiplier = 9; paced.presentHz = 35
+        precondition(paced.frames == 4 && paced.pacing == 0)
+        paced.generate(1)
+        precondition(!paced.fg && paced.frames == 1 && paced.environment["SILVEX_FG"] == "0" && paced.environment["SILVEX_FG_MULTIPLIER"] == nil)
+        precondition(!Graphics(preset:7).custom && !Graphics(preset:6).fg && Graphics.refined(.find(6)).pacing == 40)
+        precondition(Graphics(preset:4).output == .hd && !Graphics(preset:4).custom)
+        precondition(Graphics.auto(chip:"Apple M5 Max",memory:36,modern:true).output == .full)
+        precondition(Graphics.auto(chip:"Apple M3 Max",memory:36,modern:false).output == .hd)
+        precondition(Graphics(preset:4,scale:999).percent == 100)
+        precondition(Graphics(preset:7).resolvedRate(fanless:true) == 20 && Graphics(preset:7).resolvedRate(fanless:false) == nil)
+        var look = Graphics(preset:7)
+        precondition(!look.touched && look.environment.keys.allSatisfy { !["SILVEX_FG_METHOD","SILVEX_STEADY_EDGES","SILVEX_PLANTS"].contains($0) })
+        look.method = .fast; look.steadyEdges = true; look.smoothLight = false; look.heatHaze = false; look.richPlants = true
+        let sent = look.environment
+        precondition(look.custom && sent["SILVEX_FG_METHOD"] == "fast" && sent["SILVEX_STEADY_EDGES"] == "1" && sent["SILVEX_HEAT_HAZE"] == "0" && sent["SILVEX_PLANTS"] == "1" && sent["SILVEX_SMOOTH_LIGHT"] == nil)
+        look.generate(1)
+        let back = try JSONDecoder().decode(Graphics.self,from:JSONEncoder().encode(look))
+        precondition(look.environment["SILVEX_FG_METHOD"] == nil && back == look)
+    }
+
+    @MainActor static func graphicsChoiceTests() throws {
+        let store = Store(preview:true)
+        store.library.edit { $0.path = "/Example/Game/game_scarlett_master.exe" }
+        store.library.engine = ""
+        store.pick(0)
+        guard #available(macOS 26.4, *) else {
+            precondition(store.library.automatic && !store.integrated && !store.showsAutomaticPicture)
+            return
+        }
+        precondition(store.integrated && store.showsAutomaticPicture && store.picked == 0)
+        precondition(store.graphicsDescription.contains("1920 × 1080 native, 24 FPS target, no frame generation"))
+        precondition(store.engineDescription.contains("included") && !store.engineDescription.contains("not installed"))
+        store.showLog()
+        precondition(store.logLines.contains(store.graphicsDescription))
+        store.library.beginProfile()
+        store.library.endProfile(success:true)
+        let sameValues = store.library.graphics
+        store.library.graphics = sameValues
+        precondition(!store.integrated && !store.library.automatic, "Explicit selections can match a recommendation")
+        store.pick(6)
+        precondition(store.picked == 6 && store.library.graphics.pacing == 40 && !store.library.graphics.fg)
+        store.library.graphics.water = 1
+        store.library.graphics.viewDistance = 75
+        let custom = store.library.graphics
+        var saved = try JSONDecoder().decode(Library.self,from:JSONEncoder().encode(store.library))
+        saved.refreshAutomatic()
+        precondition(!saved.usesMetalRuntime && saved.graphics == custom)
+        store.library = saved
+        store.showLog()
+        precondition(store.picked == nil && store.profileLabel == "Custom" && store.graphicsDescription.hasPrefix("Manual: "))
+        precondition(store.logLines.contains(store.graphicsDescription) && store.graphicsDescription.contains("view 75 %"))
+        store.restoreProfile()
+        precondition(store.integrated && store.picked == 0)
+        store.applyPerformance(store.speedProfile)
+        precondition(!store.integrated && store.picked == 6)
+        store.undoPerformance()
+        precondition(store.integrated && store.picked == 0)
+        store.busy = "Testing"
+        store.pick(8)
+        precondition(store.integrated)
+        store.busy = ""
+        store.pick(8)
+        store.library.beginProfile()
+        store.library.endProfile(success:true)
+        store.pick(0)
+        store.restoreProfile()
+        precondition(!store.integrated && store.picked == 8)
+        store.pick(0)
+        store.library.edit { $0.linkedHash = "example" }
+        precondition(!store.integrated)
+        var sample = Benchmark()
+        for n in 0...60 { sample.record(Sample(real:24,total:24,duration:1,time:Double(n)),settled:true,constrained:false) }
+        let report = RunReport(sample,profile:Graphics(preset:7),automatic:true)!
+        let decoded = try JSONDecoder().decode(RunReport.self,from:JSONEncoder().encode(report))
+        precondition(decoded.cleanTarget && decoded.limit == 24 && decoded.next(linked:false) == nil)
+        precondition(decoded.resultLabel.contains("24 FPS") && !decoded.observation.contains("Frame generation"))
+        print("PASS · automatic and manual Play, recovery, selected graphics in the log and native benchmark target")
     }
 
     @MainActor static func performanceTests(_ base:URL) throws {
@@ -908,7 +1016,7 @@ import Foundation
         let fm = FileManager.default, dir = root.appendingPathComponent("Earlier"), trash = root.appendingPathComponent("Earlier Trash")
         try fm.createDirectory(at:trash,withIntermediateDirectories:true)
         var found = Earlier.find(in:dir); precondition(found.isEmpty)
-        for name in ["Library.json","Last scene.jpg","MetalCache/a/b.bin","Saves/one/saves/game.sav","Backups/one/game.sav","Engines/WinMac-1.3/.silvex-ready","Logs/last.txt"] {
+        for name in ["Library.json","Last scene.jpg","MetalCache/a/b.bin","session/Saves/one/saves/game.sav","Backups/one/game.sav","Engines/WinMac-1.3/.silvex-ready","Logs/last.txt"] {
             let file = dir.appendingPathComponent(name)
             try fm.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
             try Data("x".utf8).write(to:file)
@@ -916,7 +1024,7 @@ import Foundation
         found = Earlier.find(in:dir); precondition(found == Earlier.allCases)
         try Earlier.startFresh(in:dir) { try fm.moveItem(at:$0,to:trash.appendingPathComponent($0.lastPathComponent)) }
         found = Earlier.find(in:dir); precondition(found == [.saves,.engine])
-        for name in ["Saves/one/saves/game.sav","Backups/one/game.sav","Engines/WinMac-1.3/.silvex-ready","Logs/last.txt"] {
+        for name in ["session/Saves/one/saves/game.sav","Backups/one/game.sav","Engines/WinMac-1.3/.silvex-ready","Logs/last.txt"] {
             precondition(fm.fileExists(atPath:dir.appendingPathComponent(name).path),"\(name) must stay")
         }
         let moved = try fm.contentsOfDirectory(atPath:trash.path).sorted(); precondition(moved == ["Last scene.jpg","Library.json","MetalCache"])
@@ -1001,15 +1109,16 @@ import Foundation
         log.save(); log.flush()
         let kept = try FileManager.default.contentsOfDirectory(atPath:folder.path)
         precondition(kept.count == 10)
-        // A real session, when there is one to try it on.
-        if let path = ProcessInfo.processInfo.environment["SILVEX_TEST_LOG"], let exe = ProcessInfo.processInfo.environment["SILVEX_TEST_EXE"] {
-            let real = SessionLog(folder:root.appendingPathComponent("Real logs"))
-            real.begin("Game",facts:[],game:exe)
-            let lines = String(decoding:try Data(contentsOf:URL(fileURLWithPath:path)),as:UTF8.self).components(separatedBy:"\n"), clock = Date()
-            for line in lines { real.add(line); if let sample = Sample.read(line) { real.add(sample,note:"") } }
-            print("\(lines.count) lines in \(Date().timeIntervalSince(clock)) s, report \(real.report().utf8.count) bytes")
-            try Data(real.short().utf8).write(to:URL(fileURLWithPath:path + ".report"))
-        }
+        // Keep the replay and its report in the test directory, regardless
+        // of any log or executable paths inherited from a developer's shell.
+        let replay = SessionLog(folder:root.appendingPathComponent("Sample logs"))
+        replay.begin("Game",facts:[AutomaticPicture.summary],game:"/Example/Game/example.exe")
+        let line = "FPS_SAMPLE t=1 duration=1 real=24 generated=0"
+        replay.add(line)
+        if let sample = Sample.read(line) { replay.add(sample,note:"") }
+        replay.finish("Done")
+        replay.flush()
+        precondition(replay.short().contains("24.0 rendered") && replay.short().contains(AutomaticPicture.summary))
         print("PASS · the log is short, private and kept")
     }
     static func pcProgramTests(_ root: URL) throws {
@@ -1334,7 +1443,8 @@ import Foundation
         refused(&lib,try put("text/Text.dll",Data("hello".utf8)),"not a Windows plugin")
         refused(&lib,try put("broken.zip",Data("no zip".utf8)),"Could not unpack")
         try fm.createDirectory(at:down.appendingPathComponent("link"),withIntermediateDirectories:true)
-        try fm.createSymbolicLink(atPath:down.path + "/link/Evil.dll",withDestinationPath:"/etc/hosts")
+        let outside = try put("outside.dll",plugin())
+        try fm.createSymbolicLink(at:down.appendingPathComponent("link/Evil.dll"),withDestinationURL:outside)
         refused(&lib,try zip("link.zip","link"),"links"); refused(&lib,down.appendingPathComponent("link"),"links")
         let escape = Process()
         escape.executableURL = URL(fileURLWithPath:"/usr/bin/python3")

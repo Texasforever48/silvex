@@ -223,7 +223,9 @@ enum Installer {
     /// builds the earlier one from source where macOS is too old for that. Both name the same folders as here.
     static let root = folder()
     static func folder(bundle: URL = Job.resources, base: URL = Library.directory) -> URL {
-        let new = base.appendingPathComponent("Engines/WinMac-1.3",isDirectory:true), fm = FileManager.default
+        // Preserve the previous private installation. Upstream upgrades in place.
+        let packed = Library.isFork ? "Engines/WinMac-1.3-20" : "Engines/WinMac-1.3"
+        let new = base.appendingPathComponent(packed,isDirectory:true), fm = FileManager.default
         guard PackedEngine.fitting(bundle:bundle) != nil,
               [".silvex-prebuilt",".silvex-ready"].contains(where:{ fm.fileExists(atPath:new.appendingPathComponent($0).path) }) || !fm.fileExists(atPath:new.path)
         else { return base.appendingPathComponent("Engines/WinMac-1.2",isDirectory:true) }
@@ -340,7 +342,7 @@ extension Store {
             let packed = PackedEngine.usable() != nil
             let found = Installer.missing(toolkit:selected,packed:packed)
             DispatchQueue.main.async {
-                guard self.toolkit == selected else { return }
+                guard !self.builtInSetup, self.toolkit == selected else { return }
                 if self.packed != packed { self.packed = packed }
                 if self.absent != found { self.absent = found }
                 if packed, found.isEmpty, self.page == .setup, self.needsEngine, !self.locked, !self.startedByItself {
@@ -351,7 +353,7 @@ extension Store {
         }
     }
     func install(play: Bool, asked: Bool = false) {
-        guard !locked, game?.linked != true else { return }
+        guard !builtInSetup, !locked, game?.linked != true else { return }
         let packed = PackedEngine.usable() != nil
         let space = packed ? 2 : 15
         if !Installer.ready, let capacity = try? FileManager.default.homeDirectoryForCurrentUser
@@ -364,11 +366,18 @@ extension Store {
             let job = try Installer.job(toolkit:toolkit)
             let selected = play ? game : nil
             let original = try selected.map { try GameFile.inspect(URL(fileURLWithPath:$0.path)) }
-            let detail = packed ? (engineUpdate != nil ? "Silvex replaces the engine files with the newer build it came with. Your games, saves and finished shaders stay in place. This takes about a minute." : managed ? "Silvex puts the engine files back. Your games and saves stay in place." : outdated ? "Silvex unpacks its new engine beside the one you have, and copies your saves to it. The old engine and its saves stay where they are. This takes about a minute and 2 GB." : "Silvex unpacks the engine that came with it and adds Apple's graphics from your toolkit. This takes about a minute and 2 GB.") : managed ? "Verify the managed source and rebuild the engine in place. Setup can install missing tools. Your game folder, Wine prefix and saves stay in place." : "Silvex downloads the engine's source, installs build tools with Homebrew and Rust, and builds Wine in a separate folder. Allow about an hour and 15 GB free. Apple may ask you to sign in for the toolkit."
+            let detail = packed ? (engineUpdate != nil ? "Silvex replaces the engine files with the newer build it came with. Your games, saves and finished shaders stay in place. This takes about a minute." : managed ? "Silvex puts the engine files back. Your games and saves stay in place." : "Silvex unpacks the engine that came with it and adds Apple's graphics from your toolkit. This takes about a minute and 2 GB.") : managed ? "Verify the managed source and rebuild the engine in place. Setup can install missing tools. Your game folder, Wine prefix and saves stay in place." : "Silvex downloads the engine's source, installs build tools with Homebrew and Rust, and builds Wine in a separate folder. Allow about an hour and 15 GB free. Apple may ask you to sign in for the toolkit."
             let notice = selected.map { "\n\nAfter setup, Wine will run the following file and can access your files. Continue only if you own and trust this game.\n\n" + $0.path } ?? ""
             let title = packed ? (engineUpdate != nil ? "Update the engine?" : managed ? "Repair the engine?" : outdated ? "Update the engine?" : play ? "Install the engine and play?" : "Install the engine?") : needsMetalUpdate ? "Update the engine for shader loading?" : needsPerformanceUpdate ? "Update the engine for frame timing?" : needsAudioUpdate ? "Update the engine for smoother audio?" : needsSmoothUpdate ? "Update the engine for 60 Hz frame generation?" : needsSteadyUpdate ? "Update the engine for steadier frames?" : (play ? "Download the engine and play?" : managed ? "Set up the engine?" : "Download the engine?")
             let action = packed ? (engineUpdate != nil ? "Update" : managed ? "Repair" : outdated ? "Update" : play ? "Install & Play" : "Install") : needsMetalUpdate || needsPerformanceUpdate || needsAudioUpdate || needsSmoothUpdate || needsSteadyUpdate ? (play ? "Update & Play" : "Update Engine") : (play ? "Download & Play" : managed ? "Install" : "Download")
             guard asked || confirm(title,detail+notice,button:action) else { return }
+            // Preflight before unpacking. The retry path re-evaluates hardware and
+            // verifies the selected file before beginning a new session.
+            if play {
+                var probe = Job(script:Job.resources.appendingPathComponent("Play Silvex.command"),
+                                arguments:[],environment:library.graphics.environment)
+                _ = try V24Play.preflight(&probe)
+            }
             page = .setup
             busy = packed ? "Installing the engine…" : "Setting up the engine…"
             installing = true

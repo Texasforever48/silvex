@@ -7,8 +7,31 @@ umask 077
 here=${0:A:h}
 [[ -f "$here/stack.zsh" ]] || { print -ru2 -- 'stack.zsh is missing. Download Silvex again and keep its files together.'; exit 1 }
 source "$here/stack.zsh"
-engine=${WINMAC_ROOT:-"$here/../WinMac-16GB"}
+# Only the upstream app owns Silvex's existing library. A checkout or a
+# separately packaged fork must not pick up that engine or its saves.
+support="$HOME/Library/Application Support/Silvex-V24-Fork"
+session="$support/session"
+packed=WinMac-1.3-20
+info="${here:h}/Info.plist"
+if [[ "$here" == *.app/Contents/Resources && -f "$info" && ! -L "$info" &&
+      "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$info" 2>/dev/null)" == io.github.zidhuship.Silvex ]]; then
+  support="$HOME/Library/Application Support/Silvex"
+  session="$support"
+  packed=WinMac-1.3
+fi
+engine=${WINMAC_ROOT:-"$support/Engines/$packed"}
+if [[ -z "${WINMAC_ROOT:-}" && ! -d "$engine" && -d "$support/Engines/WinMac-1.2" ]]; then
+  engine="$support/Engines/WinMac-1.2"
+fi
 engine=${engine:A}
+managed=0
+if [[ "$engine" == "${support:A}/Engines/$packed" || "$engine" == "${support:A}/Engines/WinMac-1.2" ]]; then
+  managed=1
+  export WINE="$engine/target/wine-cx/bin/wine" WINEPREFIX="$engine/target/wineprefix-play"
+  export WINMAC_SUPPORT_DIR="$session" WINMAC_METAL_CACHE="$support/MetalCache" WINMAC_SAVES_FOLDER=0
+  export WINMAC_DATA_DIR="Z:$(printf '%s' "$WINMAC_SUPPORT_DIR/Saves" | tr '/' '\\')"
+  export WINMAC_CONTROLS_FILE="$WINMAC_DATA_DIR\\controls.ini"
+fi
 next=0
 [[ ! -f "$engine/.silvex-next" ]] || next=1
 base=$stack_base
@@ -19,6 +42,113 @@ export PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:$PATH"
 export SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1
 
 fail() { print -ru2 -- "$*"; exit 1; }
+
+# The packaged launcher and the GUI consult the same Swift planner. An older
+# macOS or a standalone checkout retains the source launcher's manual presets.
+typeset -A plan=()
+planner='' plan_text=''
+load_plan() {
+  local bundle="${here:h}/Helpers/V24 Metal.app" os line key value
+  [[ "${SILVEX_RAYS:-0}" == [01] ]] || fail 'Invalid ray tracing option.'
+  if [[ "$here" == *.app/Contents/Resources && ( -e "$bundle" || -L "$bundle" ) ]]; then
+    os=$(/usr/bin/sw_vers -productVersion) || fail 'Cannot determine the macOS version.'
+    autoload -Uz is-at-least
+    if is-at-least 26.4 "$os"; then
+      planner="$bundle/Contents/MacOS/V24Metal"
+      [[ -f "$planner" && -x "$planner" && "${planner:A}" == "$planner" ]] ||
+        fail 'The built-in planner is missing or redirected. Reinstall Silvex.'
+      plan_text=$("$planner" --shell-plan) || fail 'Could not prepare the hardware plan.'
+    fi
+  fi
+  if [[ -n "${SILVEX_EXPECTED_PLAN+x}" ]]; then
+    [[ -n "$planner" && "$SILVEX_EXPECTED_PLAN" == "$plan_text" ]] ||
+      fail 'The hardware plan changed before startup. Review the settings and try again.'
+    unset SILVEX_EXPECTED_PLAN
+  fi
+  if [[ -z "$planner" ]]; then
+    plan=(WINMAC_CONSOLE series-x WINMAC_SET 16gb RAYS "${SILVEX_RAYS:-0}"
+          WINMAC_METAL4_CMD 0 WINMAC_MTL4_FX 0 WINMAC_NATIVE_ATOMICS 0
+          WINMAC_GRAPHICS_BUDGET_MS 500 WINMAC_COMPUTE_BUDGET_MS 500)
+    return
+  fi
+
+  # Read data only. Reject duplicates, unknown options and incomplete replies.
+  for line in "${(@f)plan_text}"; do
+    key=${line%%=*} value=${line#*=}
+    case "$key" in
+      WINMAC_CONSOLE) [[ "$value" == series-x ]] ;;
+      RAYS|WINMAC_METAL4_CMD|WINMAC_MTL4_FX|WINMAC_NATIVE_ATOMICS|WINMAC_METAL_GOVERNOR|SILVEX_FANLESS|WINMAC_METAL_RT_OVERLAP|WINMAC_SPILL_SHADERS)
+        [[ "$value" == [01] ]] ;;
+      WINMAC_METAL_RT_FAST_TRACE) [[ "$value" == [012] ]] ;;
+      WINMAC_GRAPHICS_BUDGET_MS|WINMAC_COMPUTE_BUDGET_MS) [[ "$value" == 500 ]] ;;
+      WINMAC_METALFX_FG) [[ "$value" == 0 ]] ;;
+      WINMAC_PREWARM_JOBS) [[ "$value" == <1-256> ]] ;;
+      WINMAC_FIDELITYFX_METALFX) [[ "$value" == temporal || "$value" == spatial || "$value" == 0 ]] ;;
+      WINMAC_SET) [[ -z "$value" || "$value" == 16gb ]] ;;
+      WINMAC_METAL_RT_POSITIONS_MB) [[ -z "$value" || "$value" == <1-65536> ]] ;;
+      WINMAC_METAL_RT_TOP_REFIT|WINMAC_KEPT_MIPS_MB|WINMAC_METAL_BUF_HEAP_MB|WINMAC_DSTORAGE_MEMCACHE_MB)
+        [[ "$value" == <0-65536> ]] ;;
+      *) false ;;
+    esac || fail 'Invalid hardware plan from Silvex.'
+    [[ -z "${plan[$key]+x}" ]] || fail 'Invalid hardware plan with duplicate options.'
+    plan[$key]=$value
+  done
+  for key in WINMAC_CONSOLE RAYS WINMAC_METAL4_CMD WINMAC_MTL4_FX WINMAC_FIDELITYFX_METALFX \
+             WINMAC_SET WINMAC_METAL_RT_POSITIONS_MB SILVEX_FANLESS WINMAC_PREWARM_JOBS; do
+    [[ -n "${plan[$key]+x}" ]] || fail "Invalid hardware plan. Missing $key."
+  done
+  [[ "${plan[WINMAC_MTL4_FX]}" == 0 || "${plan[WINMAC_METAL4_CMD]}" == 1 ]] ||
+    fail 'Invalid hardware plan for Metal 4 FX.'
+  [[ "${SILVEX_RAYS:-1}" == 1 || "${plan[RAYS]}" == 0 ]] ||
+    fail 'Invalid hardware plan. Ray tracing was switched off.'
+}
+
+apply_plan() {
+  local key compression="${WINMAC_METAL_RT_COMPRESS:-}"
+  # repro-native.sh consumes this variable once to produce its --console pair.
+  export WINMAC_CONSOLE="${plan[WINMAC_CONSOLE]}" WINMAC_GPU=metal RAYS="${plan[RAYS]}"
+  export WINMAC_METAL4_CMD="${plan[WINMAC_METAL4_CMD]}" WINMAC_MTL4_FX="${plan[WINMAC_MTL4_FX]}"
+  unset WINMAC_SET
+  if [[ -n "${plan[WINMAC_SET]}" ]]; then export WINMAC_SET="${plan[WINMAC_SET]}"; fi
+  for key in WINMAC_KEPT_MIPS_MB WINMAC_METAL_BUF_HEAP_MB WINMAC_DSTORAGE_MEMCACHE_MB WINMAC_METAL_GOVERNOR \
+             WINMAC_SPILL_SHADERS WINMAC_GRAPHICS_BUDGET_MS WINMAC_COMPUTE_BUDGET_MS; do
+    # A valid explicit budget, including zero, takes precedence over a default.
+    if [[ -n "${plan[$key]+x}" && "${(P)key:-}" != <0-65536> ]]; then export "$key=${plan[$key]}"; fi
+  done
+  if [[ -n "${plan[WINMAC_NATIVE_ATOMICS]+x}" ]]; then export WINMAC_NATIVE_ATOMICS="${plan[WINMAC_NATIVE_ATOMICS]}"; fi
+  if [[ -n "${plan[WINMAC_PREWARM_JOBS]+x}" ]]; then export WINMAC_PREWARM_JOBS="${plan[WINMAC_PREWARM_JOBS]}"; fi
+  if [[ "$WINMAC_METAL4_CMD" == 0 ]]; then export WINMAC_METAL_MTL4_COMPILER=0; fi
+
+  # RAYS=0 bypasses rays.sh but does not clear a previous profile. Keep the
+  # unrelated render-target compression switch if the player set it.
+  unset WINMAC_METAL_RT
+  unset -m 'WINMAC_METAL_RT_*' || true
+  if [[ -n "$compression" ]]; then export WINMAC_METAL_RT_COMPRESS="$compression"; fi
+  export WINMAC_NATIVE_RT_BATCH=0 WINMAC_RT_PACK=0 WINMAC_RT_FLOAT3=0 WINMAC_WATER_FIX=1
+  if [[ "$RAYS" == 1 ]]; then
+    export WINMAC_METAL_RT=only WINMAC_RAY_QUERIES=1 WINMAC_RAY_SKIP=0 WINMAC_AMBIENT='' WINMAC_ALPHA_LIGHT=''
+    export WINMAC_METAL_RT_TOP_REFIT="${plan[WINMAC_METAL_RT_TOP_REFIT]:-0}"
+    export WINMAC_METAL_RT_POSITIONS_MB="${plan[WINMAC_METAL_RT_POSITIONS_MB]:-512}"
+    export WINMAC_METAL_RT_OVERLAP="${plan[WINMAC_METAL_RT_OVERLAP]:-0}"
+    export WINMAC_METAL_RT_FAST_TRACE="${plan[WINMAC_METAL_RT_FAST_TRACE]:-0}"
+  else
+    export WINMAC_RAY_QUERIES=0 WINMAC_RAY_SKIP=activate,shadow WINMAC_AMBIENT=estimate WINMAC_ALPHA_LIGHT=0
+  fi
+  if [[ "${plan[WINMAC_FIDELITYFX_METALFX]:-temporal}" == 0 ]]; then export WINMAC_UPSCALER=own; fi
+}
+
+fanless() {
+  if [[ -n "${plan[SILVEX_FANLESS]+x}" ]]; then [[ "${plan[SILVEX_FANLESS]}" == 1 ]]; return; fi
+  [[ "$(/usr/sbin/sysctl -n hw.model 2>/dev/null)" == *Air* ||
+     "$(/usr/sbin/system_profiler SPHardwareDataType 2>/dev/null)" == *'Model Name: MacBook Air'* ]]
+}
+
+check_plan() {
+  [[ -n "$planner" ]] || return 0
+  local current
+  current=$("$planner" --shell-plan) || fail 'Silvex paused startup after shader preparation.'
+  [[ "$current" == "$plan_text" ]] || fail 'The hardware plan changed during preparation. Try again to prepare the new settings.'
+}
 
 controls() {
   cat <<'KEYS'
@@ -107,12 +237,13 @@ preset() {
       export WINMAC_METALFX_SHARPNESS
     fi
   fi
+  if [[ "$fx" == temporal || "${plan[WINMAC_FIDELITYFX_METALFX]:-}" == 0 ]]; then
+    fx=${plan[WINMAC_FIDELITYFX_METALFX]:-$fx}
+  fi
+  if [[ "$fx" != temporal || "${plan[WINMAC_METALFX_FG]:-1}" == 0 ]]; then fg=0; fi
   if [[ "${SILVEX_DETAIL:-0}" == 1 ]]; then
     quality=cap; draw=0.70; skip=0
   fi
-  # Hardware ray tracing. Off unless the player turns it on: it takes more graphics time and memory, and shaders of its own.
-  [[ "${SILVEX_RAYS:-0}" == [01] ]] || fail 'Invalid ray tracing option.'
-  export WINMAC_SET=16gb WINMAC_CONSOLE=series-s WINMAC_GPU=metal RAYS="${SILVEX_RAYS:-0}"
   export WINMAC_KEYMAP=pc WINMAC_HOST_KEYS=1 WINMAC_KEYS='' WINMAC_INPUT_WATCH=0
   export WINMAC_OUTPUT="$output" WINMAC_OUTPUT_SIZE="$output" WINMAC_RENDER_SCALE="$scale"
   export WINMAC_GRAPHICS_PRESET="$quality" WINMAC_SKIP_PROBE_RESOLVE="$skip"
@@ -138,10 +269,7 @@ preset() {
   if [[ "$fg" == 1 ]]; then
     export SILVEX_FG60="${SILVEX_FG60:-1}"
     if [[ -z "${SILVEX_FG60_REAL:-}" ]]; then
-      case "$(/usr/sbin/system_profiler SPHardwareDataType 2>/dev/null)" in
-        *'Model Name: MacBook Air'*) SILVEX_FG60_REAL=16 ;;
-        *) SILVEX_FG60_REAL=0 ;;
-      esac
+      if fanless; then SILVEX_FG60_REAL=16; else SILVEX_FG60_REAL=0; fi
     fi
     [[ "$SILVEX_FG60" == [01] ]] || fail 'Invalid display thread option.'
     [[ "$SILVEX_FG60_REAL" == 0 || "$SILVEX_FG60_REAL" == 1[5-9] || "$SILVEX_FG60_REAL" == [2-5][0-9] || "$SILVEX_FG60_REAL" == 60 ]] ||
@@ -167,13 +295,11 @@ preset() {
      LC_ALL=C /usr/bin/grep -aqF 'SILVEX_GAME_MODE' "$engine/target/metal/x86_64-unix/winmac_metal.so" 2>/dev/null; then
     export SILVEX_GAME_MODE=1 SILVEX_FULLSCREEN=0
   fi
-  # Old texture levels stay at the 320 MB of the engine's own 16gb set. At 0, this engine reads them again and gets slower.
-  export WINMAC_METAL_GOVERNOR=1 WINMAC_METAL_FPS_OVERLAY="${WINMAC_METAL_FPS_OVERLAY:-1}"
+  export WINMAC_METAL_FPS_OVERLAY="${WINMAC_METAL_FPS_OVERLAY:-1}"
   print -r -- "$choice  output=$output  scale=$scale  $quality  $fx  FG=$fg  sharpness=${WINMAC_METALFX_SHARPNESS:-auto}"
 }
 
-# The 1.3 engine draws the game's own Series S picture, so a preset only chooses how many
-# pixels are rendered, how far the world is drawn and how many frames are shown.
+# The console profile is shared by every preset. Scale, draw distance and pacing remain adjustable.
 preset_next() {
   local choice=$1 scale fg=2 draw=0.70 traffic=0.50 crowd=0.50 rate=0 hd=1 water=0 name value
   case "$choice" in
@@ -206,6 +332,8 @@ preset_next() {
        case "${SILVEX_FG_MULTIPLIER:-$fg}" in 2|3|4) fg=${SILVEX_FG_MULTIPLIER:-$fg} ;; *) fail 'Invalid frame generation multiple.' ;; esac ;;
     *) fail 'Invalid frame generation option.' ;;
   esac
+  local fx=${plan[WINMAC_FIDELITYFX_METALFX]:-temporal}
+  if [[ "$fx" != temporal || "${plan[WINMAC_METALFX_FG]:-1}" == 0 ]]; then fg=1; fi
   # 3x and 4x need a picture rendered at 43 % of the output or more.
   if (( fg > 2 && scale < 45 )); then scale=45; fi
   if [[ "${SILVEX_DETAIL:-0}" == 1 ]]; then draw=1.00; traffic=0.50; crowd=0.50; fi
@@ -223,7 +351,7 @@ preset_next() {
     printf -v value '%d.%02d' $(( value / 100 )) $(( value % 100 ))
     case "$name" in DRAW) draw=$value ;; TRAFFIC) traffic=$value ;; CROWD) crowd=$value ;; esac
   done
-  # Water. 0 is the picture the game has on Series S. 1 and 2 raise the game's own wave and surface levels.
+  # Water. 0 uses the game's own wave and surface levels.
   case "${SILVEX_WATER:-$water}" in
     0) unset WINMAC_WATER_WAVES WINMAC_WATER_TESSELLATION ;;
     1) export WINMAC_WATER_WAVES=2 WINMAC_WATER_TESSELLATION=1 ;;
@@ -268,7 +396,7 @@ preset_next() {
     value=SILVEX_$name; [[ "${(P)value:-0}" == [01] ]] || fail 'Invalid picture setting.'
   done
   export WINMAC_MOTION_BLUR="${SILVEX_MOTION_BLUR:-0}" WINMAC_AIM_VIGNETTE="${SILVEX_AIM_SHADE:-0}"
-  # The game's own quality levels above Series S.
+  # Optional detail settings.
   case "${SILVEX_PLANTS:-0}" in
     0) unset WINMAC_TREE_QUALITY WINMAC_SEE_THROUGH_SHADOWS WINMAC_GRASS_SHADOWS WINMAC_IMPOSTER_QUALITY ;;
     1) export WINMAC_TREE_QUALITY=1 WINMAC_SEE_THROUGH_SHADOWS=1 WINMAC_GRASS_SHADOWS=1 WINMAC_IMPOSTER_QUALITY=1 ;;
@@ -285,8 +413,7 @@ preset_next() {
   case "$rate" in
     0) # A MacBook Air has no fan. Rendering all it can heats it within minutes, and then it slows to
        # half. Half of the frames are generated, so a rate it can hold looks smoother than one it cannot.
-       if (( fg > 1 )) && [[ "$(/usr/sbin/sysctl -n hw.model 2>/dev/null)" == *Air* ||
-            "$(/usr/sbin/system_profiler SPHardwareDataType 2>/dev/null)" == *'Model Name: MacBook Air'* ]]; then
+       if (( fg > 1 )) && fanless; then
          # Four frames shown for each rendered one fill a 60 Hz screen at 15, with some rest for a warm Mac.
          if (( fg == 4 )); then rate=15; else rate=20; fi
        fi
@@ -308,10 +435,8 @@ preset_next() {
     printf -v WINMAC_RENDER_SCALE '%d.%02d' $(( scale / 100 )) $(( scale % 100 ))
     export WINMAC_RENDER_SCALE
   fi
-  # Hardware ray tracing. Off unless the player turns it on: it takes more graphics time and memory, and shaders of its own.
-  [[ "${SILVEX_RAYS:-0}" == [01] ]] || fail 'Invalid ray tracing option.'
-  export WINMAC_SET=16gb WINMAC_CONSOLE=series-s WINMAC_GPU=metal RAYS="${SILVEX_RAYS:-0}" WINMAC_KEYMAP=pc WINMAC_KEYS="${SILVEX_TEST_KEYS:-}"
-  export WINMAC_OUTPUT="$output" WINMAC_FIDELITYFX_METALFX=temporal
+  export WINMAC_KEYMAP=pc WINMAC_KEYS="${SILVEX_TEST_KEYS:-}"
+  export WINMAC_OUTPUT="$output" WINMAC_FIDELITYFX_METALFX="$fx"
   export WINMAC_METALFX_FG=$(( fg > 1 )) WINMAC_FG_MULTIPLIER=$(( fg > 1 ? fg : 2 ))
   unset WINMAC_FRAME_RATE_START
   if (( rate )); then export WINMAC_FRAME_RATE="$rate"; fi
@@ -320,7 +445,9 @@ preset_next() {
   if (( rate && rate < 30 )); then export WINMAC_FRAME_RATE_START=30; fi
   export WINMAC_DRAW_SCALE="$draw" WINMAC_TRAFFIC_DENSITY="$traffic" WINMAC_CROWD_DENSITY="$crowd"
   # Memory: a 16 GB Mac swaps, and the sound breaks, when old texture levels are kept as well.
-  if (( $(/usr/sbin/sysctl -n hw.memsize 2>/dev/null || print 0) <= 17179869184 )); then export WINMAC_KEPT_MIPS_MB="${WINMAC_KEPT_MIPS_MB:-0}"; fi
+  if [[ -z "$planner" ]] && (( $(/usr/sbin/sysctl -n hw.memsize 2>/dev/null || print 0) <= 17179869184 )); then
+    export WINMAC_KEPT_MIPS_MB="${WINMAC_KEPT_MIPS_MB:-0}"
+  fi
   # The last step to the screen: MetalFX enlarges the finished picture to the screen's own pixels.
   # Without it macOS stretches 1080 lines over the whole panel, which looks soft.
   # Edge comes closer to a sharp picture than MetalFX's spatial scaler, for half of its graphics time.
@@ -387,7 +514,7 @@ preset_next() {
   # The game is an app of its own, with Silvex's icon. macOS turns Game Mode on for it in full screen.
   export SILVEX_TITLE='Silvex Game' WINMAC_APP=1 WINMAC_APP_NAME='Silvex Game' SILVEX_GAME_MODE="${SILVEX_FULLSCREEN:-0}"
   if [[ -f "$here/Silvex.icns" ]]; then export WINMAC_APP_ICON="$here/Silvex.icns"; fi
-  export WINMAC_SUPPORT_DIR="${WINMAC_SUPPORT_DIR:-$HOME/Library/Application Support/Silvex}"
+  export WINMAC_SUPPORT_DIR="${WINMAC_SUPPORT_DIR:-$session}"
   export WINMAC_SKIP_LAUNCHER_BUILD=1
   print -r -- "$choice  output=$output  scale=$scale%  FG=${fg}x $method  rate=${rate}  draw=$draw  traffic=$traffic  crowd=$crowd  water=$water  rays=$RAYS"
 }
@@ -416,6 +543,13 @@ write_buttons() {
 # Bring in the saves of the engine before this one, once. The originals stay where they are.
 bring_saves() {
   local old="${engine:h}/WinMac-1.2/target/wineprefix-play" saves
+  # Both managed routes use the host's own Saves folder. Never scan Wine prefixes.
+  if (( managed )); then
+    saves="$WINMAC_SUPPORT_DIR/Saves"
+    mkdir -p "$saves"
+    write_buttons "$saves/controls.ini"
+    return
+  fi
   saves=$(if [[ -d "$old" && ! -L "$old" ]]; then export WINEPREFIX="$old"; fi; ./tools/macos/saves-folder.sh prepare) ||
     fail 'Could not prepare your saves. Nothing was changed. Free some disk space, then try again.'
   # An engine folder somebody chose in an earlier Silvex: its saves come in once too.
@@ -516,6 +650,8 @@ case "${1:-}" in
   --controls) if (( next )); then controls_next; else controls; fi; exit 0 ;;
   --check)
     check_source
+    load_plan
+    apply_plan
     for n in 1 2 3 4 5; do (choice=$n; public_choice; if (( next )); then preset_next "$choice"; else preset "$choice"; fi); done
     print 'Patch and profiles checked. No game opened.'
     exit 0 ;;
@@ -558,15 +694,27 @@ else
 fi
 (( $# <= 2 )) || fail 'Too many arguments. Quote paths that contain spaces.'
 if [[ "${SILVEX_SAVED_ID:-0}" != 1 ]]; then public_choice; fi
+load_plan
+apply_plan
 if (( next )); then preset_next "$choice"; else preset "$choice"; fi
+print -r -- "Silvex  console=$WINMAC_CONSOLE  rays=$RAYS  metal4=$WINMAC_METAL4_CMD  fx=$WINMAC_FIDELITYFX_METALFX  set=${WINMAC_SET:-default}"
 check_source
 check_runtime
 exe=${2:-}
+prepare_shaders() {
+  local -x WINMAC_PREWARM="$1" WINMAC_PREWARM_WINDOW=0
+  if [[ -n "${plan[WINMAC_PREWARM_JOBS]+x}" ]]; then
+    local -x WINMAC_METAL_COMPILER_JOBS="$WINMAC_PREWARM_JOBS"
+    if [[ "$WINMAC_PREWARM_JOBS" == 1 ]]; then local -x WINMAC_MSC_WORKERS=1; fi
+  fi
+  ./tools/macos/repro-native.sh "$exe"
+}
+
 # Lines for the app: SILVEX_PREPARING <made> <of>. A file named .skip-shaders in the cache folder ends it early.
 every_shader() {
   local cache=${WINMAC_METAL_CACHE:-} mark line loader skip rc=0 now=0 far=0
   [[ "$cache" == /* ]] || return 0
-  mark="$cache/.every-shader-$(<"$engine/.silvex-prebuilt")" 2>/dev/null || return 0
+  mark="$cache/.every-shader-$(<"$engine/.silvex-prebuilt")-$shader_variant" 2>/dev/null || return 0
   # Ray tracing uses shaders of its own, so they are made once as well.
   if [[ "${RAYS:-0}" == 1 ]]; then mark+=-rays; fi
   [[ ! -e "$mark" ]] || return 0
@@ -582,7 +730,7 @@ every_shader() {
       /usr/bin/pkill -TERM -f "^$loader/.*translate --cache --pipelines" && /bin/rm -f -- "$skip"
     done ) &
   local watch=$!
-  WINMAC_PREWARM=pipelines WINMAC_PREWARM_WINDOW=0 ./tools/macos/repro-native.sh "$exe" 2>&1 | while IFS= read -r line; do
+  prepare_shaders pipelines 2>&1 | while IFS= read -r line; do
     # First each shader is translated, then the Mac builds it. Both are one bar, in thousandths, that never moves back.
     if [[ "$line" =~ ': ([0-9]+) of ([0-9]+) containers' ]] && (( match[2] > 0 )); then now=$(( match[1] * 400 / match[2] ))
     elif [[ "$line" =~ ': ([0-9]+) of ([0-9]+) pipelines to make' ]] && (( match[2] > 0 )); then now=$(( 400 + match[1] * 599 / match[2] ))
@@ -620,6 +768,8 @@ exe=${exe:A}
 [[ "$exe" != "$here/"* && "$exe" != "$engine/"* ]] ||
   fail 'Your game folder must be outside both repositories.'
 export WINMAC_GAME_DIR="Z:$(printf '%s' "${exe:h}" | tr '/' '\\')"
+shader_variant="$WINMAC_CONSOLE-m$WINMAC_METAL4_CMD-$WINMAC_FIDELITYFX_METALFX"
+export WINMAC_CACHE_DIR="${WINMAC_CACHE_DIR:-${WINMAC_SUPPORT_DIR:-$session}/Cache-$shader_variant-r$RAYS}"
 cd "$engine"
 if (( next )); then
   /bin/rm -f -- target/pre(build|warm).????????(N.mh+24)
@@ -629,11 +779,12 @@ if (( next )); then
   # "all" makes every pipeline the game lists, once for each engine. An interrupted one goes on where it stopped.
   if [[ "${SILVEX_PREPARE:-1}" == all ]]; then every_shader; fi
   if [[ "${SILVEX_PREPARE:-1}" != 0 ]]; then
-    WINMAC_PREWARM=recent WINMAC_PREWARM_WINDOW=0 ./tools/macos/repro-native.sh "$exe" || print 'Shaders are prepared as the game starts.'
+    prepare_shaders recent || print 'Shaders are prepared as the game starts.'
   fi
 else
   print 'F switches vehicle mode. G corrects the mode. Keep this window open while playing.'
 fi
+check_plan
 metal_hud
 # Apple's own switch for Game Mode, part of Xcode. It is put back to automatic when the game ends.
 if [[ "${SILVEX_GAME_MODE:-0}" == 1 ]] && /usr/bin/xcode-select -p >/dev/null 2>&1 && policy=$(/usr/bin/xcrun -f gamepolicyctl 2>/dev/null) && [[ -x "$policy" ]] &&

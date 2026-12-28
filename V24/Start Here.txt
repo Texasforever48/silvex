@@ -1,0 +1,37 @@
+Silvex 2.4.1 (41) · Series X · Apple Silicon · macOS 26.4+ · Rosetta
+
+Choose your app
+
+Silvex.app uses your existing Silvex library and saves.
+Silvex 2.4.1 V24.app keeps a separate test library and saves. It cannot
+update through the official Silvex updater.
+
+First use
+
+1. Open your chosen app. Leave the V24 Metal helper inside it.
+2. Select a game in your library or choose Add a Game and select your own
+   Game folder or its main .exe file.
+3. Select Automatic and click Play. Continue only if you trust the files.
+4. If prompted, choose the original Game Porting Toolkit .dmg from Apple.
+   Leave the Evaluation image inside it. A matching, initialized 1.3-20
+   engine can supply the Apple graphics files automatically.
+   https://developer.apple.com/games/game-porting-toolkit/
+5. Allow time for the first shader and pipeline preparation. Use the Silvex
+   log to follow progress. Avoid running both builds at once.
+
+Data folders under ~/Library/Application Support/
+
+Silvex.app
+  Saves       Silvex/Saves/
+  Runtime     Silvex-SeriesX-Runtime-1.3-20/
+
+Silvex 2.4.1 V24.app
+  Saves       Silvex-V24-Fork/session/Saves/
+  Runtime     Silvex-V24-Runtime-1.3-20/
+
+The automatic runtime leaves your manual engine in place. Keep your saves
+and logs private. Local builds are signed ad hoc and have not been notarized.
+Games, personal saves and Apple's toolkit are excluded.
+
+Contains code from WinMac by sahib453 and the WinMac contributors
+https://github.com/sahib453/WinMac

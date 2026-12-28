@@ -71,6 +71,7 @@ struct Options: Codable {
         set { metalHUD = newValue == .metal ? true : nil; hud = newValue == .silvex }
     }
     var fullscreen: Bool?
+    var sessionMotionBlur: Bool?
     var input: InputSettings?
     // The question about other open apps before a game starts. Asked unless turned off.
     var appWarning: Bool?
@@ -94,9 +95,11 @@ struct Game: Codable, Identifiable {
     var saves = ""
     var graphics: Graphics?
     var previous: Graphics?
+    var previousAutomatic: Bool?
     var automaticBackup: Bool?
     var pendingProfile: Graphics?
     var beforeOptimization: Graphics?
+    var beforeOptimizationAutomatic: Bool?
     var results: [RunReport]?
     // True while Silvex keeps choosing the graphics for this Mac. The choice itself is in `graphics`.
     var automatic: Bool?
@@ -189,7 +192,13 @@ struct Library: Codable {
     }
     mutating func choose(_ id: Int) {
         let valid = Preset.find(id).id
-        if current == nil { defaultPreset = valid; defaultGraphics = nil } else { edit { $0.preset = valid; $0.graphics = nil } }
+        if current == nil {
+            defaultPreset = valid
+            defaultGraphics = nil
+            defaultAutomatic = false
+        } else {
+            edit { $0.preset = valid; $0.graphics = nil; $0.automatic = false }
+        }
     }
     mutating func add(_ file: URL) throws {
         let url = try GameFile.choose(file).url
@@ -204,15 +213,18 @@ struct Library: Codable {
         games.removeAll { $0.id == id }
         selected = games.first?.id
     }
+    // The review build has a separate ID. Upgrades of the regular app keep their library.
+    static let isFork = Bundle.main.bundleIdentifier != "io.github.zidhuship.Silvex"
     static let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Silvex", isDirectory: true)
+        .appendingPathComponent(isFork ? "Silvex-V24-Fork" : "Silvex", isDirectory: true)
     static let file = directory.appendingPathComponent("Library.json")
     /// A picture of the last session, which the engine keeps for the Play page.
     static let scene = directory.appendingPathComponent("Last scene.jpg")
     /// What the engine should change while the game runs. Silvex writes it, and it is gone when the game ends.
     static let live = directory.appendingPathComponent("Live.txt")
-    /// Where the included engine keeps what the game saves.
-    static let saves = directory.appendingPathComponent("Saves", isDirectory: true)
+    /// Both renderers use one save directory. Each owns its own shader cache.
+    static let session = isFork ? directory.appendingPathComponent("session", isDirectory: true) : directory
+    static let saves = session.appendingPathComponent("Saves", isDirectory: true)
     static func load(from url: URL = file) throws -> Library {
         guard FileManager.default.fileExists(atPath: url.path) else { return Library() }
         return try JSONDecoder().decode(Library.self, from: Data(contentsOf: url))
@@ -240,6 +252,7 @@ struct Job {
     let script: URL
     let arguments: [String]
     var environment: [String:String]
+    var native = false
     static let resources = Bundle.main.resourceURL ?? Bundle.main.bundleURL
     static func digest(_ url: URL) throws -> String {
         let attrs = try url.resourceValues(forKeys: [.fileSizeKey,.isRegularFileKey])
@@ -249,6 +262,7 @@ struct Job {
     static func make(_ library: Library, check: Bool, bundle: URL = resources, mods: URL? = nil) throws -> Job {
         let fm = FileManager.default
         let game = library.current
+        if library.usesMetalRuntime { return try V24Play.job(library,checkOnly:check,mods:mods) }
         var env = library.options.environment
         let choice = String(library.preset.id)
         if game?.linked != true || game?.supportsTuning == true {
@@ -276,7 +290,9 @@ struct Job {
         }
         let script = bundle.appendingPathComponent("Play Silvex.command")
         guard fm.fileExists(atPath:script.path) else { throw Problem("Reinstall Silvex. The bundled launcher is missing.") }
+        env["WINMAC_CONSOLE"] = "series-x"
         env["WINMAC_ROOT"] = root.path
+        env["WINMAC_SUPPORT_DIR"] = Library.session.path
         if let old = library.oldEngine, old != root.path { env["SILVEX_OLD_ENGINE"] = old }
         if let game {
             let file = try GameFile.inspect(URL(fileURLWithPath:game.path))
@@ -300,8 +316,8 @@ struct Job {
     }
     func process() -> Process {
         let task = Process()
-        task.executableURL = URL(fileURLWithPath:"/bin/zsh")
-        task.arguments = ["-f",script.path] + arguments
+        task.executableURL = native ? script : URL(fileURLWithPath:"/bin/zsh")
+        task.arguments = native ? arguments : ["-f",script.path] + arguments
         let source = ProcessInfo.processInfo.environment
         var env = source.filter { ["HOME","USER","LOGNAME","TMPDIR","LANG","__CF_USER_TEXT_ENCODING"].contains($0.key) }
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"

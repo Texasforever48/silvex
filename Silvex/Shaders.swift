@@ -96,6 +96,7 @@ struct ShaderQueue {
 extension Library {
     var cacheRoot: URL? {
         guard let game = current else { return nil }
+        if usesMetalRuntime { return sessionMetalCache }
         if game.linked {
             // Linked profiles own their own Metal directory. Never create or redirect it.
             let home = URL(fileURLWithPath:game.path).deletingLastPathComponent().deletingLastPathComponent()
@@ -105,6 +106,7 @@ extension Library {
         return Self.directory.appendingPathComponent("MetalCache",isDirectory:true)
     }
     var waitsForQueue: Bool {
+        if usesMetalRuntime { return false } // The integrated worker shows first-run progress.
         if let waitForShaders { return waitForShaders }
         if current?.linked == true { return options.hud }
         return !engine.isEmpty && URL(fileURLWithPath:engine).standardizedFileURL.path == Installer.root.standardizedFileURL.path

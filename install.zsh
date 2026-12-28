@@ -6,8 +6,20 @@ umask 077
 here=${0:A:h}
 source "$here/stack.zsh"
 pin=$stack_base
-parent="$HOME/Library/Application Support/Silvex/Engines"
+parent="$HOME/Library/Application Support/Silvex-V24-Fork/Engines"
+session="${parent:h}/session"
+wine_cache=silvex-v24-fork-wine-12
+info="${here:h}/Info.plist"
+if [[ "$here" == *.app/Contents/Resources && -f "$info" && ! -L "$info" &&
+      "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$info" 2>/dev/null)" == io.github.zidhuship.Silvex ]]; then
+  parent="$HOME/Library/Application Support/Silvex/Engines"
+  session="${parent:h}"
+  wine_cache=silvex-wine-12
+fi
 root="$parent/WinMac-1.2"
+# The fork needs its own Wine build alias. Apply and verify the same patch,
+# preserving the alias of existing upstream installations.
+managed_patch() { /usr/bin/sed "s/silvex-wine-12/$wine_cache/g" "$here/managed.patch" }
 export GIT_TERMINAL_PROMPT=0 HOMEBREW_NO_AUTO_UPDATE=1
 export PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 step() { print -r -- "SX_STEP $*" }
@@ -17,7 +29,7 @@ need() { print -ru2 -- "SX_ACTION $1"; fail "$2" }
 step "Checking this Mac"
 [[ $(uname -m) == arm64 && ${$(sw_vers -productVersion)%%.*} -ge 15 ]] || fail 'Use Apple Silicon with macOS 15 or later.'
 xcode-select -p >/dev/null 2>&1 || need tools 'Install the Command Line Tools, then retry setup.'
-for dir in "${parent:h}" "$parent" "$root" "$HOME/Library/Caches/silvex-wine-12"; do
+for dir in "${parent:h}" "$parent" "$root" "$HOME/Library/Caches/$wine_cache"; do
   [[ ! -L "$dir" ]] || fail 'A setup folder is a symbolic link. Move the Engines folder aside, then try again.'
 done
 mkdir -p "$parent"
@@ -51,7 +63,7 @@ if [[ ! -e "$root" ]]; then
     fail 'Could not download the engine source from GitHub. Check your connection and retry.'
   git -C "$tmp" checkout --quiet --detach "$pin"
   step "Applying controls and graphics patches"
-  git -C "$tmp" apply --whitespace=error "$here/managed.patch"
+  managed_patch | git -C "$tmp" apply --whitespace=error -
   # audio.patch holds two Wine patches, whose blank context lines end in a space.
   for name in $stack_order; do git -C "$tmp" apply --whitespace=nowarn "$here/$name.patch"; done
   touch "$tmp/.silvex-managed"
@@ -69,7 +81,7 @@ changed='Engine source changed. Move the Engines folder aside before reinstallin
 (
   export GIT_INDEX_FILE="$scratch/rest"
   git -C "$root" read-tree "$pin"
-  git -C "$root" apply --cached "$here/managed.patch"
+  managed_patch | git -C "$root" apply --cached -
   others=(${(f)"$(git -C "$root" diff --name-only --)"})
   others=(${others:|stack_files})
   (( $#others == 0 ))
@@ -97,7 +109,7 @@ if [[ ! -f "$bridge" ]] || ! LC_ALL=C /usr/bin/grep -aqF 'silvex.samples' "$brid
   touch tools/macos/metal-bridge.sh
 fi
 step "Installing build tools"
-./setup.sh
+WINMAC_SUPPORT_DIR="$session" WINMAC_METAL_CACHE="${parent:h}/MetalCache" WINMAC_SAVES_FOLDER=0 ./setup.sh
 step "Checking the finished build"
 LC_ALL=C /usr/bin/grep -aqF 'SILVEX_PRESENT_HZ' "$bridge" || fail 'Metal frame timing support failed to build.'
 LC_ALL=C /usr/bin/grep -aqF 'SILVEX_FG60' "$bridge" || fail '60 Hz frame generation failed to build.'

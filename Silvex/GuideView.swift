@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
+import Combine
 
 /// The strip of the Silvex mark. It has five strokes, one for every step of the first setup.
 private struct FoldedS: Shape {
@@ -194,21 +195,21 @@ struct GuideView: View {
             }
         }.disabled(store.locked)
     }
-    private var selected:Int? {
-        store.library.automatic ? 0 : Preset.visible.first { store.library.graphics == store.profile($0) }?.id
+    private var choices:[(id:Int,text:String,symbol:String,color:UInt32)] {
+        [(0,"Best for most people","sparkles",0x5670FF),(7,"Smoothest, stays cool","wind",0x1FA3A3),(8,"Sharper, runs warmer","photo.fill",0x8A5CF0),
+         (6,"Quickest controls, up to 40 FPS","bolt.fill",0xF0752E),(10,"If the game closes by itself","memorychip.fill",0x2FA866),
+         store.picks.contains(40) ? (40,"Aims at 40 frames a second on screen","diamond.fill",0xDB4C86) : (9,"Sharpest, for Max and Ultra chips","diamond.fill",0xDB4C86)]
     }
-    private static let plain:[(id:Int,text:String,symbol:String,color:UInt32)] = [
-        (0,"Best for most people","sparkles",0x5670FF),(7,"Smoothest, stays cool","wind",0x1FA3A3),(8,"Sharper, runs warmer","photo.fill",0x8A5CF0),
-        (6,"Quickest controls, up to 40 FPS","bolt.fill",0xF0752E),(10,"If the game closes by itself","memorychip.fill",0x2FA866),(9,"Sharpest, for Max and Ultra chips","diamond.fill",0xDB4C86)]
     private var graphics:some View {
         page("How should it look?","Not sure? Keep Automatic. You can change it at any time.") {
             LazyVGrid(columns:three,spacing:14) {
-                ForEach(Self.plain,id:\.id) { item in
-                    tile(selected == item.id,height:158,{ if item.id == 0 { store.library.automatic = true } else { store.chooseProfile(.find(item.id)) } }) {
+                ForEach(choices,id:\.id) { item in
+                    tile(store.picked == item.id,height:158,{ store.pick(item.id) }) {
                         VStack(spacing:0) {
                             Picture(symbol:item.symbol,color:Color(rgb:item.color),size:46).padding(.bottom,13)
-                            Text(tr:item.id == 0 ? "Automatic" : Preset.find(item.id).name).font(.system(size:17,weight:.semibold))
-                            Text(tr:item.text).font(.system(size:13)).foregroundStyle(Color.soft).lineLimit(2,reservesSpace:true).padding(.top,4)
+                            Text(tr:item.id == 0 ? "Automatic" : item.id == 40 ? "Steady 40" : Preset.find(item.id).name).font(.system(size:17,weight:.semibold))
+                            Text(tr:item.id == 0 && store.showsAutomaticPicture ? AutomaticPicture.summary : item.text)
+                                .font(.system(size:13)).foregroundStyle(Color.soft).lineLimit(2,reservesSpace:true).padding(.top,4)
                         }
                     }
                 }

@@ -1,0 +1,7 @@
+{
+  "target/metal/gpu-family": "5b0dcb063514bf6b42874b66e7c61424a8b8cfeb37c9b20d6150ca4056385587",
+  "target/metal/winmac-family.h": "dd463e660de8be25d7536e2649a0c0976b3dacb75357ca6f97cea0f4a480c2fd",
+  "target/metal/x86_64-unix/dualsense-volume": "0f4c59a7997eb2dfd98c943d05eb372dfdaf380f96ccff2046ef80bf954a81f9",
+  "target/metal/x86_64-unix/winmac-msc-worker": "45762ca0b1c56bfb2def60bae76a7c17f6190dff22b28d8d9e6f1b1c0e3f8a12",
+  "target/metal/x86_64-windows/winmac_metal.dll": "0ed62581d50ed4d14b2ca478603f935b86e8b149d70bc82b05012e944c0dd2d0"
+}

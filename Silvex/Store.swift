@@ -81,8 +81,9 @@ enum Report {
 enum Session {
     static func run(_ job: Job, setup: Bool = false, output: (String) -> Void = { _ in }, queue: @escaping (ShaderTick) -> Void = { _ in }, load: @escaping (ShaderLoad) -> Void = { _ in }, sample: @escaping (Sample) -> Void) throws {
         let task = job.process()
-        let start = Date()
-        defer { Running.end(); Running.sweep(since:start) }
+        // A working directory can also belong to another copy of Silvex.
+        // Only Stop owns termination of this job's descendants.
+        defer { Running.end() }
         let pipe = Pipe()
         task.standardOutput = pipe
         task.standardError = pipe
@@ -138,7 +139,16 @@ enum Session {
             guard persistent else { return }
             do { try library.save() } catch { problem = error.localizedDescription }
             // The two settings that also change while the game runs.
-            if tracking, library.graphics.live != oldValue.graphics.live {
+            if !isPreview, !locked, library.usesMetalRuntime != oldValue.usesMetalRuntime {
+                scanID = UUID()
+                scanning = false
+                cache = nil
+                cacheError = ""
+                absent = nil
+                checkSteps()
+                scanCache()
+            }
+            if tracking, !integrated, library.graphics.live != oldValue.graphics.live {
                 writeLive()
                 log.note("Upscaler: " + library.graphics.upscales.name + (library.graphics.extraSharp == true ? ", extra sharpening" : ""))
             }
@@ -182,7 +192,7 @@ enum Session {
     /// The same with its last seconds, which change all the time and draw nothing.
     private var pacing: SteadyPlay?
     /// What the last game or setup said, for the Play page and for someone who helps.
-    let log = SessionLog()
+    let log: SessionLog
     @Published var logLines = [String]()
     var logSaved = Date.distantPast
     private var sceneDate: Date?
@@ -207,7 +217,7 @@ enum Session {
     @Published var spaceChosen = Set<String>()
     @Published var spaceNote = ""
     @Published var clearing = false
-    @Published var mods = ModLibrary()
+    @Published var mods: ModLibrary
     @Published var modNote = ""
     /// The saves the game has now, and the .silvex files in Silvex's own folder.
     @Published var currentSave: SaveInfo?
@@ -228,7 +238,7 @@ enum Session {
         return FileManager.default.fileExists(atPath:library.engine + "/.silvex-studio")
     }
     var managed: Bool {
-        guard !library.engine.isEmpty, game?.linked != true else { return false }
+        guard !integrated, !library.engine.isEmpty, game?.linked != true else { return false }
         return URL(fileURLWithPath:library.engine).standardizedFileURL.path == Installer.root.standardizedFileURL.path
     }
     var isPreview = false
@@ -251,7 +261,8 @@ enum Session {
     }
     func restoreProfile() {
         guard !locked, let saved = game?.previous else { return }
-        library.graphics = saved
+        if game?.previousAutomatic == true { library.automatic = true }
+        else { library.graphics = saved }
         library.edit { $0.pendingProfile = nil }
         recovery = false
         status = "Restored last successful profile"
@@ -498,6 +509,7 @@ enum Session {
 
     /// The only place where Silvex itself goes online, and only after a click.
     func checkForUpdate() {
+        guard !Library.isFork else { update = .failed("Updates for this build are installed separately."); return }
         guard !isPreview else { return }
         switch update { case .checking, .loading, .installing: return; default: break }
         page = .setup
@@ -510,6 +522,7 @@ enum Session {
         }
     }
     func installUpdate(_ release: Release) {
+        guard !Library.isFork else { update = .failed("Updates for this build are installed separately."); return }
         guard !locked, !isPreview, case .found = update else { return }
         guard confirm("Install Silvex \(release.version)?","Silvex downloads it from GitHub, checks it, then opens again. Your games, saves, mods and settings stay.",button:"Install") else { return }
         update = .loading(release,0)
@@ -590,7 +603,7 @@ enum Session {
                          gpu:gpu,pressure:Hardware.pressure(),measuringShaders:!missing && shaders.latest != nil)
         if benchmark.complete {
             measuring = false
-            if let config = testedGraphics, let result = RunReport(benchmark,profile:config,engine:engineBuild) {
+            if let config = testedGraphics, let result = RunReport(benchmark,profile:config,engine:engineBuild,automatic:integrated) {
                 library.edit { $0.results = Array(([result] + ($0.results ?? [])).prefix(6)) }
             }
         }
@@ -670,10 +683,13 @@ enum Session {
     var locked: Bool { !busy.isEmpty }
     var game: Game? { library.current }
     var preset: Preset { library.preset }
-    var needsEngine: Bool { game?.linked != true && library.engine.isEmpty }
+    var integrated: Bool { library.usesMetalRuntime }
+    var builtInSetup: Bool { integrated || (V24Play.available && game == nil && (!isPreview || previewFirstUse)) }
+    var previewFirstUse = false
+    var needsEngine: Bool { !builtInSetup && game?.linked != true && library.engine.isEmpty }
     /// The engine of an earlier Silvex, while this copy carries a newer one.
     var outdated: Bool {
-        guard !isPreview, !library.engine.isEmpty, game?.linked != true, Installer.root != Installer.previous else { return false }
+        guard !isPreview, !integrated, !library.engine.isEmpty, game?.linked != true, Installer.root != Installer.previous else { return false }
         return URL(fileURLWithPath:library.engine).standardizedFileURL.path == Installer.previous.standardizedFileURL.path
     }
     /// This copy of Silvex carries a newer build of the engine that is installed.
@@ -688,7 +704,7 @@ enum Session {
     var unfinishedEngine: Bool { !isPreview && managed && packed && !Installer.ready }
     /// The included engine has its own key editor, pad options and shared keyboard and pad.
     var modernEngine: Bool {
-        if isPreview { return true }
+        if isPreview || integrated || (needsEngine && packed) { return true }
         return game?.linked != true && !library.engine.isEmpty && FileManager.default.fileExists(atPath:library.engine + "/.silvex-next")
     }
     var needsMetalUpdate: Bool { managed && !Installer.hasMetalUpdate(at:Installer.root) }
@@ -720,6 +736,8 @@ enum Session {
         return game?.linked == true ? "Linked launcher" : "Ready to play"
     }
     init(preview: Bool = false) {
+        log = preview ? SessionLog(folder:URL(fileURLWithPath:"/var/empty/Logs")) : SessionLog()
+        mods = preview ? ModLibrary(URL(fileURLWithPath:"/var/empty/Mods")) : ModLibrary()
         Language.current = language
         if preview {
             isPreview = true
@@ -730,15 +748,17 @@ enum Session {
         }
         do {
             library = try Library.openForUpgrade()
+            if Library.isFork && library.engine == Library.directory.appendingPathComponent("Engines/WinMac-1.3").path {
+                // The side-by-side 2.4.0 runtime belongs to its original build.
+                library.engine = ""
+            }
             recovery = game?.pendingProfile != nil
             if recovery { status = "Session interrupted · Check Graphics" }
             if library.engine.isEmpty && Installer.ready { library.engine = Installer.root.path }
             persistent = true
-            useIncluded()
-            let step = UserDefaults.standard.object(forKey:"GuideStep") as? Int
-            if Self.wantsGuide(library,seen:UserDefaults.standard.bool(forKey:"GuideSeen"),step:step) { guide = max(0,min(4,step ?? 0)) }
-            lookForEarlier()
-            Running.clean()
+            // Start on the native Play page. The built-in runtime takes care of
+            // prerequisites after the player explicitly chooses Play.
+            if !integrated { useIncluded() }
         } catch {
             problem = "Cannot read Library.json. Your original file will be preserved. \(error.localizedDescription)"
         }
@@ -932,7 +952,7 @@ enum Session {
         steady = nil
         pacing = nil
         gpuMean = nil
-        try? FileManager.default.removeItem(at:Library.live)
+        if persistent && !isPreview && !integrated { try? FileManager.default.removeItem(at:Library.live) }
         loading = nil
         ahead = nil
         waiting = false
@@ -963,11 +983,11 @@ enum Session {
     }
     /// Never into a linked game's session: that one follows its own settings.
     private func writeLive() {
-        guard persistent, !isPreview, game?.linked != true else { return }
+        guard persistent, !isPreview, !integrated, game?.linked != true else { return }
         try? Data(((pacing?.file ?? "") + library.graphics.live).utf8).write(to:Library.live,options:.atomic)
     }
     private func startSteady() {
-        guard persistent, !isPreview else { return }
+        guard persistent, !isPreview, !integrated else { return }
         pacing = nil
         // Nothing an earlier session left there.
         try? FileManager.default.removeItem(at:Library.live)
@@ -990,6 +1010,10 @@ enum Session {
         openApps = apps
     }
     func refresh() {
+        if integrated && tracking && !seen {
+            if Date().timeIntervalSince(logSaved) > 20 { logSaved = Date(); log.save() }
+            return
+        }
         guard seen || !tracking || missing || shaders.latest == nil else {
             // Behind the game: only what the log needs, and nothing that draws.
             if Date().timeIntervalSince(logSaved) > 20 {
@@ -1029,7 +1053,7 @@ enum Session {
     }
     func setScene(kept: Bool) {
         library.hidesScene = kept ? nil : true
-        if !kept { try? FileManager.default.removeItem(at:Library.scene) }
+        if !kept && persistent && !isPreview { try? FileManager.default.removeItem(at:Library.scene) }
         loadScene()
     }
     /// The included engine keeps every save in one folder. Earlier engines need the folder pointed out.
@@ -1090,7 +1114,7 @@ enum Session {
             let count = library.games.count
             try library.add(url)
             // Silvex chooses for a new game, unless the player already set up graphics of their own.
-            if library.games.count > count, library.defaultGraphics == nil { library.automatic = true }
+            if library.games.count > count, library.defaultGraphics == nil, library.defaultAutomatic != false { library.automatic = true }
             resetStatus()
             page = .play
         } catch { problem = error.localizedDescription }
@@ -1226,16 +1250,17 @@ enum Session {
         wait(20)
     }
     func launch(check: Bool = false, approved: GameFile? = nil, asked: Bool = false) {
-        guard !locked else { return }
+        guard !locked, !isPreview else { return }
         if !check && game == nil { add(); return }
         if needsEngine || needsMetalUpdate || timingRequired || unfinishedEngine {
             let stepsLeft = needsEngine ? absent?.isEmpty != true : requirement != nil
             if check || stepsLeft { page = .setup } else { install(play:true) }
             return
         }
-        if !check, !asked, askAboutApps(approved) { return }
+        if !check, !asked, (!integrated || library.options.appWarning == true), askAboutApps(approved) { return }
         do {
-            let job = try Job.make(library,check:check,mods:activeMods)
+            var request = try Job.make(library,check:check,mods:activeMods)
+            if request.native, !check { request.environment["SILVEX_TOOLKIT_DMG"] = toolkit?.path }
             if !check, let game, !game.linked {
                 let file = try GameFile.inspect(URL(fileURLWithPath:game.path))
                 if approved == file { approvedFiles[game.id] = file; confirmed.insert(game.id) }
@@ -1252,20 +1277,29 @@ enum Session {
             let backupGame = check ? nil : game.flatMap { $0.automaticBackup == true ? $0 : nil }
             let saves = saveFolder
             if !check {
-                if recovery, let last = game?.previous, last != library.graphics,
+                let modeChanged = (game?.previousAutomatic == true) != library.automatic
+                if recovery, let last = game?.previous, modeChanged || last != library.graphics,
                    confirm("Restore last working graphics?", "The previous session did not finish normally. Restore your last successful profile or cancel to review it.",button:"Restore") {
                     restoreProfile()
                     page = .graphics
                     return
-                } else if recovery, game?.previous != nil, game?.previous != library.graphics {
+                } else if recovery, game?.previous != nil, modeChanged || game?.previous != library.graphics {
                     recovery = false
                     page = .graphics
                     return
                 }
                 recovery = false
-                if backupGame == nil { library.beginProfile(); beginTracking() }
             }
-            if !check { logPlay(); startSteady(); mods.beginGame(); SaveFiles.repair(Library.saves) }
+            let decision = check ? nil : try V24Play.preflight(&request)
+            let job = request
+            let lease = (check || game?.linked == true) ? nil : try PlayLease()
+            if !check {
+                if backupGame == nil { library.beginProfile(); beginTracking() }
+                logPlay(plan:decision)
+                if !job.native { startSteady() }
+                mods.beginGame()
+                if game?.linked != true && backupGame == nil { SaveFiles.repair(Library.saves) }
+            }
             let began = Date()
             let withMods = !check && activeMods != nil
             busy = check ? "Checking setup…" : "Engine running"
@@ -1273,11 +1307,13 @@ enum Session {
             sample = nil
             status = ""
             DispatchQueue.global(qos:.userInitiated).async {
+                defer { withExtendedLifetime(lease) {} }
                 let result = Result {
                     if let backupGame {
                         // A copy that cannot be made is worth a message, but never keeps the player out of the game.
                         let failure: Error?
                         do { _ = try SaveCopy.automatic(backupGame,source:saves); failure = nil } catch { failure = error }
+                        if !backupGame.linked { SaveFiles.repair(Library.saves) }
                         DispatchQueue.main.async {
                             if let failure, !self.warnedBackup {
                                 self.warnedBackup = true
@@ -1305,6 +1341,7 @@ enum Session {
                     let started = self.tracking
                     if !check { self.mods.endGame(); self.keepAfterGame(began) }
                     if started { self.endTracking() }
+                    if job.native && !check { self.scanCache() }
                     self.busy = ""
                     self.sample = nil
                     let stopped = self.stopping

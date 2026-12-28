@@ -70,6 +70,12 @@ import Combine
     }
     static func run() throws {
         let args = CommandLine.arguments
+        if args.dropFirst().first == "--preview" {
+            guard (3...5).contains(args.count), !args[2].isEmpty else {
+                throw Problem("Usage: Silvex --preview <page> [picture.png [height]]")
+            }
+        }
+        if args.dropFirst().first == "--check-v24" { try V24Play.inspect(args); return }
         if args.count == 3 && args[1] == "--backup-shaders" {
             guard let root = try Library.load().cacheRoot else { throw Problem("No shader cache is configured.") }
             let url = try ShaderCache.backup(root,into:URL(fileURLWithPath:args[2],isDirectory:true))
@@ -133,7 +139,9 @@ import Combine
             store.savesRead = true
             store.saveCopies = [("Before the last mission",.copy,-7200.0),("Alex, chapter 4",.added,-90000.0),("Automatic",.automatic,-600.0)].map { name,origin,ago in
                 SaveCopyFile(url:URL(fileURLWithPath:"/" + name + ".silvex"),info:SaveInfo(title:"00000000",name:name,made:Date(),saved:Date().addingTimeInterval(ago),saves:15,bytes:6_000_000,origin:origin),size:0) }
-            store.mods = ModLibrary(URL(fileURLWithPath:ProcessInfo.processInfo.environment["SILVEX_MODS_FOLDER"] ?? "/var/empty/mods"))
+            if args[2] == "mods", let fixture = ProcessInfo.processInfo.environment["SILVEX_MODS_FOLDER"] {
+                store.mods = ModLibrary(URL(fileURLWithPath:fixture))
+            }
             if args[2] == "live" {
                 store.page = .setup
                 store.setupProgress = SetupProgress(phase:.wine,title:"Compiling Wine",elapsed:535,quiet:1,completed:3191,total:5189,estimate:164)
@@ -165,7 +173,20 @@ import Combine
                 store.spaceChosen = ["shaders"]
                 store.spaceOpen = true
             }
-            if args[2] == "welcome" { store.library = Library() }
+            if args[2] == "welcome" {
+                store.previewFirstUse = true
+                store.library = Library()
+                store.library.automatic = true
+                store.status = ""
+            }
+            if ["play","graphics","setup","benchmark","manual"].contains(args[2]) {
+                store.library.edit { $0.path = "/Example/Game/game_scarlett_master.exe" }
+                if args[2] == "manual" { store.page = .graphics }
+                else {
+                    store.library.automatic = true
+                    store.library.engine = ""
+                }
+            }
             if args[2].hasPrefix("guide"), let step = Int(args[2].dropFirst(5)) {
                 if step < 2 || step == 7 { store.library = Library() }
                 store.library.automatic = true
@@ -175,7 +196,7 @@ import Combine
             }
             if args[2] == "earlier" { store.earlier = Earlier.allCases }
         } else { store = Store() }
-        let screen = NSHostingView(rootView:Dashboard(store:store))
+        let screen = NSHostingView(rootView:Dashboard(store:store).allowsHitTesting(!store.isPreview))
         window = NSWindow(contentRect:NSRect(origin:.zero,size:Dashboard.size),styleMask:[.titled,.miniaturizable,.closable,.resizable,.fullSizeContentView],backing:.buffered,defer:false)
         window.title = "Silvex"
         window.titlebarAppearsTransparent = true
@@ -205,7 +226,8 @@ import Combine
         languageSubscription = store.$language.dropFirst().receive(on:DispatchQueue.main).sink { [weak self] _ in self?.buildMenu() }
         NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
             guard let self, event.window == self.window, NSApp.modalWindow == nil,
-                  self.store.page == .play, self.store.guide == nil, !self.store.locked,
+                  self.store.page == .play, self.store.guide == nil, !self.store.locked, !self.store.isPreview,
+                  !(self.window.firstResponder is NSTextView),
                   event.modifierFlags.intersection([.command,.option,.control,.shift]).isEmpty,
                   let digit = Int(event.charactersIgnoringModifiers ?? ""), (0...self.store.picks.count).contains(digit),
                   self.store.game?.supportsTuning != false else { return event }
@@ -232,7 +254,9 @@ import Combine
         let menu = NSMenu()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle:tr("About Silvex"),action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
-        appMenu.addItem(withTitle:tr("Check for Updates…"),action:#selector(checkForUpdate),keyEquivalent:"").target = self
+        if !Library.isFork {
+            appMenu.addItem(withTitle:tr("Check for Updates…"),action:#selector(checkForUpdate),keyEquivalent:"").target = self
+        }
         appMenu.addItem(withTitle:tr("Get Help on Telegram…"),action:#selector(openHelp),keyEquivalent:"").target = self
         appMenu.addItem(withTitle:tr("Buy Me a Coffee…"),action:#selector(openCoffee),keyEquivalent:"").target = self
         appMenu.addItem(.separator())
@@ -255,6 +279,7 @@ import Combine
     // A .silvex file, opened in Finder. When that starts Silvex, the file comes before there is anything to show it in.
     private var filesToOpen = [URL]()
     func application(_ application:NSApplication,open urls:[URL]) {
+        guard store?.isPreview != true else { return }
         let saves = urls.filter { $0.isFileURL }
         guard let store, window != nil, store.guide == nil else { filesToOpen += saves; return }
         window.makeKeyAndOrderFront(nil)
@@ -271,8 +296,9 @@ import Combine
         return true
     }
     func applicationDidBecomeActive(_ notification:Notification) { store?.checkSteps(); if store?.guide == nil { openWaitingFiles() } }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { store?.locked == false }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { store?.isPreview == true || store?.locked == false }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        if store?.isPreview == true { return .terminateNow }
         if store?.locked == true {
             window.makeKeyAndOrderFront(nil)
             store.problem = "Finish the current session before quitting Silvex. You can minimize the window."
