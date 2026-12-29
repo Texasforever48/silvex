@@ -34,6 +34,7 @@ struct SharedSetup: Equatable {
             + 52488 * (graphics.fineDetail.map { $0 ? 2 : 1 } ?? 0) + 157464 * (graphics.hdr.map { $0 ? 2 : 1 } ?? 0)
             + 2916 * (graphics.extraSharp.map { $0 ? 2 : 1 } ?? 0) + 8748 * (graphics.upscaler.map { Upscaler.allCases.firstIndex(of:$0)! + 1 } ?? 0)
             + 472392 * (graphics.upscalerMode.map { UpscalerMode.allCases.firstIndex(of:$0)! + 1 } ?? 0)
+            + (graphics.isEnhanced1080p ? 1889568 : 0)
         if more > 0 { parts.append("D\(more)") }
         if let steadiness { parts.append("N\(Steadiness.allCases.firstIndex(of:steadiness)!)") }
         let text = parts.joined(separator:"-")
@@ -66,7 +67,8 @@ struct SharedSetup: Equatable {
         if let rate = take("R") { guard Graphics.rates.contains(rate) else { throw newer }; graphics.presentHz = rate }
         if let method = take("M") { guard FrameMethod.allCases.indices.contains(method) else { throw newer }; graphics.method = FrameMethod.allCases[method] }
         if var more = take("D") {
-            guard (1..<1889568).contains(more) else { throw newer }
+            guard (1..<(output == .full ? 3779136 : 1889568)).contains(more) else { throw newer }
+            if more >= 1889568 { graphics.enhanced1080p = .init(); more -= 1889568 }
             graphics.upscalerMode = more >= 472392 ? UpscalerMode.allCases[more/472392 - 1] : nil; more %= 472392
             graphics.hdr = [nil,false,true][more / 157464]; more %= 157464
             graphics.fineDetail = [nil,false,true][more / 52488]; more %= 52488
@@ -84,7 +86,7 @@ struct SharedSetup: Equatable {
     }
     /// One line for the question before it is used.
     var summary: String {
-        "\(graphics.base.name) · \(graphics.render) to \(graphics.output.name)" + (graphics.fg ? ", \(graphics.frames)x frames" : ", no made frames")
+        "\(graphics.base.name) · \(graphics.render) to \(graphics.outputName)" + (graphics.fg ? ", \(graphics.frames)x frames" : ", no made frames")
     }
 }
 
@@ -173,8 +175,8 @@ extension SharedSetup {
                 }
                 // The numbers are used up. The output has a value to spare: after it come three bits more.
                 func spare(_ value: Int) { out.put(1,5); out.put(3,2); out.put(value,3) }
-                // If upscalerMode is set, fall back to the full SILVEX1 code (short code bits are full).
-                if g.upscalerMode != from.upscalerMode { return nil }
+                // Use the full code to preserve the 1080p profile and upscaler mode.
+                if g.isEnhanced1080p || g.upscalerMode != from.upscalerMode { return nil }
                 if g.upscaler != from.upscaler {
                     guard let up = g.upscaler else { return nil }
                     spare(Upscaler.allCases.firstIndex(of:up)!)

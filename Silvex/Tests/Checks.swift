@@ -18,7 +18,6 @@ import Foundation
         try progressTests(base)
         try performanceTests(base)
         try restoreTests(base)
-        try seriesXTests()
         longSessionTests()
         try rayTests()
         try shortCodeTests()
@@ -149,6 +148,7 @@ import Foundation
         let kit = base.appendingPathComponent("resources")
         try fm.createDirectory(at:kit,withIntermediateDirectories:false)
         try fm.copyItem(at:script,to:kit.appendingPathComponent("Play Silvex.command"))
+        try enhancedProfileTests(lib,kit)
         for preset in Preset.all {
             lib.choose(preset.id)
             let job = try Job.make(lib,check:false,bundle:kit)
@@ -513,7 +513,7 @@ import Foundation
         var world = Graphics(preset:7)
         precondition(world.viewPercent == 50 && world.trafficPercent == 35 && world.waterLevel == 0 && Graphics(preset:8).waterLevel == 0 && Graphics(preset:9).waterLevel == 0)
         // No choice may ask for a picture the game cannot start with.
-        for output in Output.allCases where !output.seriesX { for level in 0...2 {
+        for output in Output.allCases where !output.usesEnhancedProfile { for level in 0...2 {
             var big = Graphics(preset:9,output:output,scale:100); big.water = level
             let pixels = Double(big.percent)/100*Double(output.width) * Double(big.percent)/100*Double(output.rawValue)
             precondition(pixels <= (level == 2 ? 1200*672:1280*720), "\(output) \(level) \(big.percent)")
@@ -543,10 +543,10 @@ import Foundation
         print("PASS · automatic graphics with overrides, water, world, the last session and open apps")
     }
 
-    static func seriesXTests() throws {
-        let able = Graphics.supportsSeriesX
-        defer { Graphics.supportsSeriesX = able }
-        Graphics.supportsSeriesX = true
+    @MainActor static func enhancedProfileTests(_ library:Library,_ kit:URL) throws {
+        let able = Graphics.supportsEnhancedProfile
+        defer { Graphics.supportsEnhancedProfile = able }
+        Graphics.supportsEnhancedProfile = true
         var g = Graphics(preset:7,output:.full,scale:45)
         g.show(.uhd)
         precondition(g.scale == nil && g.percent == 58 && g.most == 66)
@@ -561,12 +561,68 @@ import Foundation
         let kept = try JSONDecoder().decode(Graphics.self,from:JSONEncoder().encode(g))
         precondition(kept == g)
         let old = try JSONDecoder().decode(Graphics.self,from:Data(#"{"preset":7,"output":1080,"scale":59}"#.utf8))
-        precondition(old.output == .full && old.scale == 59 && old.upscalerMode == nil)
-        // A choice from another Mac never starts Series X here.
-        Graphics.supportsSeriesX = false
+        precondition(old.output == .full && old.scale == 59 && old.upscalerMode == nil && !old.usesEnhancedProfile)
+        // Switch to native 1080p and back without changing the output size.
+        var lib = library
+        lib.graphics = Graphics(preset:9,output:.full,generation:false,presentHz:30,water:0)
+        func launch() throws -> [String:String] { try Job.make(lib,check:false,bundle:kit).environment }
+        lib.graphics.show(.full,enhanced:true)
+        let fallback = try launch()
+        let marker = URL(fileURLWithPath:lib.engine).appendingPathComponent(".silvex-next")
+        try Data().write(to:marker)
+        defer { try? FileManager.default.removeItem(at:marker) }
+        lib.graphics.show(.full)
+        let before = try launch()
+        precondition(lib.graphics.render == "1264 × 720" && before["SILVEX_SCALE"] == "66" && fallback == before)
+        lib.graphics.show(.full,enhanced:true)
+        let native = try launch()
+        precondition(lib.graphics.outputName == "Native 1080p")
+        precondition(lib.graphics.render == "1920 × 1080" && lib.graphics.percent == 100)
+        precondition(native["SILVEX_ENHANCED_1080P"] == "1" && native["SILVEX_OUTPUT"] == before["SILVEX_OUTPUT"] && native["SILVEX_SCALE"] == "100")
+        lib.graphics.show(.full)
+        let after = try launch()
+        precondition(lib.graphics.outputName == "1080p")
+        precondition(after == before)
+
+        var custom = Graphics(preset:9,output:.full,scale:51,sharpness:55,generation:true,presentHz:24,multiplier:4,water:2,method:.fast)
+        custom.rayTracing = true; custom.quickResponse = true; custom.hdr = true
+        lib.graphics = custom
+        lib.graphics.show(.full,enhanced:true)
+        precondition(lib.graphics.most == 100 && lib.graphics.standardProfile.most == 62)
+        lib.graphics.scale = 75
+        lib.graphics.show(.full,enhanced:true)
+        let lower = try launch()
+        precondition(lib.graphics.outputName == "1080p")
+        precondition(lib.graphics.render == "1440 × 810" && lower["SILVEX_SCALE"] == "75")
+        precondition(lower["SILVEX_PRESENT_HZ"] == "24" && lower["SILVEX_FG_MULTIPLIER"] == "4" && lower["SILVEX_FG_METHOD"] == "fast")
+        let saved = lib.graphics
+        let shared = try SharedSetup.find(SharedSetup(graphics:saved).short)
+        precondition(shared.graphics.environment == saved.environment && shared.graphics.render == saved.render)
+        lib.beginProfile(); lib.endProfile(success:true)
+        lib = try JSONDecoder().decode(Library.self,from:JSONEncoder().encode(lib))
+        lib.graphics.show(.full)
+        precondition(lib.graphics == custom)
+        lib.beginProfile(); lib.endProfile(success:false); lib.restorePrevious()
+        precondition(lib.graphics == saved)
+        lib.graphics.scale = nil
+        precondition(lib.graphics.render == "1120 × 630" && lib.graphics.environment["SILVEX_SCALE"] == nil)
+        for output in [Output.hd,.plus,.full,.qhd,.uhd] {
+            var direct = custom, via = saved
+            direct.show(output); via.show(output)
+            precondition(via == direct && via.environment == direct.environment)
+        }
+        // A choice from another Mac falls back to the standard profile here.
+        Graphics.supportsEnhancedProfile = false
+        let safe = try launch()
+        precondition(safe["SILVEX_ENHANCED_1080P"] == nil && safe["SILVEX_SCALE"] == "51" && safe["SILVEX_UPSCALER_MODE"] == nil)
+        precondition(shared.graphics.environment["SILVEX_SCALE"] == "62")
+        let store = Store(preview:true)
+        store.library = lib
+        let code = try SharedSetup.find(store.setupCode)
+        precondition(code.graphics == custom && store.activeGraphics == custom)
         env = g.environment
         precondition(env["SILVEX_OUTPUT"] == "1920x1080" && env["SILVEX_UPSCALER_MODE"] == nil && Int(env["SILVEX_SCALE"]!)! <= 66)
-        print("PASS · 1440p and 4K: render limits, saved settings, Macs that cannot run them")
+        print("PASS · native 1080p, 1440p and 4K render limits, saved settings and hardware fallback")
     }
 
     @MainActor static func restoreTests(_ base:URL) throws {
@@ -949,6 +1005,7 @@ import Foundation
         }
         let phrases = Phrases(text)
         func say(_ text:String,_ language:Language) -> String? { phrases.translate(text,to:language) }
+        precondition(say(Graphics.native1080pName,.chinese) == "原生 1080p")
         for page in Page.allCases { for language in Language.allCases { precondition(say(page.rawValue,language) != nil) } }
         for preset in Preset.visible { precondition(say(preset.hint + " Press \(preset.position).",.chinese)?.contains("按 \(preset.position)") == true) }
         for step in SetupPhase.packedSteps { precondition(say(step.step,.hindi) != nil && say(step.phase.note(packed:true),.russian) != nil) }
@@ -1134,6 +1191,7 @@ import Foundation
         var g = Graphics(preset:7,output:.full)
         let plain = try SharedSetup.read(SharedSetup(graphics:g).code)
         precondition(plain == SharedSetup(graphics:g))
+        g.show(.full,enhanced:true)
         g.scale = 50; g.sharpness = 0; g.generation = true; g.extraDetail = false; g.lightWorld = true; g.presentHz = 15; g.multiplier = 4
         g.sharpScreen = false; g.water = 2; g.viewDistance = 35; g.traffic = 0; g.crowds = 150; g.method = .motion
         g.steadyEdges = true; g.smoothLight = false; g.smoothGlass = true; g.screenBlur = false; g.darkCorners = false; g.heatHaze = true
@@ -1158,7 +1216,7 @@ import Foundation
         fails(code.replacingOccurrences(of:"S50",with:"S51"),"not complete"); fails(code + "7","not complete")
         // Right check, wrong contents: from a later version, or made by hand.
         func sealed(_ body: String) -> String { body + "-" + SHA256.hash(data:Data(body.utf8)).prefix(2).map { String(format:"%02X",$0) }.joined() }
-        for body in ["SILVEX2-P7-O1080","SILVEX1-P99-O1080","SILVEX1-P7-O4320","SILVEX1-P7-O1080-D0","SILVEX1-P7-O1080-D1889568","SILVEX1-P7-O1080-S500","SILVEX1-P7-O1080-G2","SILVEX1-P7-O1080-R61","SILVEX1-P7-O1080-M9","SILVEX1-P7-O1080-N7"] { fails(sealed(body),"newer Silvex") }
+        for body in ["SILVEX2-P7-O1080","SILVEX1-P99-O1080","SILVEX1-P7-O4320","SILVEX1-P7-O1080-D0","SILVEX1-P7-O1440-D1889568","SILVEX1-P7-O1080-D3779136","SILVEX1-P7-O1080-S500","SILVEX1-P7-O1080-G2","SILVEX1-P7-O1080-R61","SILVEX1-P7-O1080-M9","SILVEX1-P7-O1080-N7"] { fails(sealed(body),"newer Silvex") }
         fails(sealed("SILVEX1-P7-P6-O1080"),"not complete")
         print("PASS · settings as a code: every setting, broken codes and codes from later versions")
     }

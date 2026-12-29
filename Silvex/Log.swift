@@ -225,7 +225,7 @@ final class SessionLog: @unchecked Sendable {
 extension Graphics {
     /// Every setting that changes the picture or the speed, in one line.
     var summary: String {
-        "\(base.name), \(render) to \(output.name), \(fg ? "\(frames)x frames, \(making.name)" : "no made frames"), limit \(pacing == 0 ? "auto" + (resolvedRate().map { " (\($0))" } ?? "") : String(pacing))"
+        "\(base.name), \(render) to \(outputName), \(fg ? "\(frames)x frames, \(making.name)" : "no made frames"), limit \(pacing == 0 ? "auto" + (resolvedRate().map { " (\($0))" } ?? "") : String(pacing))"
             + ", view \(viewPercent) %, traffic \(trafficPercent) %, crowds \(crowdPercent) %, water \(waterLevel), sharpness \(sharpen)"
             + [(edges,"steady edges"),(light,"smooth light"),(glass,"smooth glass"),(richPlants == true,"rich plants"),(richLight == true,"rich light"),(sharpScreen == false,"no screen scaling"),(longSession,"long session"),(traces,"ray tracing"),(fsr4 == true,"FSR 4"),(scaling != nil,"\(enlarged.rawValue) scaling"),(motionBlur == true,"motion blur"),(fg && frames == 4 && !fills,"no screen filling"),(holdsForty,"steady 40"),(isQuick,"quick response"),(fills && !isQuick,"quick response off"),(upscaler != nil,upscales.name),(extraSharp == true,"extra sharpening"),(details,"fine detail"),(hdr == true,"HDR")].filter(\.0).map { ", " + $0.1 }.joined()
     }
@@ -252,7 +252,7 @@ extension Store {
     }
     func logPlay() {
         guard !isPreview else { return }
-        log.begin("Game",facts:facts + [(library.automatic ? "Automatic: " : "Graphics: ") + library.graphics.summary,
+        log.begin("Game",facts:facts + [(library.automatic ? "Automatic: " : "Graphics: ") + activeGraphics.summary,
                                         "Full screen \(library.options.fullscreen == true ? "on" : "off"), \(cache?.files ?? 0) shaders saved" + (library.oldEngine == nil ? "" : ", saves of an earlier engine folder")] + (activeMods == nil ? [] : ["Mods: " + mods.mods.filter(\.enabled).map { $0.name + ($0.version.map { " " + $0 } ?? "") }.joined(separator:", ")]),game:game?.path)
     }
     func logSetup() {

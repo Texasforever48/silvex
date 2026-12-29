@@ -1052,15 +1052,15 @@ Détail de l’eau
 물 디테일
 Detalle del agua
 
-The game's own water for Series S
-游戏自带的 Series S 水面
-Вода игры для Series S
-ماء اللعبة الأصلي لـ Series S
-L’eau d’origine du jeu pour Series S
-Series S के लिए गेम का अपना पानी
-Series S 用の、ゲーム本来の水
-Series S용 게임 기본 물
-El agua original del juego para Series S
+The game's default water detail
+游戏默认的水面细节
+Стандартная детализация воды в игре
+مستوى تفاصيل الماء الافتراضي في اللعبة
+Niveau de détail de l’eau par défaut du jeu
+गेम में पानी की बारीकी का डिफ़ॉल्ट स्तर
+ゲーム標準の水の細かさ
+게임의 기본 물 디테일
+Nivel de detalle del agua predeterminado del juego
 
 Larger waves and a finer surface
 更大的波浪和更细腻的水面
@@ -8082,15 +8082,25 @@ Otra copia de Silvex está ejecutando un juego o una instalación. Ciérrala pri
 1440p와 4K에는 24GB 메모리와 M3 Pro 이상이 필요합니다
 1440p y 4K necesitan 24 GB de memoria y un M3 Pro o mejor
 
-Runs the game as on a Series X console. Needs more memory and runs warmer
-以 Series X 的方式运行游戏。需要更多内存，发热也更多
-Запускает игру как на Series X. Нужно больше памяти, и Mac греется сильнее
-يشغّل اللعبة كما على Series X. يحتاج ذاكرة أكثر ويسخن أكثر
-Le jeu tourne comme sur une Series X. Demande plus de mémoire et chauffe plus
-गेम Series X की तरह चलता है। ज़्यादा मेमोरी लगती है और Mac ज़्यादा गर्म होता है
-Series X と同じ形で動かします。メモリを多く使い、熱くなります
-Series X처럼 게임을 실행합니다. 메모리를 더 쓰고 더 뜨거워집니다
-Ejecuta el juego como en una Series X. Necesita más memoria y calienta más
+Native 1080p
+原生 1080p
+Нативные 1080p
+1080p أصلية
+1080p natif
+नेटिव 1080p
+ネイティブ1080p
+네이티브 1080p
+1080p nativo
+
+Uses more memory and may make your Mac run warmer
+占用更多内存，Mac 可能会更热
+Требуется больше памяти, и Mac может нагреваться сильнее
+يستهلك ذاكرة أكبر وقد ترتفع حرارة جهاز Mac
+Utilise plus de mémoire et peut faire chauffer davantage votre Mac
+ज़्यादा मेमोरी लगती है और आपका Mac ज़्यादा गर्म हो सकता है
+メモリ使用量が増え、Mac が熱くなることがあります
+메모리를 더 많이 사용하며 Mac이 더 뜨거워질 수 있습니다
+Usa más memoria y puede hacer que el Mac se caliente más
 
 Upscaler mode
 放大模式

@@ -22,7 +22,7 @@ extension Graphics {
         }
     }
     var shortLabel: String {
-        "\(output.name) · \(percent)% · \(base.temporal ? "Temporal" : "Spatial") · FG \(fg ? "on" : "off")"
+        "\(outputName) · \(percent)% · \(base.temporal ? "Temporal" : "Spatial") · FG \(fg ? "on" : "off")"
     }
 }
 
@@ -246,7 +246,7 @@ extension Store {
     }
     var runs:[RunReport] { game?.results ?? [] }
     var suggestion:Graphics? {
-        guard canTune, let result = runs.first, result.profile == library.graphics, result.engine == engineBuild else { return nil }
+        guard canTune, let result = runs.first, result.profile == activeGraphics, result.engine == engineBuild else { return nil }
         let next = result.next(linked:game?.linked == true)
         if next?.pacing == 40 && !managed && !supportsTiming { return nil }
         return next

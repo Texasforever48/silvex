@@ -55,14 +55,15 @@ controls_next() {
 KEYS
 }
 
-# The game sets a fixed amount of memory aside for the pictures it renders into. Past about 1280 x 720 rendered, or
+# The default profile sets a fixed amount of memory aside for the pictures it renders into. Past about 1280 x 720 rendered, or
 # 1184 x 672 with Ultra water, they do not fit and the game stops itself while it starts.
-# most_scale <output> <water> prints the most percent that fits.
+# most_scale <output> <water> [enhanced] prints the most percent that fits.
 most_scale() {
+  if [[ "$1" == 1920x1080 && "${3:-0}" == 1 ]]; then print 100; return; fi
   case "$1" in
     1920x1080) if (( $2 == 2 )); then print 62; else print 66; fi ;;
     1664x936) if (( $2 == 2 )); then print 71; else print 76; fi ;;
-    # The Series X profile sets more aside: up to 2560 x 1440 rendered.
+    # The larger memory budget fits up to 2560 x 1440 rendered.
     2560x1440) print 100 ;;
     3840x2160) print 66 ;;
     *) if (( $2 == 2 )); then print 92; else print 100; fi ;;
@@ -175,8 +176,8 @@ preset() {
   print -r -- "$choice  output=$output  scale=$scale  $quality  $fx  FG=$fg  sharpness=${WINMAC_METALFX_SHARPNESS:-auto}"
 }
 
-# The 1.3 engine draws the game's own Series S picture, so a preset only chooses how many
-# pixels are rendered, how far the world is drawn and how many frames are shown.
+# The 1.3 presets choose how many pixels are rendered, how far the world is drawn
+# and how many frames are shown.
 preset_next() {
   local choice=$1 scale fg=2 draw=0.70 traffic=0.50 crowd=0.50 rate=0 hd=1 water=0 name value
   case "$choice" in
@@ -198,8 +199,11 @@ preset_next() {
     1280x720|1664x936|1920x1080|2560x1440|3840x2160) output="${SILVEX_OUTPUT:-$output}" ;;
     *) fail 'Unsupported display size.' ;;
   esac
-  local series_x=0
-  [[ "$output" != 2560x1440 && "$output" != 3840x2160 ]] || series_x=1
+  local enhanced=0
+  case "$output" in
+    1920x1080) if [[ "${SILVEX_ENHANCED_1080P:-0}" == 1 ]]; then enhanced=1; fi ;;
+    2560x1440|3840x2160) enhanced=1 ;;
+  esac
   if [[ -n "${SILVEX_SCALE:-}" ]]; then
     [[ "$SILVEX_SCALE" == 3[3-9] || "$SILVEX_SCALE" == [4-9][0-9] || "$SILVEX_SCALE" == 100 ]] || fail 'Invalid render scale.'
     scale=$SILVEX_SCALE
@@ -228,7 +232,7 @@ preset_next() {
     printf -v value '%d.%02d' $(( value / 100 )) $(( value % 100 ))
     case "$name" in DRAW) draw=$value ;; TRAFFIC) traffic=$value ;; CROWD) crowd=$value ;; esac
   done
-  # Water. 0 is the picture the game has on Series S. 1 and 2 raise the game's own wave and surface levels.
+  # Water. 0 keeps the default detail. 1 and 2 raise the game's own wave and surface levels.
   case "${SILVEX_WATER:-$water}" in
     0) unset WINMAC_WATER_WAVES WINMAC_WATER_TESSELLATION ;;
     1) export WINMAC_WATER_WAVES=2 WINMAC_WATER_TESSELLATION=1 ;;
@@ -236,7 +240,7 @@ preset_next() {
     *) fail 'Invalid water setting.' ;;
   esac
   water=${SILVEX_WATER:-$water}
-  local most=$(most_scale "$output" $water); if (( scale > most )); then scale=$most; fi
+  local most=$(most_scale "$output" $water $enhanced); if (( scale > most )); then scale=$most; fi
   # The game reads the water the GPU made: heights, currents and calm areas. Without the last five kinds,
   # rivers and pools push swimmers, cars and boats to one side. The first 1.3 engine cannot copy them.
   [[ -f "$engine/.silvex-prebuilt" && "$(<"$engine/.silvex-prebuilt")" == 1.3-1 ]] ||
@@ -273,7 +277,7 @@ preset_next() {
     value=SILVEX_$name; [[ "${(P)value:-0}" == [01] ]] || fail 'Invalid picture setting.'
   done
   export WINMAC_MOTION_BLUR="${SILVEX_MOTION_BLUR:-0}" WINMAC_AIM_VIGNETTE="${SILVEX_AIM_SHADE:-0}"
-  # The game's own quality levels above Series S.
+  # The game's own quality levels above the default.
   case "${SILVEX_PLANTS:-0}" in
     0) unset WINMAC_TREE_QUALITY WINMAC_SEE_THROUGH_SHADOWS WINMAC_GRASS_SHADOWS WINMAC_IMPOSTER_QUALITY ;;
     1) export WINMAC_TREE_QUALITY=1 WINMAC_SEE_THROUGH_SHADOWS=1 WINMAC_GRASS_SHADOWS=1 WINMAC_IMPOSTER_QUALITY=1 ;;
@@ -307,10 +311,10 @@ preset_next() {
     export WINMAC_METALFX_SHARPNESS=0.35
   fi
   unset WINMAC_UPSCALER_MODE WINMAC_RENDER_SCALE WINMAC_RENDER_SIZE WINMAC_FRAME_RATE WINMAC_VIRTUAL_4K_UI WINMAC_DSTORAGE_MEMCACHE_MB
-  if (( series_x )); then
-    # 1440p and 4K: the engine's own Series X profile (tools/macos/sets/m4max-seriesx.txt). What is set here wins over it.
+  if (( enhanced )); then
+    # Native 1080p uses the same memory budget as 1440p and 4K.
     export WINMAC_SET=m4max-seriesx WINMAC_CONSOLE=series-x WINMAC_VIRTUAL_4K_UI=0
-    if [[ "$output" == 2560x1440 ]]; then WINMAC_VIRTUAL_4K_UI=1; fi
+    if [[ "$output" != 3840x2160 ]]; then WINMAC_VIRTUAL_4K_UI=1; fi
     # The way into MetalFX. FSR and the others take its place later, inside the engine: any other word here and
     # the game renders at full size, which does not fit, and stops while it starts.
     export WINMAC_UPSCALER=metalfx
@@ -433,8 +437,8 @@ preset_next() {
   if [[ -f "$here/Silvex.icns" ]]; then export WINMAC_APP_ICON="$here/Silvex.icns"; fi
   export WINMAC_SUPPORT_DIR="${WINMAC_SUPPORT_DIR:-$HOME/Library/Application Support/Silvex}"
   export WINMAC_SKIP_LAUNCHER_BUILD=1
-  if (( series_x )); then
-    print -r -- "$choice  console=series-x  set=$WINMAC_SET  output=$output  ui4k=$WINMAC_VIRTUAL_4K_UI  upscaler=$SILVEX_UPSCALER/$WINMAC_UPSCALER_MODE${WINMAC_RENDER_SCALE:+  scale=$scale%}  memcache=${WINMAC_DSTORAGE_MEMCACHE_MB}MB  FG=${fg}x $method  rate=${rate}  draw=$draw  traffic=$traffic  crowd=$crowd  water=$water  rays=$RAYS"
+  if (( enhanced )); then
+    print -r -- "$choice  output=$output  ui4k=$WINMAC_VIRTUAL_4K_UI  upscaler=$SILVEX_UPSCALER/$WINMAC_UPSCALER_MODE${WINMAC_RENDER_SCALE:+  scale=$scale%}  memcache=${WINMAC_DSTORAGE_MEMCACHE_MB}MB  FG=${fg}x $method  rate=${rate}  draw=$draw  traffic=$traffic  crowd=$crowd  water=$water  rays=$RAYS"
   else
     print -r -- "$choice  output=$output  scale=$scale%  FG=${fg}x $method  rate=${rate}  draw=$draw  traffic=$traffic  crowd=$crowd  water=$water  rays=$RAYS"
   fi
@@ -617,7 +621,7 @@ every_shader() {
   mark="$cache/.every-shader-$(<"$engine/.silvex-prebuilt")" 2>/dev/null || return 0
   # Ray tracing uses shaders of its own, so they are made once as well.
   if [[ "${RAYS:-0}" == 1 ]]; then mark+=-rays; fi
-  # So does the Series X profile, which translates them another way.
+  # The higher memory profile translates shaders differently, so its cache is separate too.
   if [[ "${WINMAC_CONSOLE:-}" == series-x ]]; then mark+=-x; fi
   [[ ! -e "$mark" ]] || return 0
   # About 4 GB on a new installation, and the game needs room of its own.

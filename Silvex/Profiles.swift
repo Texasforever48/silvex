@@ -7,12 +7,12 @@ enum Output: Int, Codable, CaseIterable {
     var width: Int { rawValue * 16 / 9 }
     var dimensions: String { "\(width)x\(rawValue)" }
     var name: String { self == .uhd ? "4K" : "\(rawValue)p" }
-    /// Past 1080p the game runs as on a Series X console, which has more memory for its pictures.
-    var seriesX: Bool { self == .qhd || self == .uhd }
+    /// Higher resolutions always use the larger render budget.
+    var usesEnhancedProfile: Bool { self == .qhd || self == .uhd }
     var lower: Output { Self.allCases.last { $0.rawValue < rawValue } ?? self }
 }
 
-/// How large the game renders at 1440p and 4K, unless Render scale says otherwise.
+/// The render scale for the enhanced profile when no explicit scale is set.
 enum UpscalerMode: String, Codable, CaseIterable {
     case quality, balanced, performance
     var name: String {
@@ -49,7 +49,16 @@ enum FrameMethod: String, Codable, CaseIterable {
 
 struct Graphics: Codable, Equatable {
     var preset: Int
-    var output: Output = .hd
+    var output: Output = .hd {
+        didSet { if output != .full { enhanced1080p = nil } }
+    }
+    // Only 1080p offers both profiles. Restore the previous scale when switching back.
+    struct Enhanced1080p: Codable, Equatable { var standardScale: Int? }
+    var enhanced1080p: Enhanced1080p?
+    var isEnhanced1080p: Bool { output == .full && enhanced1080p != nil }
+    var usesEnhancedProfile: Bool { output.usesEnhancedProfile || isEnhanced1080p }
+    static let native1080pName = "Native 1080p"
+    var outputName: String { isEnhanced1080p && percent == 100 ? Self.native1080pName : output.name }
     var scale: Int?
     var sharpness: Int?
     var generation: Bool?
@@ -60,7 +69,7 @@ struct Graphics: Codable, Equatable {
     var multiplier: Int?
     // MetalFX enlarges the finished picture to the screen's own pixels. On unless turned off.
     var sharpScreen: Bool?
-    // 0 is the game's own Series S water, 2 its most detailed. Nil is 0.
+    // 0 uses the default water detail, 2 the highest. Nil is 0.
     var water: Int?
     // The player's own numbers in percent of what the game itself would do. Nil follows the world detail.
     var viewDistance: Int?
@@ -76,7 +85,7 @@ struct Graphics: Codable, Equatable {
     var screenBlur: Bool?
     var darkCorners: Bool?
     var heatHaze: Bool?
-    // The game's own quality levels above Series S. Off unless turned on.
+    // Higher quality levels are off by default.
     var richPlants: Bool?
     var richLight: Bool?
     // How the finished picture is enlarged to the display. Nil is Edge.
@@ -87,11 +96,11 @@ struct Graphics: Codable, Equatable {
     // What builds the full picture from the rendered one. Nil is MetalFX.
     var upscaler: Upscaler?
     var upscales: Upscaler { upscaler ?? .metalfx }
-    // How large the game renders at 1440p and 4K. Nil is Balanced.
+    // The enhanced profile defaults to Balanced.
     var upscalerMode: UpscalerMode?
     var mode: UpscalerMode { upscalerMode ?? .balanced }
-    /// 1440p and 4K need an M3 Pro or better with 24 GB. The engine's Series X profile was measured on an M4 Max and an M5 Pro.
-    static var supportsSeriesX = Hardware.memory >= 24
+    /// The enhanced profile needs an M3 Pro or better with 24 GB.
+    static var supportsEnhancedProfile = Hardware.memory >= 24
         && ["Pro", "Max", "Ultra"].contains(where: Hardware.chip.contains)
         && (MTLCreateSystemDefaultDevice()?.supportsFamily(.apple9) == true)
     // AMD's CAS sharpening on the finished picture, before the made frames. Off unless turned on.
@@ -228,15 +237,15 @@ struct Graphics: Codable, Equatable {
     /// Balanced on a Mac without a fan. The CPU holds the frame back there, so a finer picture costs nothing measurable:
     /// 50 % with less sharpening keeps hair and leaves free of speckles.
     var finer: Bool { finished && base.id == 7 }
-    var percent: Int { min(most, max(frames > 2 ? 45 : 33, scale ?? (output.seriesX ? mode.scalePercent : finer ? 50 : base.scale))) }
+    var percent: Int { min(most, max(frames > 2 ? 45 : 33, scale ?? (usesEnhancedProfile ? mode.scalePercent : finer ? 50 : base.scale))) }
     /// 3x and 4x need a picture of 43 % of the output's height or more, which 45 % is the first to reach at 1080p.
     /// The game stops itself at the start when the picture it renders does not fit the memory it sets aside.
-    /// Measured: about 1280 × 720 fits on Series S, and 1184 × 672 with Ultra water. Series X: 2560 × 1440, the engine's own limit.
+    /// The standard profile fits about 1280 × 720, or 1184 × 672 with Ultra water. The enhanced limit is 2560 × 1440.
     var most: Int {
         switch output {
         case .uhd: return 66
         case .qhd: return 100
-        case .full: return waterLevel == 2 ? 62 : 66
+        case .full: return isEnhanced1080p ? 100 : waterLevel == 2 ? 62 : 66
         case .plus: return waterLevel == 2 ? 71 : 76
         case .hd: return waterLevel == 2 ? 92 : 100
         }
@@ -244,6 +253,12 @@ struct Graphics: Codable, Equatable {
     var sharpen: Int { min(100,max(0, sharpness ?? (finer ? 20 : [4,7,10].contains(base.id) ? 35 : base.id == 5 ? 25 : base.id == 6 ? 40 : base.id >= 8 ? 30 : 0))) }
     var render: String {
         let pixels = { (n: Int) in min(n / 16, Int((Double(n * percent) / 1600).rounded())) * 16 }
+        if isEnhanced1080p {
+            // The engine rounds modes to whole tiles, but an explicit scale needs only even sides.
+            var width = scale == nil ? pixels(output.width) : output.width * percent / 200 * 2
+            while width * 9 / 16 % 2 != 0 { width -= 2 }
+            return "\(width) × \(width * 9 / 16)"
+        }
         return "\(pixels(output.width)) × \(pixels(output.rawValue))"
     }
     static var modern: Bool {
@@ -270,28 +285,37 @@ struct Graphics: Codable, Equatable {
     var crowdPercent: Int { min(150,max(0,crowds ?? world.2)) }
     /// The rate the launcher settles on when the frame rate is on Auto. Nil is the game's own 30.
     func resolvedRate(fanless: Bool = Hardware.fanless) -> Int? { pacing != 0 ? pacing : base.id == 10 ? 30 : fg && fanless ? (frames == 4 ? 15 : 20) : nil }
-    var custom: Bool { output != (base.full ? .full : .hd) || scale != nil || sharpness != nil || generation != nil || multiplier != nil || extraDetail == true || lightWorld == true || pacing != 0 || sharpScreen == false || water != nil || viewDistance != nil || traffic != nil || crowds != nil || touched }
+    var custom: Bool { isEnhanced1080p || output != (base.full ? .full : .hd) || scale != nil || sharpness != nil || generation != nil || multiplier != nil || extraDetail == true || lightWorld == true || pacing != 0 || sharpScreen == false || water != nil || viewDistance != nil || traffic != nil || crowds != nil || touched }
     static func auto(chip: String = Hardware.chip, memory: Int = Hardware.memory, modern: Bool = modern) -> Self {
         let id = Preset.recommend(chip:chip, memory:memory, modern:modern)
         return Graphics(preset:id)
     }
     /// A render scale chosen for 1080p says nothing about 4K, and the other way round.
-    mutating func show(_ size: Output) {
-        if size.seriesX != output.seriesX { scale = nil; upscalerMode = nil }
+    mutating func show(_ size: Output, enhanced: Bool = false) {
+        let useEnhanced1080p = size == .full && enhanced
+        if useEnhanced1080p && !isEnhanced1080p {
+            enhanced1080p = Enhanced1080p(standardScale:output.usesEnhancedProfile ? nil : scale)
+            scale = 100; upscalerMode = nil
+        } else if !useEnhanced1080p && (isEnhanced1080p || size.usesEnhancedProfile != output.usesEnhancedProfile) {
+            scale = size.usesEnhancedProfile ? nil : enhanced1080p?.standardScale
+            enhanced1080p = nil; upscalerMode = nil
+        }
         output = size
     }
-    /// The same settings where 1440p and 4K cannot run: 1080p in their place.
-    var onSeriesS: Graphics {
-        guard output.seriesX else { return self }
+    /// Fall back to standard 1080p when the enhanced profile is unavailable.
+    var standardProfile: Graphics {
+        guard usesEnhancedProfile else { return self }
         var g = self
-        g.output = .full; g.upscalerMode = nil
+        if isEnhanced1080p { g.scale = enhanced1080p?.standardScale }
+        g.output = .full; g.enhanced1080p = nil; g.upscalerMode = nil
         return g
     }
     var environment: [String:String] {
         // The saved choice may come from another Mac.
-        if output.seriesX && !Self.supportsSeriesX { return onSeriesS.environment }
+        if usesEnhancedProfile && !Self.supportsEnhancedProfile { return standardProfile.environment }
         var env = ["SILVEX_OUTPUT":output.dimensions, "SILVEX_FG":fg ? "1":"0"]
-        if output.seriesX {
+        if usesEnhancedProfile {
+            if isEnhanced1080p { env["SILVEX_ENHANCED_1080P"] = "1" }
             env["SILVEX_UPSCALER_MODE"] = mode.rawValue
             if scale != nil { env["SILVEX_SCALE"] = String(percent) }
         } else {

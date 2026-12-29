@@ -49,7 +49,7 @@ struct HomePage: View {
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
     private var picture:some View {
-        let config = store.library.graphics
+        let config = store.activeGraphics
         return column(store.library.automatic ? "Graphics, chosen for this Mac" : "Graphics") {
             Text(tr:config.title).font(.system(size:20,weight:.semibold)).lineLimit(1)
             Text(tr:"\(config.render) to \(config.output.name)" + (config.fg ? ", \(config.frames)x frames" : ", no made frames")).font(.system(size:12)).monospacedDigit().foregroundStyle(Color.soft).lineLimit(1)

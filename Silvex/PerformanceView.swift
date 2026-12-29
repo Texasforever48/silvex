@@ -3,7 +3,7 @@ import SwiftUI
 
 struct PerformanceView: View {
     @ObservedObject var store:Store
-    private var current:Graphics { store.library.graphics }
+    private var current:Graphics { store.activeGraphics }
     private var latest:RunReport? { store.runs.first }
     private var live:Bool { store.tracking && (store.measuring || !store.benchmark.complete) }
     private var rendered:Double? {

@@ -188,6 +188,9 @@ struct Library: Codable {
         text.replacingOccurrences(of:#"(?<![/\w-])WinMac(?![\w-]|/)(: )?"#,with:"Engine$1",options:.regularExpression)
     }
     var current: Game? { games.first { $0.id == selected } ?? games.first }
+    var modernEngine: Bool {
+        current?.linked != true && !engine.isEmpty && FileManager.default.fileExists(atPath:engine + "/.silvex-next")
+    }
     var preset: Preset { .find(current?.preset ?? defaultPreset) }
     mutating func edit(_ update: (inout Game) -> Void) {
         if let id = current?.id, let i = games.firstIndex(where: { $0.id == id }) { update(&games[i]) }
@@ -257,8 +260,9 @@ struct Job {
         var env = library.options.environment
         let choice = String(library.preset.id)
         if game?.linked != true || game?.supportsTuning == true {
-            // A linked launcher is an older one, which stops at 1080p.
-            env.merge((game?.linked == true ? library.graphics.onSeriesS : library.graphics).environment) { _,new in new }
+            // Linked launchers and earlier engines require the standard profile.
+            let graphics = library.graphics
+            env.merge((graphics.usesEnhancedProfile && !library.modernEngine ? graphics.standardProfile : graphics).environment) { _,new in new }
             env.merge(library.input.environment) { _,new in new }
         }
         if !check && library.waitsForQueue && game?.linked == true && game?.supportsTuning != true {
@@ -283,8 +287,6 @@ struct Job {
         let script = bundle.appendingPathComponent("Play Silvex.command")
         guard fm.fileExists(atPath:script.path) else { throw Problem("Reinstall Silvex. The bundled launcher is missing.") }
         env["WINMAC_ROOT"] = root.path
-        // So does an engine the player built with an earlier Silvex.
-        if library.graphics.output.seriesX, !fm.fileExists(atPath:root.appendingPathComponent(".silvex-next").path) { env.merge(library.graphics.onSeriesS.environment) { _,new in new } }
         if let old = library.oldEngine, old != root.path { env["SILVEX_OLD_ENGINE"] = old }
         if let game {
             let file = try GameFile.inspect(URL(fileURLWithPath:game.path))

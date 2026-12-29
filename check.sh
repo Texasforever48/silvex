@@ -86,6 +86,7 @@ set -eu
 [[ "$WINMAC_OUTPUT" == "$WINMAC_OUTPUT_SIZE" && "$SILVEX_AUDIO_CUSHION_MS" == "${EXPECT_CUSHION:-60}" ]]
 [[ "$WINMAC_AUDIO_PRIORITY$WINMAC_APU_ASYNC$WINMAC_DSP_ASYNC" == "${EXPECT_AUDIO:-111}" && -z "${WINMAC_AUDIO_RT:-}" ]]
 [[ "$WINMAC_SET" == 16gb && "$WINMAC_OUTPUT" == "${EXPECT_OUTPUT:-1920x1080}" && "$WINMAC_METAL_PRESENT_FILTER" == linear ]]
+echo "$5" > "$TEST_REPORT.console"
 if [[ "${TEST_SPEED:-0}" == 1 ]]; then
   [[ "$WINMAC_DRAW_SCALE" == 0.33 && "$WINMAC_TRAFFIC_DENSITY" == 0.15 && "$WINMAC_CROWD_DENSITY" == 0.15 ]]
   [[ "$WINMAC_METALFX_FG" == 0 && "$SILVEX_PRESENT_HZ" == 40 ]]
@@ -171,10 +172,26 @@ STUB
 cat > "$new/tools/macos/repro-native.sh" <<'STUB'
 #!/bin/bash
 set -eu
+standard=$(<"$TEST_REPORT.console")
+if [[ -n "${EXPECT_RENDER:-}" ]]; then
+  [[ -n "$WINMAC_SET" && "$WINMAC_SET" != 16gb && -n "$WINMAC_CONSOLE" && "$WINMAC_CONSOLE" != "$standard" ]]
+  [[ "$WINMAC_UPSCALER" == metalfx && "${WINMAC_RENDER_SCALE:-$WINMAC_UPSCALER_MODE}" == "$EXPECT_RENDER" && -z "${WINMAC_RENDER_SIZE:-}" ]]
+  # Native 1080p and 4K must use the same engine settings as 1440p.
+  if [[ "$WINMAC_OUTPUT" == 2560x1440 ]]; then echo "$WINMAC_SET $WINMAC_CONSOLE" > "$TEST_REPORT.profile"; fi
+  [[ "$WINMAC_SET $WINMAC_CONSOLE" == "$(<"$TEST_REPORT.profile")" ]]
+  case "$WINMAC_OUTPUT" in
+    1920x1080|2560x1440) [[ "$WINMAC_VIRTUAL_4K_UI" == 1 ]] ;;
+    3840x2160) [[ "$WINMAC_VIRTUAL_4K_UI" == 0 ]] ;;
+    *) exit 1 ;;
+  esac
+else
+  [[ "$WINMAC_SET" == 16gb && "$WINMAC_CONSOLE" == "$standard" && -z "${WINMAC_RENDER_SIZE:-}${WINMAC_VIRTUAL_4K_UI:-}" ]]
+fi
 if [[ "${WINMAC_PREWARM:-}" == pipelines ]]; then echo x >> "$TEST_REPORT.every"; echo 'a.rpf: 1 of 4 containers (25%), 1 s; all files so far: 0 cached'; echo 'a.rpf: 3 of 9 pipelines to make (33%), 1 s'; echo 'b.rpf: 1 of 2 containers (50%), 2 s; all files so far: 1 cached'; exit "${TEST_EVERY:-0}"; fi
 if [[ "${WINMAC_PREWARM:-}" == recent ]]; then echo ready > "$TEST_REPORT.recent"; exit 1; fi
 [[ "$#" == 1 && "$1" == */Test.exe && "$WINMAC_ONE_PAD$WINMAC_APP" == 11 && "$WINMAC_APP_NAME" == 'Silvex Launcher' && "$SILVEX_TITLE" == 'Silvex Launcher' ]]
-[[ "$RAYS$WINMAC_GPU$WINMAC_SET$WINMAC_CONSOLE" == "${EXPECT_RAYS:-0}metal16gbseries-s" && -z "$WINMAC_KEYS" && "$WINMAC_AUDIO_CUSHION_MS" == 60 ]]
+[[ "$RAYS$WINMAC_GPU" == "${EXPECT_RAYS:-0}metal" && -z "$WINMAC_KEYS" && "$WINMAC_AUDIO_CUSHION_MS" == 60 ]]
+if [[ -n "${TEST_CAPTURE:-}" ]]; then env | grep -E '^(WINMAC_|SILVEX_|RAYS=)' | LC_ALL=C sort > "$TEST_CAPTURE"; fi
 echo "$WINMAC_OUTPUT ${WINMAC_UPSCALER_MODE:-${WINMAC_RENDER_SCALE}} $WINMAC_METALFX_FG $WINMAC_FG_MULTIPLIER $WINMAC_DRAW_SCALE ${WINMAC_FRAME_RATE:-none}${WINMAC_FRAME_RATE_START:+ start $WINMAC_FRAME_RATE_START}" > "$TEST_REPORT"
 [[ "$WINMAC_METALFX_TEMPORAL_CLAMP" == 1 ]]
 [[ "$WINMAC_MOTION_BLUR$WINMAC_AIM_VIGNETTE" == "${EXPECT_BLUR:-00}" ]]
@@ -213,7 +230,7 @@ mkdir -p "$tmp/Old Folder/target/wineprefix-play"
 SILVEX_OLD_ENGINE="$tmp/Old Folder" next 7 "$tmp/Local Folder/Test.exe" >/dev/null; [[ $(cat "$TEST_REPORT.saves") == "$tmp/Old Folder/target/wineprefix-play" ]]
 SILVEX_OLD_ENGINE="$tmp/Gone" next 7 "$tmp/Local Folder/Test.exe" >/dev/null; [[ $(cat "$TEST_REPORT.saves") == *"/WinMac-1.2/target/wineprefix-play" ]]
 # Every shader is made once for each engine, with its progress told. One that failed is tried again, and the game starts either way.
-every() { TEST_EVERY=$1 SILVEX_FREE_KB=${2:-9000000} SILVEX_PREPARE=all WINMAC_METAL_CACHE="$tmp/Metal Cache" next 7 "$tmp/Local Folder/Test.exe"; }
+every() { TEST_EVERY=$1 SILVEX_FREE_KB=${2:-9000000} SILVEX_PREPARE=all WINMAC_METAL_CACHE="$tmp/Metal Cache" next "${3:-7}" "$tmp/Local Folder/Test.exe"; }
 /bin/rm -f "$TEST_REPORT.every"; printf 1.3-8 > "$new/.silvex-prebuilt"
 every 0 7000000 > "$tmp/every.txt"; grep -q "^Less than 8 GB is free" "$tmp/every.txt"; [[ ! -e "$TEST_REPORT.every" ]]
 every 1 > "$tmp/every.txt"; [[ $(grep '^SILVEX_PREPARING' "$tmp/every.txt" | head -4 | tr '\n' ,) == 'SILVEX_PREPARING 0 1,SILVEX_PREPARING 100 1000,SILVEX_PREPARING 599 1000,SILVEX_PREPARING 1 1,' ]]; grep -qx 'SILVEX_PREPARING 1 1' "$tmp/every.txt"
@@ -222,6 +239,28 @@ every 0 >/dev/null; every 0 > "$tmp/every.txt"
 # Ray tracing is opt-in and has shaders of its own, made once beside the others.
 EXPECT_RAYS=1 SILVEX_RAYS=1 every 0 >/dev/null; EXPECT_RAYS=1 SILVEX_RAYS=1 every 0 >/dev/null; every 0 >/dev/null
 [[ $(grep -c x "$TEST_REPORT.every") == 3 && -e "$tmp/Metal Cache/.every-shader-1.3-8-rays" ]]
+for output in 2560x1440 3840x2160; do
+  EXPECT_RENDER=balanced SILVEX_OUTPUT=$output SILVEX_PRESENT_HZ=24 SILVEX_FG=1 SILVEX_FG_MULTIPLIER=4 next 9 "$tmp/Local Folder/Test.exe" >/dev/null
+  [[ $(cat "$TEST_REPORT") == "$output balanced 1 4 1.00 24 start 30" ]]
+done
+# Native 1080p has room for the full picture at 100% and uses a separate shader cache.
+full() { SILVEX_OUTPUT=1920x1080 SILVEX_SCALE=100 SILVEX_PRESENT_HZ=30 SILVEX_FG=0 every 0 9000000 9 >/dev/null; }
+TEST_CAPTURE="$tmp/before" full; [[ $(cat "$TEST_REPORT") == '1920x1080 66% 0 2 1.00 30' ]]
+SILVEX_ENHANCED_1080P=1 EXPECT_RENDER=1.00 full
+[[ -e "$tmp/Metal Cache/.every-shader-1.3-8-x" && $(cat "$TEST_REPORT") == '1920x1080 balanced 0 2 1.00 30' ]]
+TEST_CAPTURE="$tmp/after" full; cmp "$tmp/before" "$tmp/after"
+SILVEX_WATER=2 full; [[ $(cat "$TEST_REPORT") == '1920x1080 62% 0 2 1.00 30' ]]
+# Keep the player's render scale, frame rate, multiple and method.
+while read -r scale render rate times method flags expected; do
+  SILVEX_ENHANCED_1080P=1 EXPECT_RENDER="$render" SILVEX_SCALE=${scale#-} SILVEX_PRESENT_HZ=$rate SILVEX_FG=1 SILVEX_FG_MULTIPLIER=$times \
+    SILVEX_FG_METHOD=$method SILVEX_WATER=2 next 9 "$tmp/Local Folder/Test.exe" >/dev/null
+  [[ $(cat "$TEST_REPORT") == "1920x1080 balanced 1 $times 1.00 $expected" && $(cut -d' ' -f1 "$TEST_REPORT.look") == "$flags" ]]
+done <<'SCALES'
+100 1.00 24 4 flow 112 24 start 30
+85 0.85 40 3 fast 114 40
+75 0.75 60 2 motion 01- 60
+- balanced 30 2 metalfx 00- 30
+SCALES
 EXPECT_BLUR=11 SILVEX_MOTION_BLUR=1 SILVEX_AIM_SHADE=1 next 7 "$tmp/Local Folder/Test.exe" >/dev/null
 /bin/rm -f "$new/.silvex-prebuilt"
 for bad in SILVEX_SCREEN_SCALE=2 SILVEX_PRESENT_HZ=35 SILVEX_FG=2 SILVEX_SCALE=101 SILVEX_OUTPUT=4k; do

@@ -267,7 +267,11 @@ enum Session {
     /// The player built the optional FSR 4 part of the engine (docs/performance.md).
     var hasFSR4: Bool { !library.engine.isEmpty && FileManager.default.fileExists(atPath:library.engine + "/target/metal-fsr4/fsr4-root") }
     /// Six characters for most settings.
-    var setupCode: String { setup.short }
+    var setupCode: String {
+        var choice = setup
+        if choice.graphics.isEnhanced1080p { choice.graphics = activeGraphics }
+        return choice.short
+    }
     func copySetup() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(setupCode,forType:.string)
@@ -291,7 +295,7 @@ enum Session {
         guard !locked else { return }
         do {
             var new = try SharedSetup.find(field.stringValue)
-            if !Graphics.supportsSeriesX { new.graphics = new.graphics.onSeriesS }
+            if !Graphics.supportsEnhancedProfile || (new.graphics.isEnhanced1080p && !canUseEnhancedProfile) { new.graphics = new.graphics.standardProfile }
             guard confirm("Use these settings?",new.summary + "\nThey replace your graphics settings. You can undo this on the Graphics page.",button:"Use Settings") else { return }
             use(new)
         } catch { problem = error.localizedDescription }
@@ -574,7 +578,8 @@ enum Session {
     func startMeasurement() {
         guard tracking, !measuring, sample?.time != nil, !missing else { return }
         benchmark = Benchmark(length:testLength)
-        testedGraphics = game?.pendingProfile ?? library.graphics
+        let config = game?.pendingProfile ?? library.graphics
+        testedGraphics = canUseEnhancedProfile ? config : config.standardProfile
         measuring = true
     }
     func handleSample(_ value:Sample) {
@@ -692,10 +697,9 @@ enum Session {
     /// An engine update that was interrupted. Playing it could mix old and new files.
     var unfinishedEngine: Bool { !isPreview && managed && packed && !Installer.ready }
     /// The included engine has its own key editor, pad options and shared keyboard and pad.
-    var modernEngine: Bool {
-        if isPreview { return true }
-        return game?.linked != true && !library.engine.isEmpty && FileManager.default.fileExists(atPath:library.engine + "/.silvex-next")
-    }
+    var modernEngine: Bool { isPreview || library.modernEngine }
+    var canUseEnhancedProfile: Bool { modernEngine && game?.linked != true && Graphics.supportsEnhancedProfile }
+    var activeGraphics: Graphics { canUseEnhancedProfile ? library.graphics : library.graphics.standardProfile }
     var needsMetalUpdate: Bool { managed && !Installer.hasMetalUpdate(at:Installer.root) }
     var needsSmoothUpdate: Bool { managed && !Installer.hasSmoothUpdate(at:Installer.root) }
     var needsSteadyUpdate: Bool { managed && !Installer.hasSteadyUpdate(at:Installer.root) }
