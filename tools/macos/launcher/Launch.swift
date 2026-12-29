@@ -103,7 +103,7 @@ let inputOptions = [
 ]
 let wineRuntime = Option("WINE_RUNTIME", "Wine runtime",
     "arm64-crossarch:Native ARM64 (CrossArch)|arm64-fex:Native ARM64 (FEX)",
-    "Rosetta 2 is the default. Native ARM64 removes Rosetta overhead on macOS 27+ (install under System → Native ARM64 Wine).")
+    "Rosetta 2 is the default. Native ARM64 removes Rosetta overhead on macOS 27+ (install under Setup → Native ARM64 Wine).")
 let memoryOptions = [
     wineRuntime,
     Option("SET", "Performance & memory preset", "16gb:16 GB Mac|m4max-seriesx:M4 Max Series X RT", "Use 16 GB Mac on 16 GB Macs, or M4 Max Series X RT for Series X hardware ray tracing on Apple family 9 (measured on M4 Max 36 GB)."),
@@ -451,14 +451,17 @@ struct Settings: Codable {
         }
     }
 
-    func runtimeHint(arm64Installed: Bool, crossArch: Bool) -> String {
+    func runtimeHint(arm64Installed: Bool, crossArch: Bool, outdated: Bool = false) -> String {
+        if arm64Installed && outdated {
+            return "Native ARM64 Wine is out of date. Update it under Setup → Native ARM64 Wine to fix audio stutter."
+        }
         if arm64Installed && crossArch {
             return "Rosetta 2 is the default. Native ARM64 is installed with Apple CrossArchitecture.framework and FEX-darwin."
         }
         if arm64Installed {
-            return "Rosetta 2 is the default. Native ARM64 is installed with FEX-darwin. To enable CrossArchitecture, add GPTK 4.0 beta 4+ or CrossOver Preview on System → Native ARM64 Wine."
+            return "Rosetta 2 is the default. Native ARM64 is installed with FEX-darwin. To enable CrossArchitecture, add GPTK 4.0 beta 4+ or CrossOver Preview on Setup → Native ARM64 Wine."
         }
-        return "Rosetta 2 runs the game by default. To use Native ARM64 Wine on macOS 27+, install it on System → Native ARM64 Wine."
+        return "Rosetta 2 runs the game by default. To use Native ARM64 Wine on macOS 27+, install it on Setup → Native ARM64 Wine."
     }
 
     /// Whether the GPU runs FSR 4 on the port's tensor kernels (Apple GPU family 10, M5). M1 to M4 run its slower
@@ -781,6 +784,14 @@ struct Settings: Codable {
             if fm.isExecutableFile(atPath: bin) && fm.isExecutableFile(atPath: app) { return dir }
         }
         return nil
+    }
+
+    /// Match setup-arm64.sh's check for the audio fix. A missing driver tells us nothing.
+    static func arm64WineOutdated(root: URL, cache: URL = arm64Cache) -> Bool {
+        guard let dir = arm64WineDir(root: root, cache: cache),
+              let driver = try? Data(contentsOf: dir.appendingPathComponent("lib/wine/aarch64-unix/winecoreaudio.so"),
+                                     options: .mappedIfSafe) else { return false }
+        return driver.range(of: Data("WINMAC_AUDIO_LEVEL".utf8)) == nil
     }
 
     /// Whether the optional Native ARM64 Wine runtime and its ARM64 Metal bridge are ready.
