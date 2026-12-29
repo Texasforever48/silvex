@@ -92,7 +92,9 @@ struct fps_hud_uniform {
     uint8_t chars[128];
     // Silvex's own (silvex-hud.h): the name on the left, two rows of 32, and its size and scale.
     float mark_size[2], mark_scale;
-    uint32_t mark0, mark1, pad[3];
+    uint32_t mark0, mark1;
+    float opacity;
+    uint32_t pad[2];
     uint8_t mark[64];
 };
 static id<MTLRenderPipelineState> fg_guard_pipeline, fg_edge_pipeline, fg_guard_split_pipeline, fg_edge_split_pipeline, fg_moved_pipeline, fg_moved_split_pipeline;
