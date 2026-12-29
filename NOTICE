@@ -13,7 +13,8 @@ ambient-smooth.h, and changes in other files. Changed from the original in Decem
 
 Added by Texasforever48 (https://github.com/Texasforever48), GPL-3.0-or-later, adapted by Silvex:
 tools/metal/bridge/native-position-tiles.h and native-batch.h, from pull request 10 of
-https://github.com/zidhuship/silvex.
+https://github.com/zidhuship/silvex, native-index-tiles.h from pull request 12, and the repaired checks of pull
+request 13.
 
 WinMac
 Copyright (C) 2026 WinMac contributors

@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Silvex's name (SILVEX_HUD_LABEL=1) and its counter under it, both in the left corner, for SDR and HDR10 output: each drawn
-# only when asked for, nothing on the right, with every letter known, and fainter with SILVEX_HUD_OPACITY or `hud=` in SILVEX_LIVE.
+# Silvex's counter, and its name alone when another counter is chosen (SILVEX_HUD_LABEL=1), in the left corner, for SDR and
+# HDR10 output: one box at a time, drawn only when asked for, nothing on the right, with every letter known, and fainter with SILVEX_HUD_OPACITY or `hud=` in SILVEX_LIVE.
 # TEST_PICTURE=<folder> keeps the pictures.
 set -eu
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -47,11 +47,12 @@ int main(int c, char **v)
     d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
     id<MTLRenderPipelineState> p = silvex_hud_pipeline(d, hdr);
     if (!p) return 1;
-    for (const char *s = "Silvex Launcher"; *s; s++) if (!strchr(SX_SET, *s)) return 2;
+    for (const char *s = "Silvex Launcher FPS - CPU - GPU -"; *s; s++) if (!strchr(SX_SET, *s)) return 2;
     struct fps_hud_uniform u;
     if (getenv("LIVE")) atomic_store(&silvex_live_hud, atoi(getenv("LIVE")));
-    silvex_fill_hud(&u, 12, 48, 40, 0);
-    if ((u.mark0 == 15 && u.mark1 == 0) != label || (u.count0 > 0) != fps_overlay_enabled()) return 3;
+    silvex_fill_hud(&u, 12, 48, 40);
+    label = label && !fps_overlay_enabled(); // the counter has the name in its own first line
+    if ((u.mark0 == 15 && u.mark1 == 0) != label || (u.count0 == 15) != fps_overlay_enabled() || u.count2 || u.count3) return 3;
     enum { W = 1200, H = 400 };
     u.inv_target[0] = 1.0f / W; u.inv_target[1] = 1.0f / H;
     MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:f width:W height:H mipmapped:NO];
@@ -75,7 +76,7 @@ int main(int c, char **v)
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
         uint32_t a = q[y * W + x], b = q[W * H - 1];
         if (a == b) continue;
-        if (x > 500) right++; else if (label && y < 24 + 88 * 0.75 + 5) name++; else figures++;
+        if (x > 500) right++; else if (label) name++; else figures++;
         strength += labs((long)(hdr ? a >> 10 & 1023 : a >> 8 & 255) - (long)(hdr ? b >> 10 & 1023 : b >> 8 & 255));
     }
     printf("silvex-hud: %s: name %d pixels, figures %d, right %d, strength %ld\n", v[1], name, figures, right, strength);

@@ -707,7 +707,7 @@ static void fill_fps_hud(struct fps_hud_uniform *hud, int fg_armed)
         bar_frac = all ? (float)((double)done_s / (double)all) : 1.0f;
     }
 
-    if (silvex_hud) { silvex_fill_hud(hud, disp_fps, disp_shown, disp_cpu, compiling ? pipes_left : 0); return; }
+    if (silvex_hud) { silvex_fill_hud(hud, disp_fps, disp_shown, disp_cpu); return; }
 
     memset(hud, 0, sizeof(*hud));
     if (!fps_overlay_enabled()) return; // the name alone, which this program does not have
