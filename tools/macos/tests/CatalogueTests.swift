@@ -215,7 +215,8 @@ struct CatalogueTests {
                                                   "WINMAC_F16_LEAN": "0"], to: mine, in: c)
         // Hardware rays stay, a value that is the default changes nothing, and controls and the runtime are the player's own.
         precondition(list.map(\.id) == ["WINMAC_OUTPUT", "WINMAC_CROWD_DENSITY", "WINMAC_F16_LEAN", "WINMAC_CONES_SMOOTH"], "\(list.map(\.id))")
-        precondition(list[0].from == "2304 × 1440 (16:10)" && list[0].to == "1280 × 720" && list[1].to == "20%" && list[1].from == "50% (default)")
+        precondition(list[0].from == "2304 × 1440 (16:10, fills a MacBook screen)" && list[0].to == "1280 × 720")
+        precondition(list[1].to == "20%" && list[1].from == "50% (default)")
         precondition(list[2].to == "Off" && list[3].from == "On" && list[3].to == "Off (default)" && list[3].name == "Smoother contact shadows")
         precondition(ConfigFacts.difference(from: mine, to: mine, in: c).isEmpty)
 
