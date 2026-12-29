@@ -193,6 +193,8 @@ pub fn check(path: &str, content: &[u8]) -> Vec<String> {
         || community_source
         || launcher_source
         || metal_source
+        || path == "tools/macos/detail/shapes.m"
+        || path == "tools/macos/detail/train.m"
         || path == "tools/macos/tests/FrameMotion.swift"
         || ALLOWED_NAMES.contains(&name)
         || ext
@@ -351,6 +353,10 @@ mod tests {
     #[test]
     fn metal_sources_pass_only_in_their_folders() {
         assert!(check("tools/metal/m0/m0metal.m", b"int main() {}\n").is_empty());
+        assert!(check("tools/macos/detail/shapes.m", b"int main() {}\n").is_empty());
+        assert!(check("tools/macos/detail/train.m", b"int main() {}\n").is_empty());
+        assert!(!check("tools/macos/detail/other.m", b"int main() {}\n").is_empty());
+        assert!(!check("tools/macos/detail/train.m", b"MZ\x90\0").is_empty());
         assert!(
             check(
                 "crates/silvex-metal-proto/tests/metal/bridge.metal",

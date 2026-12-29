@@ -8,15 +8,13 @@ trap 'rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/tools/macos"
 cp "$root/tools/macos/game-app.sh" "$fixture/tools/macos/"
 
-# A game folder with a logo: a plain square made here.
-game="$fixture/A game"
-mkdir "$game"
-printf '<Game><ShellVisuals Square150x150Logo="small.png" Square480x480Logo="logo.png"/></Game>\n' > "$game/MicrosoftGame.Config"
+# Supply a synthetic icon through the same setting as the launcher.
+logo="$fixture/Test logo.png"
 printf 'P3 2 2 255 255 0 0 0 255 0 0 0 255 255 255 0\n' > "$fixture/logo.ppm"
-sips -s format png "$fixture/logo.ppm" --out "$game/logo.png" > /dev/null
+sips -s format png "$fixture/logo.ppm" --out "$logo" > /dev/null
 icon="$(printf 'Icon\r')"
 
-make() { sh "$fixture/tools/macos/game-app.sh" "$prefix/bin/wine" "$1" "$game"; }
+make() { WINMAC_APP_ICON="${2-$logo}" sh "$fixture/tools/macos/game-app.sh" "$prefix/bin/wine" "$1"; }
 inode() { stat -f %i "$1"; }
 same() { test "$(inode "$1")" = "$(inode "$2")"; }
 key() { plutil -extract "$2" raw "$1/Contents/Info.plist"; }
@@ -103,9 +101,9 @@ codesign --verify "$app"
 test ! -e "$signed/Contents/Info.plist"
 make 'Test & Game' > /dev/null
 
-# No game folder, or a logo that is not an image: the app is made all the same.
-sh "$fixture/tools/macos/game-app.sh" "$prefix/bin/wine" 'Test & Game' > /dev/null
-echo 'not an image' > "$game/logo.png"
+# No icon or an unreadable image must still produce a working bundle.
+make 'Test & Game' '' > /dev/null
+echo 'not an image' > "$logo"
 make 'Test & Game' > /dev/null 2> "$fixture/err"
 grep -q 'could not use .*logo.png as the icon' "$fixture/err"
 

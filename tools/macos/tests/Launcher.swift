@@ -589,7 +589,7 @@ struct LauncherTests {
         }
         // A label keeps the colons after the first one (the 16:10 choice once showed as "10)").
         let wide = quick.first { $0.id == "WINMAC_OUTPUT" }!.choices.first { $0.0 == "1728x1080" }!
-        precondition(wide.1 == "1728 × 1080 (16:10)")
+        precondition(wide.1 == "1728 × 1080 (16:10, fills a MacBook screen)")
         // Both 16:10 sizes run on Series S too; the 16:9 sizes above 1920 × 1080 are Series X sizes.
         var sx = Settings(); precondition(sx.supportsOutput("2304x1440") && sx.supportsOutput("1728x1080") && !sx.supportsOutput("2560x1440"))
         sx.values["WINMAC_CONSOLE"] = "series-x"; precondition(sx.supportsOutput("2304x1440") && sx.supportsOutput("2560x1440"))

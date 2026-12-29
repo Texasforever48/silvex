@@ -1,18 +1,8 @@
 #!/bin/sh
-# Builds the bridge to Metal for WINMAC_GPU=metal (crates/silvex-gpu/src/metal):
-#   tools/macos/metal-bridge.sh OUTPUT_DIR WINDOWS_CC
-# It writes OUTPUT_DIR/x86_64-unix/winmac_metal.so, an x86_64 macOS library
-# that calls Metal, and OUTPUT_DIR/x86_64-windows/winmac_metal.dll, a PE stub
-# marked as a Wine builtin DLL. Wine loads the stub with the library as its
-# unix side when OUTPUT_DIR is on WINEDLLPATH. WinMac loads the stub by its
-# full path (WINMAC_METAL_DLL) or from beside winmac.exe; Wine then loads
-# the WINEDLLPATH copy and binds the library to it.
-#
-# WINDOWS_CC is the llvm-mingw clang for x86_64-w64-mingw32. The sources are
-# kept here because the repository's asset policy allows shell scripts but
-# not C or Objective-C files. The library is x86_64 because winmac.exe runs
-# under Rosetta: one process, one architecture. macOS 15 is the floor: the
-# backend keeps all its memory resident through one MTLResidencySet.
+# tools/macos/metal-bridge.sh OUTPUT_DIR WINDOWS_CC
+# Use the llvm-mingw clang for WINMAC_BRIDGE_ARCH (default x86_64), or none to skip the Wine stub.
+# See crates/silvex-gpu/src/metal/bridge.rs for DLL lookup and the shared ABI.
+# WinMac loads the stub from WINMAC_METAL_DLL or beside winmac.exe.
 set -e
 out="$1"
 cc="$2"
@@ -116,16 +106,9 @@ if [ "$clang_arch" = x86_64 ]; then
 fi
 
 cat > "$bridge_src" <<'OBJC'
-// The unix side of WinMac's Metal backend. Wine calls these entries from
-// winmac.exe through ntdll's __wine_unix_call with one argument pointer, on
-// the calling thread's unix stack (1 MiB). Every argument struct holds only
-// 64-bit words and byte arrays, so Win64 and SysV lay it out alike; the Rust
-// side (crates/silvex-gpu/src/metal/bridge.rs) declares the same structs.
-//
-// Objects are handed to the PE side as handles: a retained pointer as a
-// 64-bit word, released by the release entry. Both halves share one address
-// space, so the PE side's memory (command streams, argument bytes, uploads)
-// is read here in place.
+// The unix side of WinMac's Metal backend.
+// Wine calls on a 1 MiB Unix stack. We read PE buffers in place and return retained
+// object pointers as handles until the PE side calls release.
 #import <AppKit/AppKit.h>
 #include "dualsense.h"
 #import <Metal/Metal.h>
