@@ -2,7 +2,7 @@
 //! upscaler C ABI: Apple's MetalFX temporal scaler (`MTLFXTemporalScaler`)
 //! or spatial one (`MTLFXSpatialScaler`) in place of the title's own
 //! FidelityFX passes, with a bilinear fallback. Chosen by
-//! `WINMAC_FIDELITYFX_METALFX=temporal|spatial|bilinear` on the native
+//! `SVX_FIDELITYFX_METALFX=temporal|spatial|bilinear` on the native
 //! Metal backend; unset or `0`, the title's own FidelityFX runs as before.
 use super::*;
 
@@ -30,13 +30,13 @@ fn mode() -> UpscaleMode {
         _ => {}
     }
     static MODE: OnceLock<UpscaleMode> = OnceLock::new();
-    *MODE.get_or_init(|| mode_for(std::env::var("WINMAC_FIDELITYFX_METALFX").ok().as_deref()))
+    *MODE.get_or_init(|| mode_for(std::env::var("SVX_FIDELITYFX_METALFX").ok().as_deref()))
 }
 
 /// For the settings menu: what upscales now, or that the stand-in is not in use.
 pub(super) fn status() -> String {
     if !selected() {
-        // `WINMAC_FIDELITYFX_METALFX` with `WINMAC_GPU=metal` puts the stand-in in at a start.
+        // `SVX_FIDELITYFX_METALFX` with `SVX_GPU=metal` puts the stand-in in at a start.
         return "Not in use this run: the title's own FidelityFX upscales.".to_owned();
     }
     match mode() {
@@ -55,8 +55,8 @@ pub(super) fn selected() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
         selected_for(
-            std::env::var("WINMAC_GPU").ok().as_deref(),
-            std::env::var("WINMAC_FIDELITYFX_METALFX").ok().as_deref(),
+            std::env::var("SVX_GPU").ok().as_deref(),
+            std::env::var("SVX_FIDELITYFX_METALFX").ok().as_deref(),
         )
     })
 }
@@ -270,7 +270,7 @@ extern "C" fn ffxDispatch(context: *mut *mut c_void, desc: *mut Header) -> u32 {
         crate::settings::world_frame();
         let m = mode();
         if m == UpscaleMode::Bilinear {
-            if !winmac_gpu::external::spatial_upscale(d.list.cast(), d.resources[0].resource.cast(), d.resources[6].resource.cast(), input, output) {
+            if !silvex_gpu::external::spatial_upscale(d.list.cast(), d.resources[0].resource.cast(), d.resources[6].resource.cast(), input, output) {
                 once!(warn, ?input, ?output, "Metal spatial upscaling rejected the resources");
                 return PARAMETER;
             }
@@ -290,7 +290,7 @@ extern "C" fn ffxDispatch(context: *mut *mut c_void, desc: *mut Header) -> u32 {
             f32::from_bits(d.rest[10]),
             ctx.flags,
         );
-        let udesc = winmac_gpu::external::TemporalUpscale {
+        let udesc = silvex_gpu::external::TemporalUpscale {
             color: d.resources[0].resource.cast(),
             depth: d.resources[1].resource.cast(),
             motion: d.resources[2].resource.cast(),
@@ -310,7 +310,7 @@ extern "C" fn ffxDispatch(context: *mut *mut c_void, desc: *mut Header) -> u32 {
             delta_time,
             flags,
         };
-        if !winmac_gpu::external::temporal_upscale(d.list.cast(), &udesc) {
+        if !silvex_gpu::external::temporal_upscale(d.list.cast(), &udesc) {
             once!(warn, ?input, ?output, "MetalFX upscaling rejected the resources");
             return PARAMETER;
         }

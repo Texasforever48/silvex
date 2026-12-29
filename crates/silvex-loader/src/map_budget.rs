@@ -18,7 +18,7 @@
 //!; that is a guess the watch's `streaming` line is
 //! there to check.
 //!
-//! `WINMAC_MAPDATA_BUDGET=<k>` (2 to 200) multiplies the governor's two
+//! `SVX_MAPDATA_BUDGET=<k>` (2 to 200) multiplies the governor's two
 //! limits by `k`: four immediates in its code. With 40 the budget is 10 to
 //! 50 ms a frame. What it changes in the title: more of a frame's time may
 //! go into placing map pieces before the rest is put off, so frames in
@@ -26,7 +26,7 @@
 //! is touched. Not tried in the game yet.
 //!
 //! Where it patches: the profile's `[map_budget]`
-//! (`winmac_game::profile::MapBudget`), else [`built_in`]; either is
+//! (`silvex_game::profile::MapBudget`), else [`built_in`]; either is
 //! checked to hold the limits where it says ([`fits`]) and compared with the
 //! image before anything is written.
 //!
@@ -34,7 +34,7 @@
 //! (docs/asset-policy.md).
 
 /// The switch.
-pub const SWITCH: &str = "WINMAC_MAPDATA_BUDGET";
+pub const SWITCH: &str = "SVX_MAPDATA_BUDGET";
 
 /// The governor's limits: `mov ecx, 1250; cmp eax, 1250; mov edi, 250;
 /// cmovb ecx, eax; cmp ecx, 251; cmovae edi, ecx; mov [rsi + 0x50], edi`.

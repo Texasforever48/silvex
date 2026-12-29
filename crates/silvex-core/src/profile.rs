@@ -11,8 +11,8 @@
 //! (docs/asset-policy.md).
 //!
 //! Where the profile is found, the first that applies:
-//! 1. `WINMAC_TITLE_PROFILE=<file>` (`0`, `off`, `false` or `none`: no profile);
-//! 2. `title_profile` under `[paths]` in `winmac.toml`;
+//! 1. `SVX_TITLE_PROFILE=<file>` (`0`, `off`, `false` or `none`: no profile);
+//! 2. `title_profile` under `[paths]` in `silvex.toml`;
 //! 3. the file in `<data_dir>/profiles/` whose `[image] blake3` is the
 //!    executable's.
 //!
@@ -68,7 +68,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 /// The switch that names the file, or turns profiles off.
-pub const SWITCH: &str = "WINMAC_TITLE_PROFILE";
+pub const SWITCH: &str = "SVX_TITLE_PROFILE";
 /// The format this layer reads.
 pub const FORMAT: u32 = 1;
 /// The folder under the data directory searched by the executable's hash.
@@ -371,7 +371,7 @@ impl ImageLayout {
 /// Where the profile is to come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    /// Turned off (`WINMAC_TITLE_PROFILE=0`).
+    /// Turned off (`SVX_TITLE_PROFILE=0`).
     Off,
     /// This file.
     File(PathBuf),

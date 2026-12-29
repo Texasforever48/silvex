@@ -1,7 +1,7 @@
 //! Shaders for the list benchmark, hand-assembled for the console's GPU
 //! (RDNA 2, GFX10.3) from AMD's public "RDNA 2 Instruction Set
 //! Architecture" reference and packed in the shader container a title hands
-//! D3D12.X (the layout `winmac_shader::native` reads): the conformance
+//! D3D12.X (the layout `silvex_shader::native` reads): the conformance
 //! title's GPU frame shaders (branch `tests/gpu-frame-workload`). A vertex
 //! shader reading two constant tables, a pixel shader reading two constant
 //! tables, a texture and a sampler, and a compute shader reading a texture

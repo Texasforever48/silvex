@@ -12,7 +12,7 @@
 //! constant 1.
 //!
 //! The host binds the structure as it does for a replacement that declares
-//! one (`winmac_gpu::shader_replace`, "Ray tracing"): root SRV
+//! one (`silvex_gpu::shader_replace`, "Ray tracing"): root SRV
 //! `t<SLOT_STRUCTURE + k> space1`, and a user-data dword of kind
 //! [`USER_STRUCTURE`]` + k`, not read, that names the descriptor table and
 //! the dword in it where the title's structure view stands.
@@ -35,14 +35,14 @@ pub const STRUCTURES: u8 = 4;
 /// The user-data kind `USER_STRUCTURE + k` (`RootType::Other`): names the
 /// structure view whose host top level is bound at
 /// `t<SLOT_STRUCTURE + k>`. The number is the host's for a replacement's
-/// declared view (`winmac_gpu::shader_replace::USER_RTAS`), so it binds a
+/// declared view (`silvex_gpu::shader_replace::USER_RTAS`), so it binds a
 /// translation's the same way.
 pub const USER_STRUCTURE: u32 = 0x4c41_0105;
 
 /// The root UAVs of a program that reads its hits' vertices
 /// (`ir::sites::Field::TriangleVertex`), as the host binds them for a
 /// replacement whose structure view is declared with `positions`
-/// (`winmac_gpu::shader_replace`): `u<SLOT_INSTANCES + k> space1`, the
+/// (`silvex_gpu::shader_replace`): `u<SLOT_INSTANCES + k> space1`, the
 /// instance array of the top level at `t<SLOT_STRUCTURE + k>` (per instance
 /// index, the pool offset of the copy of its bottom level's triangles, or
 /// [`NO_COPY`]), and `u<SLOT_POOL> space1`, the pool of the copies.

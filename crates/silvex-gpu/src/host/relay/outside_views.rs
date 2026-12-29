@@ -1,9 +1,9 @@
-//! mac (`WINMAC_LANDER=verify2`, marks past a view's end at the boat, 30
+//! mac (`SVX_LANDER=verify2`, marks past a view's end at the boat, 30
 //! November): for the first page a submission wrote outside its plan, the
 //! unordered buffer views that could have marked it. The boat's 89 pages lie
 //! directly above a declared view's last page; either the shaders stored
 //! past that view's end (its mark entry names pages from its first byte
-//! on, `winmac_shader` `mark_view_write`, capped only at the bitmap's
+//! on, `silvex_shader` `mark_view_write`, capped only at the bitmap's
 //! end), or another view no list declared holds them (a slot the lists'
 //! tables reach past their used entries, as in a descriptor array). This
 //! line tells them apart: a view meeting the page, its slot beside the
@@ -107,7 +107,7 @@ pub(super) fn log(value: u64, first: usize, censuses: &Censuses) {
         meeting = meeting.len(),
         meeting_views = %named(&meeting),
         ending_below = %named(&below),
-        "WINMAC_LANDER=verify2: the unordered views at the first page outside (meeting: a view no list declared \
+        "SVX_LANDER=verify2: the unordered views at the first page outside (meeting: a view no list declared \
          holds it; none, and a view ending below: stores past that view's end)"
     );
 }

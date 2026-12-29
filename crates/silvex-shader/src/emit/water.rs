@@ -18,10 +18,10 @@
 //!   coloured specks along every edge between water and what stands in it. The lowering reads
 //!   the ray ID at the same texel and takes black where it is rejected.
 //!
-//! Nothing changes unless [`with_water_fixes`] asks (`WINMAC_WATER_FIX`, `winmac-gpu`).
+//! Nothing changes unless [`with_water_fixes`] asks (`SVX_WATER_FIX`, `silvex-gpu`).
 //!
 //! The same mechanism carries one fix that is not the water's: CS_GenerateRayCoords, the
-//! atmospheric fog's classifier ([`FOG_PROGRAMS`], `WINMAC_FOG_FIX`), from another of those
+//! atmospheric fog's classifier ([`FOG_PROGRAMS`], `SVX_FOG_FIX`), from another of those
 //! projects (its `by_hash/code.rs`), which credits geektechniquestudios and rinsrevenge.
 
 use std::cell::Cell;
@@ -266,7 +266,7 @@ const PROGRAMS: [&str; 7] = [
     "1aa247ed3653b616",
 ];
 
-/// The fog classifier's fix applies to this program (`WINMAC_FOG_FIX`).
+/// The fog classifier's fix applies to this program (`SVX_FOG_FIX`).
 const FOG_PROGRAMS: [&str; 1] = ["022eb4531da1421b"];
 
 thread_local! {

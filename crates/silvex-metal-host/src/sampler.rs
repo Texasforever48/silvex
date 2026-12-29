@@ -1,4 +1,4 @@
-//! Static samplers for argument buffers ([`winmac_metal_proto::Cmd::MakeSamplers`]):
+//! Static samplers for argument buffers ([`silvex_metal_proto::Cmd::MakeSamplers`]):
 //! D3D12's static sampler descriptions as `MTLSamplerState`s, one per
 //! distinct description, and Metal Shader Converter's table of them.
 

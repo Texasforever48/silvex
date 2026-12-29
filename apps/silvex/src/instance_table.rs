@@ -1,6 +1,6 @@
 // WinMac by sahib453 and the WinMac contributors, https://github.com/sahib453/WinMac. GPL-3.0-or-later, credit required: see NOTICE.
 //! The title's instance table is never emptied under a job that reads it, and a lookup in it always ends
-//! (`WINMAC_HANDLE_FIX=1`).
+//! (`SVX_HANDLE_FIX=1`).
 //!
 //! **The table** maps an instance's handle to its place in the frame's instance data. Every frame one task empties
 //! it, another fills it, and a third schedules draw jobs that look instances up in it on many threads. A lookup
@@ -374,7 +374,7 @@ mod title {
     use std::ffi::c_void;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicUsize};
-    use winmac_loader::detour;
+    use silvex_loader::detour;
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -483,7 +483,7 @@ mod title {
     /// # Safety
     /// `base` is the title's image of `size` bytes, mapped, and none of its threads runs yet.
     pub unsafe fn install(base: usize, size: usize) -> bool {
-        if !code_sites::on_if_asked(std::env::var("WINMAC_HANDLE_FIX").ok().as_deref()) {
+        if !code_sites::on_if_asked(std::env::var("SVX_HANDLE_FIX").ok().as_deref()) {
             return false;
         }
         // SAFETY: the caller's promise.
@@ -512,7 +512,7 @@ mod title {
         };
         match placed {
             Ok(()) => {
-                println!("instance table guarded (no emptying under a job, every lookup ends; WINMAC_HANDLE_FIX=1)");
+                println!("instance table guarded (no emptying under a job, every lookup ends; SVX_HANDLE_FIX=1)");
                 true
             }
             Err((done, why)) => {

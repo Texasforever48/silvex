@@ -1,21 +1,21 @@
 //! One native DualSense takes over all host slots while present. Wine's SDL
 //! pad can occupy any slot, so merging XInput here can count the pad twice.
 use super::PadState;
-use winmac_gpu::dualsense::Sample;
+use silvex_gpu::dualsense::Sample;
 
 #[cfg(windows)]
 pub(super) fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        std::env::var("WINMAC_DUALSENSE").as_deref() == Ok("1")
-            && std::env::var("WINMAC_HOST_PADS").as_deref() != Ok("0")
+        std::env::var("SVX_DUALSENSE").as_deref() == Ok("1")
+            && std::env::var("SVX_HOST_PADS").as_deref() != Ok("0")
     })
 }
 
 #[cfg(windows)]
 pub(super) fn feedback_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("WINMAC_DUALSENSE_FEEDBACK").as_deref() != Ok("0"))
+    *ON.get_or_init(|| std::env::var("SVX_DUALSENSE_FEEDBACK").as_deref() != Ok("0"))
 }
 
 // Allow for a physical stop just
@@ -147,7 +147,7 @@ mod tests {
     // No Wine or GameController calls. Stop at the XInput handoff.
     #[cfg(windows)]
     #[test]
-    #[ignore = "measurement: run alone with WINMAC_DUALSENSE=0 and 1"]
+    #[ignore = "measurement: run alone with SVX_DUALSENSE=0 and 1"]
     fn dualsense_route_cost() {
         use std::hint::black_box;
         let mut pad = NativePad::default();

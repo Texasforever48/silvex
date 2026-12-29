@@ -1,6 +1,6 @@
 [package]
-name = "winmac-metal-host"
-description = "The Mac side of WinMac's native Metal backend: an x86_64 dylib loaded into the Wine process that serves winmac-metal-proto's command ring with Metal (macOS only; empty elsewhere)."
+name = "silvex-metal-host"
+description = "The Mac side of Silvex's native Metal backend: an x86_64 dylib loaded into the Wine process that serves silvex-metal-proto's command ring with Metal (macOS only; empty elsewhere)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-winmac-metal-proto = { path = "../silvex-metal-proto" }
+silvex-metal-proto = { path = "../silvex-metal-proto" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 blake3.workspace = true

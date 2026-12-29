@@ -1,5 +1,5 @@
 //! mac: where the process's threads spend their time
-//! (`WINMAC_PROFILE=<file>`), from inside the process.
+//! (`SVX_PROFILE=<file>`), from inside the process.
 //!
 //! Under Rosetta every Windows instruction runs as translated code: a Mac
 //! sampler (Instruments, `sample`) sees the ARM addresses of the
@@ -7,41 +7,41 @@
 //! inside the process sees each thread's x86 registers instead.
 //!
 //! A sampler of the submitting thread, extended to
-//! every thread of the process by default (`WINMAC_PROFILE_THREADS` picks
+//! every thread of the process by default (`SVX_PROFILE_THREADS` picks
 //! some by name or kind), the instruction pointer and a few return
 //! addresses, sums by module, function, 4 KiB page and 64-byte bucket, the
 //! samples taken while one sampled thread ran alone, and the presents.
 //!
-//! Every `WINMAC_PROFILE_MS` milliseconds (1) a round looks at each
+//! Every `SVX_PROFILE_MS` milliseconds (1) a round looks at each
 //! watched thread (`sampler`): it suspends the thread, reads its registers
-//! and copies up to `WINMAC_PROFILE_STACK_KB` (16) of its stack, and
+//! and copies up to `SVX_PROFILE_STACK_KB` (16) of its stack, and
 //! resumes it. Between the suspension and the resumption nothing of ours
 //! allocates, takes a lock or calls the loader, any of which the stopped
 //! thread may hold. The copy is walked afterwards by each image's unwind
 //! data, every read checked to stay inside the copy (`walk`). A thread found waiting in its last four samples is
-//! looked at only every `WINMAC_PROFILE_IDLE` rounds (16); each sample
+//! looked at only every `SVX_PROFILE_IDLE` rounds (16); each sample
 //! stands for the time since that thread's previous one.
 //!
-//! The report (`report`) is written every `WINMAC_PROFILE_WRITE` seconds
+//! The report (`report`) is written every `SVX_PROFILE_WRITE` seconds
 //! (10), through a temporary file, so a run that is killed keeps what it
-//! had, and at exit. `WINMAC_PROFILE_AFTER` and `WINMAC_PROFILE_FOR`
-//! (seconds) set the window. Off unless `WINMAC_PROFILE` names a file:
+//! had, and at exit. `SVX_PROFILE_AFTER` and `SVX_PROFILE_FOR`
+//! (seconds) set the window. Off unless `SVX_PROFILE` names a file:
 //! then nothing here runs, and nothing else changes.
 //!
 //! Under Wine on Rosetta a suspension that meets a thread's exception (a
 //! fault or trap dispatched to the vectored handlers, such as the change
-//! tracking's guard faults under `WINMAC_FAULT_TRACKING=1`) ends that
+//! tracking's guard faults under `SVX_FAULT_TRACKING=1`) ends that
 //! thread: Wine logs `nested exception on signal stack` at `_sigtramp` and
 //! lets the thread go (measured: about 0.35 us of exposure per exception
 //! per look; Wine's own write-watch faults, system calls and waits are
 //! safe). So the runtime's handlers mark the thread taking an exception
 //! ([`excepted`]), and a thread marked within the last
-//! `WINMAC_PROFILE_QUIET_MS` (20) is not looked at: its time is counted
+//! `SVX_PROFILE_QUIET_MS` (20) is not looked at: its time is counted
 //! as "not looked at". What is left is an exception that starts just as a
 //! look does (measured: a look at a thread that starts exceptions at a
 //! rate r loses it with a chance of about r * 10 us). So each thread's
 //! looks are spaced by its measured rate of starts, to keep the expected
-//! loss under `WINMAC_PROFILE_RISK` (0.02) threads a minute for each
+//! loss under `SVX_PROFILE_RISK` (0.02) threads a minute for each
 //! such thread; the report gives what was risked. A thread lost that way
 //! ends without the normal thread exit: the sampler sees that, stops and
 //! says so in the report.
@@ -88,9 +88,9 @@ pub(crate) struct Config {
 pub(crate) const MAX_DEPTH: usize = 32;
 
 impl Config {
-    /// From `get` (the environment); `None` unless `WINMAC_PROFILE` names a file.
+    /// From `get` (the environment); `None` unless `SVX_PROFILE` names a file.
     pub(crate) fn from(get: impl Fn(&str) -> Option<String>) -> Option<Config> {
-        let file = get("WINMAC_PROFILE")?.trim().to_string();
+        let file = get("SVX_PROFILE")?.trim().to_string();
         if file.is_empty() || file == "0" {
             return None;
         }
@@ -102,16 +102,16 @@ impl Config {
         };
         Some(Config {
             file,
-            period_ms: number("WINMAC_PROFILE_MS", 1.0, 0.1, 1000.0),
-            after_s: number("WINMAC_PROFILE_AFTER", 0.0, 0.0, 1e6),
-            for_s: number("WINMAC_PROFILE_FOR", 0.0, 0.0, 1e6),
-            write_s: number("WINMAC_PROFILE_WRITE", 10.0, 1.0, 3600.0),
-            threads: Filter::parse(&get("WINMAC_PROFILE_THREADS").unwrap_or_default()),
-            depth: number("WINMAC_PROFILE_DEPTH", 8.0, 1.0, MAX_DEPTH as f64) as usize,
-            stack: number("WINMAC_PROFILE_STACK_KB", 16.0, 0.0, 256.0) as usize * 1024,
-            idle_every: number("WINMAC_PROFILE_IDLE", 16.0, 1.0, 1000.0) as u32,
-            quiet_ms: number("WINMAC_PROFILE_QUIET_MS", 20.0, 0.0, 10_000.0),
-            risk: number("WINMAC_PROFILE_RISK", 0.02, 0.0, 100.0),
+            period_ms: number("SVX_PROFILE_MS", 1.0, 0.1, 1000.0),
+            after_s: number("SVX_PROFILE_AFTER", 0.0, 0.0, 1e6),
+            for_s: number("SVX_PROFILE_FOR", 0.0, 0.0, 1e6),
+            write_s: number("SVX_PROFILE_WRITE", 10.0, 1.0, 3600.0),
+            threads: Filter::parse(&get("SVX_PROFILE_THREADS").unwrap_or_default()),
+            depth: number("SVX_PROFILE_DEPTH", 8.0, 1.0, MAX_DEPTH as f64) as usize,
+            stack: number("SVX_PROFILE_STACK_KB", 16.0, 0.0, 256.0) as usize * 1024,
+            idle_every: number("SVX_PROFILE_IDLE", 16.0, 1.0, 1000.0) as u32,
+            quiet_ms: number("SVX_PROFILE_QUIET_MS", 20.0, 0.0, 10_000.0),
+            risk: number("SVX_PROFILE_RISK", 0.02, 0.0, 100.0),
         })
     }
 
@@ -143,9 +143,9 @@ impl Config {
     }
 }
 
-/// Which threads are watched (`WINMAC_PROFILE_THREADS`): a comma list of
+/// Which threads are watched (`SVX_PROFILE_THREADS`): a comma list of
 /// words, any of which picks a thread. `title`, `runtime` and `system`:
-/// threads that started in the title's images, in winmac.exe, or
+/// threads that started in the title's images, in silvex.exe, or
 /// elsewhere; `unnamed`: threads without a name; a number: that thread id;
 /// any other word: threads whose name holds it (any case). Empty or `all`:
 /// every thread.
@@ -287,7 +287,7 @@ fn marked(at: usize, round: u64, quiet: u64) -> bool {
     last != 0 && round.saturating_sub(last) <= quiet
 }
 
-/// Starts the sampler if `WINMAC_PROFILE` asks for one, with the title's
+/// Starts the sampler if `SVX_PROFILE` asks for one, with the title's
 /// images (`(file, base, size)`) named in its report; the line to print, or
 /// `None` when it is off.
 pub fn start<'a>(title: impl IntoIterator<Item = (&'a str, usize, usize)>) -> Option<String> {
@@ -326,9 +326,9 @@ mod tests {
     #[test]
     fn off_unless_a_file_is_named() {
         assert_eq!(config(&[]), None);
-        assert_eq!(config(&[("WINMAC_PROFILE", "")]), None);
-        assert_eq!(config(&[("WINMAC_PROFILE", " 0 ")]), None);
-        let c = config(&[("WINMAC_PROFILE", "Z:\\tmp\\p.txt")]).unwrap();
+        assert_eq!(config(&[("SVX_PROFILE", "")]), None);
+        assert_eq!(config(&[("SVX_PROFILE", " 0 ")]), None);
+        let c = config(&[("SVX_PROFILE", "Z:\\tmp\\p.txt")]).unwrap();
         assert_eq!(
             c,
             Config {
@@ -355,14 +355,14 @@ mod tests {
     #[test]
     fn numbers_are_read_and_kept_in_range() {
         let c = config(&[
-            ("WINMAC_PROFILE", "p.txt"),
-            ("WINMAC_PROFILE_MS", "0.5"),
-            ("WINMAC_PROFILE_AFTER", "110"),
-            ("WINMAC_PROFILE_FOR", "60"),
-            ("WINMAC_PROFILE_WRITE", "0"),
-            ("WINMAC_PROFILE_DEPTH", "500"),
-            ("WINMAC_PROFILE_STACK_KB", "4"),
-            ("WINMAC_PROFILE_IDLE", "x"),
+            ("SVX_PROFILE", "p.txt"),
+            ("SVX_PROFILE_MS", "0.5"),
+            ("SVX_PROFILE_AFTER", "110"),
+            ("SVX_PROFILE_FOR", "60"),
+            ("SVX_PROFILE_WRITE", "0"),
+            ("SVX_PROFILE_DEPTH", "500"),
+            ("SVX_PROFILE_STACK_KB", "4"),
+            ("SVX_PROFILE_IDLE", "x"),
         ])
         .unwrap();
         assert_eq!(c.period_ms, 0.5);
@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(c.depth, MAX_DEPTH);
         assert_eq!(c.stack, 4096);
         assert_eq!(c.idle_every, 16);
-        let c = config(&[("WINMAC_PROFILE", "p.txt"), ("WINMAC_PROFILE_MS", "inf")]).unwrap();
+        let c = config(&[("SVX_PROFILE", "p.txt"), ("SVX_PROFILE_MS", "inf")]).unwrap();
         assert_eq!(c.period_ms, 1.0);
     }
 
@@ -411,10 +411,10 @@ mod tests {
         let f = Filter::parse("title, heap-sync,4242,unnamed");
         assert_eq!(f.text(), "title, heap-sync,4242,unnamed");
         assert!(f.picks(7, "x", Started::Title));
-        assert!(f.picks(7, "winmac-HEAP-SYNC-2", Started::Runtime));
+        assert!(f.picks(7, "silvex-HEAP-SYNC-2", Started::Runtime));
         assert!(f.picks(4242, "dstorage 1", Started::Runtime));
         assert!(f.picks(8, " ", Started::System));
-        assert!(!f.picks(8, "winmac-window", Started::Runtime));
+        assert!(!f.picks(8, "silvex-window", Started::Runtime));
         let f = Filter::parse("runtime");
         assert!(f.picks(1, "a", Started::Runtime));
         assert!(!f.picks(1, "a", Started::System));

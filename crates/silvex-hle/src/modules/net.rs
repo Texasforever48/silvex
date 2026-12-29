@@ -893,7 +893,7 @@ pub(crate) fn module() -> HleModule {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winmac_pe::ImportSymbol;
+    use silvex_pe::ImportSymbol;
 
     fn v4(ip: [u8; 4], port: u16) -> [u8; 16] {
         let mut a = [0u8; 16];

@@ -1,10 +1,10 @@
-//! `WINMAC_METAL_SPY=1`: watches the Metal work D3DMetal does in this
+//! `SVX_METAL_SPY=1`: watches the Metal work D3DMetal does in this
 //! process (docs/metal/MIGRATION_PLAN.md, M2 (a)). It swaps in counting
 //! versions of the command buffer class's `commit`, `encodeSignalEvent:value:`
 //! and `encodeWaitForEvent:value:`. If D3DMetal's fences are Metal events,
 //! the native queue can order itself against D3DMetal's on the GPU (waiting
 //! for and signalling the same events), instead of through the CPU.
-//! Reports every 5 s on stderr (`WINMAC_METAL_SPY=1`). It changes nothing
+//! Reports every 5 s on stderr (`SVX_METAL_SPY=1`). It changes nothing
 //! it sees.
 //!
 //! With the bridge on, the Metal 4 queue hooks also record the latest event
@@ -147,12 +147,12 @@ unsafe fn swap(object: Id, swaps: &[(&std::ffi::CStr, *const c_void, usize)]) {
         for &(sel, imp, k) in swaps {
             let m = class_getInstanceMethod(class, sel_registerName(sel.as_ptr()));
             if m.is_null() {
-                eprintln!("winmac-metal spy: {name} has no {sel:?}");
+                eprintln!("silvex-metal spy: {name} has no {sel:?}");
                 continue;
             }
             ORIG[k].store(method_setImplementation(m, imp) as usize, Relaxed);
         }
-        eprintln!("winmac-metal spy: watching {name}");
+        eprintln!("silvex-metal spy: watching {name}");
     }
 }
 
@@ -244,22 +244,22 @@ pub fn install(command_buffer: Id) {
         for (k, (sel, imp)) in swaps.into_iter().enumerate() {
             let m = class_getInstanceMethod(class, sel_registerName(sel.as_ptr()));
             if m.is_null() {
-                eprintln!("winmac-metal spy: {name} has no {sel:?}");
+                eprintln!("silvex-metal spy: {name} has no {sel:?}");
                 continue;
             }
             ORIG[k].store(method_setImplementation(m, imp) as usize, Relaxed);
         }
-        eprintln!("winmac-metal spy: watching {name}");
+        eprintln!("silvex-metal spy: watching {name}");
     }
-    if !std::env::var("WINMAC_METAL_SPY").is_ok_and(|v| v == "1") {
+    if !std::env::var("SVX_METAL_SPY").is_ok_and(|v| v == "1") {
         return;
     }
-    let _ = std::thread::Builder::new().name("winmac-metal-spy".into()).spawn(|| {
+    let _ = std::thread::Builder::new().name("silvex-metal-spy".into()).spawn(|| {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
             let events = EVENTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, HashSet::len);
             eprintln!(
-                "winmac-metal spy: legacy: {} command buffers made, {} committed, {} event signals, {} event waits; Metal 4 queues: {} commits of {} buffers, {} signals, {} waits; last value {}, {} distinct events",
+                "silvex-metal spy: legacy: {} command buffers made, {} committed, {} event signals, {} event waits; Metal 4 queues: {} commits of {} buffers, {} signals, {} waits; last value {}, {} distinct events",
                 LEGACY_BUFFERS.load(Relaxed),
                 COMMITS.load(Relaxed),
                 SIGNALS.load(Relaxed),
@@ -278,7 +278,7 @@ pub fn install(command_buffer: Id) {
 // ---------------------------------------------------------------------
 // Texture creations (M3, hybrid path): which Metal calls D3DMetal makes its
 // textures with, how often, and of what, so that our native draws can use
-// them. `WINMAC_METAL_SPY=1` reports every 5 s.
+// them. `SVX_METAL_SPY=1` reports every 5 s.
 
 use objc2::msg_send;
 use objc2::runtime::AnyObject;
@@ -297,7 +297,7 @@ unsafe extern "C" {
 /// Counts texture creation `k`, logging the first 40 with their descriptors.
 fn texture_made(k: usize, descriptor: Id, texture: Id) {
     crate::identity::made(k, descriptor, texture);
-    if !std::env::var("WINMAC_METAL_SPY").is_ok_and(|v| v == "1") {
+    if !std::env::var("SVX_METAL_SPY").is_ok_and(|v| v == "1") {
         return;
     }
     TEXTURES[k].fetch_add(1, Relaxed);
@@ -324,7 +324,7 @@ fn texture_made(k: usize, descriptor: Id, texture: Id) {
             )
         };
         eprintln!(
-            "winmac-metal spy: texture via {} on thread {tid}: {w}x{h}x{d} format {fmt} type {ty} mips {mips} usage {usage:#x}",
+            "silvex-metal spy: texture via {} on thread {tid}: {w}x{h}x{d} format {fmt} type {ty} mips {mips} usage {usage:#x}",
             ["device", "heap+offset", "heap", "buffer"][k]
         );
     }
@@ -414,15 +414,15 @@ pub fn install_textures(device: Id, heap: Id, buffer: Id) {
             )],
         );
     }
-    if !std::env::var("WINMAC_METAL_SPY").is_ok_and(|v| v == "1") {
+    if !std::env::var("SVX_METAL_SPY").is_ok_and(|v| v == "1") {
         return;
     }
-    let _ = std::thread::Builder::new().name("winmac-metal-spy-tex".into()).spawn(|| loop {
+    let _ = std::thread::Builder::new().name("silvex-metal-spy-tex".into()).spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_secs(5));
         let t = |k: usize| TEXTURES[k].load(Relaxed);
         let threads = THREADS.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
         eprintln!(
-            "winmac-metal spy: textures made: device {}, heap+offset {}, heap {}, buffer {}; by thread {:?}",
+            "silvex-metal spy: textures made: device {}, heap+offset {}, heap {}, buffer {}; by thread {:?}",
             t(0),
             t(1),
             t(2),

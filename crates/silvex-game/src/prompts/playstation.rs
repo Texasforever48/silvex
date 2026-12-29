@@ -19,8 +19,8 @@
 use std::collections::HashMap;
 use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
-use winmac_core::pad::PadControl;
-use winmac_formats::gfx::{self, Contour, Edge, Movie, Point, ShapeBody};
+use silvex_core::pad::PadControl;
+use silvex_formats::gfx::{self, Contour, Edge, Movie, Point, ShapeBody};
 
 use super::{CELL_TWIPS, EmPoint, Glyph, Icons, Refusal, controls, read_icons};
 
@@ -808,8 +808,8 @@ pub(super) fn redraw_as(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use winmac_core::pad::PadControl;
-    use winmac_formats::gfx::{self, Contour, Edge, Movie, Point, ShapeLook};
+    use silvex_core::pad::PadControl;
+    use silvex_formats::gfx::{self, Contour, Edge, Movie, Point, ShapeLook};
 
     use super::super::fixtures::{icon_movie, known_icons};
     use super::super::{Glyph, ICONS, Refusal, controls};

@@ -1,4 +1,4 @@
-//! `WINMAC_MIXER_DIRECT=1`: the title's mixer thread mixes each block itself.
+//! `SVX_MIXER_DIRECT=1`: the title's mixer thread mixes each block itself.
 //!
 //! The title offers every 256-sample block to its job threads: it posts a job, sleeps 2 ms for one of them to take it,
 //! and then waits for that thread, or mixes the block itself when none came. The job threads have no priority of the
@@ -28,13 +28,13 @@ const TIME_NEW: [u8; 13] = [0xC7, 0x05, 0xA1, 0x34, 0x74, 0x05, 0x00, 0x00, 0x00
 /// `base` is the mapped title image; no title thread runs yet.
 #[cfg(windows)]
 pub unsafe fn install(base: usize, size: usize) {
-    if std::env::var("WINMAC_MIXER_DIRECT").as_deref() != Ok("1") {
+    if std::env::var("SVX_MIXER_DIRECT").as_deref() != Ok("1") {
         return;
     }
     // SAFETY: the caller's promise.
     if !unsafe { HAND_OVER.is_in(base, size) } {
         println!("mixer direct   left out: {} at title+{:#x} is not the code expected", HAND_OVER.name, HAND_OVER.rva);
-    } else if winmac_loader::patch_code(base as u64, TIME, &TIME_OLD, &TIME_NEW) {
+    } else if silvex_loader::patch_code(base as u64, TIME, &TIME_OLD, &TIME_NEW) {
         println!("mixer direct   on: the mixer's thread mixes each block itself");
     } else {
         println!("mixer direct   left out: the place that sets the time is not the code expected");

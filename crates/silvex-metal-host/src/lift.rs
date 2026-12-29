@@ -93,7 +93,7 @@ impl Drop for Restore<'_> {
             // SAFETY: the entry's own range and protection, as read before.
             let failed = unsafe { mprotect(e.start as *mut _, (e.end - e.start) as usize, e.prot) } != 0;
             if failed {
-                eprintln!("winmac-metal: restoring protection {:#x} at {:#x}..{:#x} failed", e.prot, e.start, e.end);
+                eprintln!("silvex-metal: restoring protection {:#x} at {:#x}..{:#x} failed", e.prot, e.start, e.end);
             }
         }
     }
@@ -124,7 +124,7 @@ pub fn with_read_write<T>(addr: u64, len: u64, f: impl FnOnce() -> T) -> (T, Lif
     if after.as_ref() == Some(&before) {
         (t, Lifted::Restored)
     } else {
-        eprintln!("winmac-metal: protections at {addr:#x} differ after lifting the watch: before {before:x?}, after {after:x?}");
+        eprintln!("silvex-metal: protections at {addr:#x} differ after lifting the watch: before {before:x?}, after {after:x?}");
         (t, Lifted::Differs)
     }
 }

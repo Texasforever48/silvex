@@ -9,7 +9,7 @@
 //! (`report_unhandled`, which the runtime calls ahead of the title's own)
 //! and appended to the crash log, with the title's last debug output, which
 //! often states the reason. Diagnostics builds can also append first-chance
-//! breakpoints with `WINMAC_CRASH_BREAKPOINTS=1`. Panics of ours go to the
+//! breakpoints with `SVX_CRASH_BREAKPOINTS=1`. Panics of ours go to the
 //! crash log too.
 
 use std::fmt::Write as _;
@@ -127,12 +127,12 @@ static LOG_FIRST_CHANCE_BREAKPOINTS: AtomicBool = AtomicBool::new(false);
 
 /// Diagnostics: title `int3` asserts to step over and resume, the way a
 /// debugger continues past one, to see how far init gets. Their RVAs in
-/// The title image, from `WINMAC_SKIP_TITLE_INT3=1dac734,...`.
+/// The title image, from `SVX_SKIP_TITLE_INT3=1dac734,...`.
 /// Every other assert still stops the run.
 #[cfg(feature = "diagnostics")]
 static SKIP_TITLE_INT3: std::sync::OnceLock<Vec<u32>> = std::sync::OnceLock::new();
 
-/// The RVAs in a `WINMAC_SKIP_TITLE_INT3` list (hex, `0x` optional,
+/// The RVAs in a `SVX_SKIP_TITLE_INT3` list (hex, `0x` optional,
 /// comma-separated); entries that do not parse are left out.
 #[cfg(any(feature = "diagnostics", test))]
 fn skip_list(value: &str) -> Vec<u32> {
@@ -160,7 +160,7 @@ pub fn log_crashes_to(file: std::path::PathBuf) {
         let _ = HOST.set(host());
         let print = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            winmac_core::logging::flush();
+            silvex_core::logging::flush();
             print(info);
             append_to_log(&format!(
                 "Silvex: panic on thread {:?}: {info}\n{}",
@@ -313,7 +313,7 @@ fn windows_version() -> String {
 }
 
 /// The title's breakpoints a thread goes on behind
-/// (`WINMAC_STEP_OVER=<hex offset>[,<hex offset>...]`, offsets into a title
+/// (`SVX_STEP_OVER=<hex offset>[,<hex offset>...]`, offsets into a title
 /// image; off unless set), with how often each was met. The word `pool` in
 /// the list is [`STEP_OVER_POOLS`].
 ///
@@ -327,7 +327,7 @@ fn windows_version() -> String {
 static STEP_OVER: std::sync::OnceLock<Vec<(usize, std::sync::atomic::AtomicU64)>> =
     std::sync::OnceLock::new();
 
-/// `WINMAC_STEP_OVER=pool`: every breakpoint of a title image that is
+/// `SVX_STEP_OVER=pool`: every breakpoint of a title image that is
 /// followed by an instruction that zeroes a register (`xor r, r`) is
 /// stepped over, without a list of places: that is the shape of the pool
 /// allocators' "no free element" trap, whose next instruction makes the
@@ -430,7 +430,7 @@ unsafe fn step_over(info: *mut EXCEPTION_POINTERS) -> bool {
         tracing::warn!(
             offset = format_args!("{offset:#x}"),
             n,
-            "stepped over the title's breakpoint (WINMAC_STEP_OVER): the code behind the trap goes on"
+            "stepped over the title's breakpoint (SVX_STEP_OVER): the code behind the trap goes on"
         );
     }
     true
@@ -439,7 +439,7 @@ unsafe fn step_over(info: *mut EXCEPTION_POINTERS) -> bool {
 /// Installs the handlers; call once before running title code.
 pub fn report_crashes() {
     STEP_OVER.get_or_init(|| {
-        let asked = std::env::var("WINMAC_STEP_OVER").unwrap_or_default();
+        let asked = std::env::var("SVX_STEP_OVER").unwrap_or_default();
         if asked
             .split(',')
             .any(|o| o.trim().eq_ignore_ascii_case("pool"))
@@ -460,12 +460,12 @@ pub fn report_crashes() {
     }
     LOG_FIRST_CHANCE_BREAKPOINTS.store(
         cfg!(feature = "diagnostics")
-            && std::env::var_os("WINMAC_CRASH_BREAKPOINTS").is_some_and(|value| value == "1"),
+            && std::env::var_os("SVX_CRASH_BREAKPOINTS").is_some_and(|value| value == "1"),
         Ordering::Relaxed,
     );
     #[cfg(feature = "diagnostics")]
     SKIP_TITLE_INT3.get_or_init(|| {
-        std::env::var("WINMAC_SKIP_TITLE_INT3").map(|v| skip_list(&v)).unwrap_or_default()
+        std::env::var("SVX_SKIP_TITLE_INT3").map(|v| skip_list(&v)).unwrap_or_default()
     });
     // SAFETY: registers handlers that only read the exception they are
     // given; the title's own filter, once it sets one, takes the place of
@@ -719,8 +719,8 @@ const CLWB_LOOPS: usize = 8;
 ///
 /// Nothing is patched, and 0 returned, unless exactly [`CLWB_LOOPS`] loops
 /// are found: the count found is logged otherwise.
-pub fn nop_clwb_loops(base: u64, info: &winmac_pe::ImageInfo) -> usize {
-    use winmac_pe::layout::section_flags::MEM_EXECUTE;
+pub fn nop_clwb_loops(base: u64, info: &silvex_pe::ImageInfo) -> usize {
+    use silvex_pe::layout::section_flags::MEM_EXECUTE;
     use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
     use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
@@ -940,12 +940,12 @@ unsafe fn sse4a(code: *const u8, xmm: &mut [M128A; 16]) -> Option<usize> {
 }
 
 unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
-    // Opt-in recovery for the unchecked null vcall in the parachute stage (`WINMAC_PARACHUTE_GUARD=1`).
+    // Opt-in recovery for the unchecked null vcall in the parachute stage (`SVX_PARACHUTE_GUARD=1`).
     // SAFETY: the system passes valid exception and context records.
     if unsafe { crate::parachute_guard::recover(&*(*info).ExceptionRecord, &mut *(*info).ContextRecord) } {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
-    // A trap of the title's that `WINMAC_STEP_OVER` lets it go on behind.
+    // A trap of the title's that `SVX_STEP_OVER` lets it go on behind.
     // SAFETY: the system passes valid exception pointers.
     if unsafe { step_over(info) } {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
@@ -968,7 +968,7 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
             && list.contains(&rva)
         {
             // Logged every time, so a log never hides a patched run.
-            tracing::warn!(rva = format_args!("{rva:#x}"), "stepped over a title int3 (WINMAC_SKIP_TITLE_INT3)");
+            tracing::warn!(rva = format_args!("{rva:#x}"), "stepped over a title int3 (SVX_SKIP_TITLE_INT3)");
             // Step over the one-byte `int3` and resume, the way a debugger
             // continues past an assert. SAFETY: the context record is valid.
             unsafe { (*(*info).ContextRecord).Rip += 1 };
@@ -1056,7 +1056,7 @@ unsafe fn thrown(p: &[usize]) -> String {
 /// See [`report_unhandled`].
 unsafe fn report(what: &str, info: *const EXCEPTION_POINTERS, to_file: bool) {
     if to_file {
-        winmac_core::logging::wait_drained_lockfree(150);
+        silvex_core::logging::wait_drained_lockfree(150);
     }
     // SAFETY: the system passes valid exception pointers.
     let (record, context) = unsafe { (&*(*info).ExceptionRecord, &*(*info).ContextRecord) };
@@ -1274,7 +1274,7 @@ pub fn locate(address: usize) -> String {
         .unwrap_or_else(|| format!("{address:#x}"))
 }
 
-/// `address` in a wide store trampoline (`WINMAC_PATCH_WIDE`), named by
+/// `address` in a wide store trampoline (`SVX_PATCH_WIDE`), named by
 /// the site it stands for: trampolines lie outside every module.
 fn in_wide_pool(address: usize) -> Option<String> {
     use crate::wide::InPool;
@@ -1607,7 +1607,7 @@ mod tests {
         assert_eq!(memory_at(usize::MAX), "outside the address space");
         // This test's own code: an image page, named by its module.
         let code = memory_at(memory_at_names_what_an_access_hit as *const () as usize);
-        let named = code.starts_with("read-execute, in winmac_loader-");
+        let named = code.starts_with("read-execute, in silvex_loader-");
         assert!(named, "{code}");
     }
 

@@ -1,4 +1,4 @@
-//! mac: `WINMAC_DEPTH_TOUCH_LOG=1` (off by default), log only.
+//! mac: `SVX_DEPTH_TOUCH_LOG=1` (off by default), log only.
 //!
 //! Three console list calls the host never sees could change a depth
 //! target between the title's letterbox bar fill and its depth of field
@@ -18,7 +18,7 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::object::This;
 
-const NAME: &str = "WINMAC_DEPTH_TOUCH_LOG";
+const NAME: &str = "SVX_DEPTH_TOUCH_LOG";
 
 /// At most this many lines per call kind and frame; a frame with more logs
 /// one line saying so.

@@ -291,14 +291,14 @@ pub(crate) struct Mac {
     pub fast_flush: bool,
     /// Lower float min/max/med3 directly to DXIL `FMin`/`FMax` without
     /// bitcast denormal flushes or signed-zero ordering
-    /// (`emit::Options::fast_minmax`, `WINMAC_FAST_MINMAX=1`).
+    /// (`emit::Options::fast_minmax`, `SVX_FAST_MINMAX=1`).
     pub fast_minmax: bool,
     /// Lower `v_mul_legacy_f32`, `v_mad_legacy_f32`, and `v_mac_legacy_f32`
     /// directly to plain `fmul`/`FMad` without the D3D9 `0 * Inf/NaN = 0`
-    /// exponent-bit guard (`emit::Options::fast_legacy_mul`, `WINMAC_FAST_LEGACY_MUL=1`).
+    /// exponent-bit guard (`emit::Options::fast_legacy_mul`, `SVX_FAST_LEGACY_MUL=1`).
     pub fast_legacy_mul: bool,
     /// Emit LLVM 3.7 fast-math flags (`UnsafeAlgebra | NoSignedZeros | AllowReciprocal`)
-    /// on floating-point DXIL binary ops (`emit::Options::dxil_fast_math`, `WINMAC_DXIL_FAST_MATH=1`).
+    /// on floating-point DXIL binary ops (`emit::Options::dxil_fast_math`, `SVX_DXIL_FAST_MATH=1`).
     pub dxil_fast_math: bool,
     pub reflection_limit: Option<u32>,
     /// With [`Parts::view_marks`](super::Parts): image reads of texture
@@ -588,7 +588,7 @@ impl Lower<'_> {
 }
 
 impl Lower<'_> {
-    /// Mac (`emit::Options::frame_seconds_at`, `WINMAC_EXPOSURE_REALTIME`):
+    /// Mac (`emit::Options::frame_seconds_at`, `SVX_EXPOSURE_REALTIME`):
     /// after a scalar buffer load from a constant buffer in a descriptor
     /// table at a constant offset, the dword it read at that byte is the
     /// host's frame time instead (user data `USER_FRAME_SECONDS`, past

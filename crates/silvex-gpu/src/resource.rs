@@ -9,7 +9,7 @@ use std::alloc::{Layout, alloc_zeroed, dealloc};
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use winmac_formats::texture;
+use silvex_formats::texture;
 
 use crate::object::{
     self, E_INVALIDARG, E_OUTOFMEMORY, HEAP, HRESULT, Iid, Object, RESOURCE, S_OK, Table, This,
@@ -168,7 +168,7 @@ fn texture_desc_for(desc: &ResourceDesc) -> Option<texture::TextureDesc> {
 }
 
 /// A texture's layout in console memory, as the console's layout library
-/// gives it (`winmac-hle`'s `xg` serves the same): the description's
+/// gives it (`silvex-hle`'s `xg` serves the same): the description's
 /// layout field is `0x100 | swizzle mode`, 1 linear, 0 the library's pick.
 pub(crate) fn texture_layout(desc: &ResourceDesc) -> Option<texture::Texture> {
     texture::Texture::new(&texture_desc_for(desc)?).ok()
@@ -990,7 +990,7 @@ pub(crate) struct HostTexture {
     /// cleared: a texture the GPU wrote once is never given up, even if the
     /// title later overwrites it from memory.
     gpu_written: std::sync::atomic::AtomicBool,
-    /// A heap slot views it for unordered access (`WINMAC_EVICT_HEAP_UAV`):
+    /// A heap slot views it for unordered access (`SVX_EVICT_HEAP_UAV`):
     /// written by the GPU once shaders write through heaps.
     heap_writable: std::sync::atomic::AtomicBool,
     /// Its uploads from title memory (`crate::texture`), made on first use.
@@ -1006,7 +1006,7 @@ pub(crate) struct HostTexture {
     bytes: u64,
     /// A list used it (counted once).
     used: std::sync::atomic::AtomicBool,
-    /// Native Metal (`WINMAC_METAL_TEXTURES=1`): the `MTLTexture` D3DMetal
+    /// Native Metal (`SVX_METAL_TEXTURES=1`): the `MTLTexture` D3DMetal
     /// made for it, as a bridge texture, let go of with it.
     pub(crate) native: Option<crate::native_metal::textures::Native>,
     /// A shader-visible heap slot viewed it (diagnostics: [`texture_census`]).
@@ -1079,7 +1079,7 @@ impl HostTexture {
     fn stamp_at(&self, frame: u64, ms: u64) {
         use std::sync::atomic::Ordering::Relaxed;
         let old = self.last[0].swap(frame, Relaxed);
-        // mac (`WINMAC_PREP_GATHER`): read lately again, so a walk of the
+        // mac (`SVX_PREP_GATHER`): read lately again, so a walk of the
         // heaps' textures finds it now (`crate::prep_cut`).
         if old != frame && crate::prep_cut::gather() != crate::prep_cut::Mode::Off {
             let presented = crate::queue::presented();
@@ -1450,7 +1450,7 @@ pub(crate) fn castable(format: u32) -> Vec<u32> {
         .collect()
 }
 
-/// [`castable`] under D3DMetal with `WINMAC_METAL_BC_CASTS=1`
+/// [`castable`] under D3DMetal with `SVX_METAL_BC_CASTS=1`
 /// (`crate::mac_switches::metal_bc_casts`): Metal views a block-compressed
 /// texture only in its own compression, sRGB on or off, and aborts the
 /// process on any other view (a BC7 view of BC5 memory in the measured title's
@@ -1583,9 +1583,9 @@ fn current(this: This) -> bool {
 /// creation; it starts in the common state) where the host takes that.
 #[cfg(windows)]
 fn make_texture(d: &ResourceDesc, state: u32, clear: *const c_void) -> Option<HostTexture> {
-    // Native Metal (`WINMAC_METAL_TEXTURES=1`): made inside a key window,
+    // Native Metal (`SVX_METAL_TEXTURES=1`): made inside a key window,
     // so the Mac side can tell D3DMetal's `MTLTexture` for it.
-    let desc = winmac_metal_proto::TextureDesc {
+    let desc = silvex_metal_proto::TextureDesc {
         dimension: d.dimension,
         width: d.width as u32,
         height: d.height,
@@ -1833,7 +1833,7 @@ pub(crate) fn title_texture(this: This) -> Option<(texture::Layout, usize, usize
     Some((layout, r.data() as usize, size))
 }
 
-/// mac (`WINMAC_DEPTH_TOUCH_LOG`, `crate::depth_touch`): dimension, width,
+/// mac (`SVX_DEPTH_TOUCH_LOG`, `crate::depth_touch`): dimension, width,
 /// height, format and flags of a resource of ours, as the title gave them.
 #[cfg(windows)]
 pub(crate) fn brief(this: This) -> (u32, u64, u32, u32, u32) {
@@ -1908,7 +1908,7 @@ impl Resource {
         let (state, clear) = self.made_with;
         let clear = clear.as_ref().map_or(std::ptr::null(), |c| std::ptr::from_ref(c).cast());
         let made = shared_texture(self.data() as u64, &self.desc, state, clear);
-        // mac (`WINMAC_PREP_GATHER`): what a walk of the heaps' textures
+        // mac (`SVX_PREP_GATHER`): what a walk of the heaps' textures
         // finds changes (`crate::prep_cut`).
         crate::prep_cut::textures_changed();
         // A texture made meanwhile by another thread is the memory's too.
@@ -2024,13 +2024,13 @@ fn evictable(t: &HostTexture) -> bool {
         && !(t.heap_writable.load(Relaxed) && crate::bindless::heap_written())
 }
 
-/// `WINMAC_EVICT_HEAP_UAV=1`: textures viewed for unordered access in
+/// `SVX_EVICT_HEAP_UAV=1`: textures viewed for unordered access in
 /// shader-visible heaps may be given up until a shader writes through a
 /// heap (~1.5 GB on an 8 GB Mac, where none did); their null slots
 /// are made again before that write reaches the GPU.
 pub(crate) fn evict_heap_uav() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WINMAC_EVICT_HEAP_UAV").is_some_and(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var_os("SVX_EVICT_HEAP_UAV").is_some_and(|v| v != "0"))
 }
 
 /// The presented frame [`evict_unused`] last ran in.
@@ -2056,9 +2056,9 @@ pub(crate) fn evict_unused() {
     if EVICTED_IN.swap(frame, Relaxed) == frame {
         return;
     }
-    // mac (`WINMAC_NMT_TEX`'s line): the pass's parts, by the clock.
+    // mac (`SVX_NMT_TEX`'s line): the pass's parts, by the clock.
     use crate::nmt_tex::{C, clock, since};
-    // mac (`WINMAC_NMT_TEX=evict`, a sweep once a second): between full passes only the use stamps.
+    // mac (`SVX_NMT_TEX=evict`, a sweep once a second): between full passes only the use stamps.
     let paced = crate::nmt_tex::evict();
     if paced {
         let now = now_ms();
@@ -2095,7 +2095,7 @@ pub(crate) fn evict_unused() {
     }
 }
 
-/// mac (`WINMAC_NMT_TEX=evict`): when the last full pass of
+/// mac (`SVX_NMT_TEX=evict`): when the last full pass of
 /// [`evict_unused`] ran (ms, `u64::MAX` for none), and whether it found the
 /// card's or the computer's memory short (the next pass is full then).
 #[cfg(windows)]
@@ -2103,14 +2103,14 @@ static LAST_FULL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 #[cfg(windows)]
 static SHORT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// mac (`WINMAC_NMT_TEX=evict`): every made host texture of a title
+/// mac (`SVX_NMT_TEX=evict`): every made host texture of a title
 /// texture, by its raw pointer, as the last walk of the title textures
 /// ([`candidates_noting`]) found them: the use stamps between full passes.
 #[cfg(windows)]
 static STAMP_TABLE: std::sync::Mutex<Option<std::collections::HashMap<usize, std::sync::Weak<HostTexture>>>> =
     std::sync::Mutex::new(None);
 
-/// mac (`WINMAC_NMT_TEX=evict`): [`evict_unused`] between full passes: the
+/// mac (`SVX_NMT_TEX=evict`): [`evict_unused`] between full passes: the
 /// host textures shaders read through the heap since the last pass are
 /// stamped used, as [`evict_among`] stamps them (only those that may be
 /// given up), found through [`STAMP_TABLE`]; nothing is given up. A read
@@ -2126,7 +2126,7 @@ fn stamp_only(frame: u64, now: u64) {
         crate::nmt_tex::add(C::EvictStamped, 1);
     }
     let slots = crate::shadow::reads_since();
-    // mac: the slots read, for `WINMAC_PLACED_AT_ONCE=read`.
+    // mac: the slots read, for `SVX_PLACED_AT_ONCE=read`.
     crate::placed_read::note_reads(&slots);
     let read = crate::descriptor::read_textures(&slots);
     let t = since(C::EvictReadsNs, t);
@@ -2155,7 +2155,7 @@ fn stamp_only(frame: u64, now: u64) {
     }
 }
 
-/// [`candidates`], and with `WINMAC_NMT_TEX=evict` [`STAMP_TABLE`] made
+/// [`candidates`], and with `SVX_NMT_TEX=evict` [`STAMP_TABLE`] made
 /// again in the same walk.
 #[cfg(windows)]
 fn candidates_noting() -> Vec<Owned> {
@@ -2221,7 +2221,7 @@ fn ram_excess(available: u64, total: u64, marks: RamMarks) -> u64 {
     }
 }
 
-/// `WINMAC_TEXTURE_TRIM=1`: a card budget larger
+/// `SVX_TEXTURE_TRIM=1`: a card budget larger
 /// than the computer's whole memory is read as the computer's memory
 /// ([`one_memory`]), so host textures fed from title memory are given up
 /// under RAM pressure ([`RAM_LOW`]) instead of never. Under D3DMetal on a 24
@@ -2234,10 +2234,10 @@ fn ram_excess(available: u64, total: u64, marks: RamMarks) -> u64 {
 fn texture_trim() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var_os("WINMAC_TEXTURE_TRIM").is_some_and(|v| v != "0");
+        let on = std::env::var_os("SVX_TEXTURE_TRIM").is_some_and(|v| v != "0");
         if on {
             tracing::info!(
-                "WINMAC_TEXTURE_TRIM: a card budget above the computer's memory is the \
+                "SVX_TEXTURE_TRIM: a card budget above the computer's memory is the \
                  computer's memory, so host textures are given up under RAM pressure"
             );
         }
@@ -2268,13 +2268,13 @@ struct RamMarks {
     free: f64,
 }
 
-/// The largest share `WINMAC_RAM_LOW` or `WINMAC_RAM_FREE` may name:
+/// The largest share `SVX_RAM_LOW` or `SVX_RAM_FREE` may name:
 /// above it there would be no room for the title itself.
 #[cfg(windows)]
 const RAM_MARK_MOST: f64 = 0.5;
 
-/// [`RAM_LOW`] and [`RAM_FREE`], or what `WINMAC_RAM_LOW` and
-/// `WINMAC_RAM_FREE` put in their place, read once and logged when they
+/// [`RAM_LOW`] and [`RAM_FREE`], or what `SVX_RAM_LOW` and
+/// `SVX_RAM_FREE` put in their place, read once and logged when they
 /// differ. A tenth is late on a Mac whose memory the title fills: with
 /// 24 GB, macOS was compressing and decompressing about 800 MB a second
 /// in the world while 14 % still counted as free, so nothing was given up.
@@ -2284,8 +2284,8 @@ fn ram_marks() -> RamMarks {
     *MARKS.get_or_init(|| {
         let var = |name: &str| std::env::var(name).ok();
         let marks = ram_marks_from(
-            var("WINMAC_RAM_LOW").as_deref(),
-            var("WINMAC_RAM_FREE").as_deref(),
+            var("SVX_RAM_LOW").as_deref(),
+            var("SVX_RAM_FREE").as_deref(),
         );
         if marks != ram_marks_from(None, None) {
             tracing::info!(
@@ -2298,7 +2298,7 @@ fn ram_marks() -> RamMarks {
     })
 }
 
-/// The marks for the values of `WINMAC_RAM_LOW` and `WINMAC_RAM_FREE`,
+/// The marks for the values of `SVX_RAM_LOW` and `SVX_RAM_FREE`,
 /// each a share of the computer's memory from 0 to [`RAM_MARK_MOST`]. A
 /// value that is not one is left out. `free` without a value of its own
 /// keeps its default distance above `low`, and is never under `low`.
@@ -2320,7 +2320,7 @@ fn ram_marks_from(low: Option<&str>, free: Option<&str>) -> RamMarks {
 /// architecture's UMA, or its local and non-local segments offering one
 /// and the same budget (D3DMetal reports no UMA on Apple silicon, and both
 /// segments as the same 12713 MB on a 16 GB Mac), or with
-/// `WINMAC_TEXTURE_TRIM=1` a budget above the computer's memory.
+/// `SVX_TEXTURE_TRIM=1` a budget above the computer's memory.
 #[cfg(windows)]
 fn unified() -> bool {
     static UNIFIED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -2372,7 +2372,7 @@ fn one_memory(uma: bool, local: f64, non_local: f64, physical: f64) -> bool {
 }
 
 /// The card's budget in MB that [`evict_unused`] keeps host textures under:
-/// `WINMAC_GPU_BUDGET_MB` when set, else the device's (`device`). Under
+/// `SVX_GPU_BUDGET_MB` when set, else the device's (`device`). Under
 /// D3DMetal the device's is about four fifths of the Mac's memory, which the
 /// title's own memory shares, and memory freed through D3DMetal stays with
 /// the process for its next resources: on a Mac with 8 GB, unused textures
@@ -2381,11 +2381,11 @@ fn one_memory(uma: bool, local: f64, non_local: f64, physical: f64) -> bool {
 fn budget_mb(device: f64) -> f64 {
     static SET: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
     let set = SET.get_or_init(|| {
-        let mb = budget_setting(std::env::var("WINMAC_GPU_BUDGET_MB").ok().as_deref());
+        let mb = budget_setting(std::env::var("SVX_GPU_BUDGET_MB").ok().as_deref());
         if let Some(mb) = mb {
             tracing::info!(
                 mb,
-                "host textures kept under a card budget of WINMAC_GPU_BUDGET_MB"
+                "host textures kept under a card budget of SVX_GPU_BUDGET_MB"
             );
         }
         mb
@@ -2393,7 +2393,7 @@ fn budget_mb(device: f64) -> f64 {
     set.unwrap_or(device)
 }
 
-/// A `WINMAC_GPU_BUDGET_MB` value: a number of MB above zero, else none.
+/// A `SVX_GPU_BUDGET_MB` value: a number of MB above zero, else none.
 #[cfg(windows)]
 fn budget_setting(value: Option<&str>) -> Option<f64> {
     value?
@@ -2416,15 +2416,15 @@ fn evict(frame: u64, now: u64, over: u64) -> (u64, u64) {
     // Read through the heap since the last pass: used (a slot's read mark is
     // reported as new only once, so its first read alone stamped it; run
     // evict1 gave up and made again hundreds of textures a frame).
-    // mac (`WINMAC_NMT_TEX`'s line): its parts, by the clock.
+    // mac (`SVX_NMT_TEX`'s line): its parts, by the clock.
     use crate::nmt_tex::{C, clock, since};
     let t = clock();
     let slots = crate::shadow::reads_since();
-    // mac: the slots read, for `WINMAC_PLACED_AT_ONCE=read`.
+    // mac: the slots read, for `SVX_PLACED_AT_ONCE=read`.
     crate::placed_read::note_reads(&slots);
     let read = crate::descriptor::read_textures(&slots);
     let t = since(C::EvictReadsNs, t);
-    // mac (`WINMAC_NMT_TEX=evict`): the use stamps' table made in the walk.
+    // mac (`SVX_NMT_TEX=evict`): the use stamps' table made in the walk.
     let candidates = if crate::nmt_tex::evict() { candidates_noting() } else { candidates() };
     let t = since(C::EvictWalkNs, t);
     let out = evict_among(&candidates, &read, frame, now, over);
@@ -2474,7 +2474,7 @@ fn candidates() -> Vec<Owned> {
 /// [`IDLE_MS`], then the least recently used others until `over` bytes are
 /// gone (indices). Past the budget, none used within the last
 /// [`SOON_FRAMES`] frames goes: those are the frames' own textures, made
-/// again at once (on a 16 GB Mac with `WINMAC_GPU_BUDGET_MB=4096`, 53 % of
+/// again at once (on a 16 GB Mac with `SVX_GPU_BUDGET_MB=4096`, 53 % of
 /// the textures given up were made again within [`SOON_FRAMES`], and the
 /// picture flickered), and the card's use stays where it was.
 #[cfg(windows)]
@@ -2524,7 +2524,7 @@ fn give_up(gone: &[Owned], frame: u64) -> (u64, u64) {
             let mut h = resource(r as This).host.lock().unwrap_or_else(|e| e.into_inner());
             if matches!(&*h, Some(Some(x)) if std::sync::Arc::ptr_eq(x, t)) {
                 *h = None;
-                // mac (`WINMAC_PREP_GATHER`, `crate::prep_cut`).
+                // mac (`SVX_PREP_GATHER`, `crate::prep_cut`).
                 crate::prep_cut::textures_changed();
             }
         }
@@ -2666,7 +2666,7 @@ impl Drop for Held {
 /// one, to be copied over (`texture::alias_copy`).
 /// shortcut: same start only; overlapping ranges, other mips or slices of
 /// one memory, and views of buffers are not matched.
-/// mac (`WINMAC_METAL_TARGET_EVICT`, `metal::texture::evict_dead_targets`):
+/// mac (`SVX_METAL_TARGET_EVICT`, `metal::texture::evict_dead_targets`):
 /// whether a texture of the title's of `width` x `height` stands at
 /// `address` now: a live resource of that size there, or any texture the
 /// title placed there and views without a resource (those are never
@@ -2769,7 +2769,7 @@ impl Drop for Resource {
                     }
                 }
             }
-            // mac (`WINMAC_METAL_TARGET_EVICT`): a resource of this size has left this memory, whether or not
+            // mac (`SVX_METAL_TARGET_EVICT`): a resource of this size has left this memory, whether or not
             // another stands there (after its frame reset the title makes its new targets over the old memory).
             if crate::metal::on() {
                 crate::metal::texture::resource_released(at, self.desc.width, self.desc.height);
@@ -2922,7 +2922,7 @@ pub(crate) extern "system" fn create_at_address(
     if address == 0 {
         return E_INVALIDARG;
     }
-    // `WINMAC_MIPS_ON_CARD`: at a mip handle there is no
+    // `SVX_MIPS_ON_CARD`: at a mip handle there is no
     // memory to make an object over; the title gets none, counted.
     if crate::mips::is_handle(address) {
         // SAFETY: 56 bytes in the description's layout.
@@ -2988,7 +2988,7 @@ pub(crate) fn placed_size(desc: &[u32; 14]) -> Option<u64> {
     (d.dimension != BUFFER).then(|| footprint(&d).map(|f| f.size)).flatten()
 }
 
-/// `WINMAC_PLACED_TWIN=1`: a placed view of automatic layout (layout 0)
+/// `SVX_PLACED_TWIN=1`: a placed view of automatic layout (layout 0)
 /// of memory a title texture of the same shape is written through (render
 /// target, depth or unordered access), whose memory key differs from the
 /// view's (its automatic layout is resolved from its own flags, or its mip
@@ -3008,7 +3008,7 @@ pub(crate) fn placed_size(desc: &[u32; 14]) -> Option<u64> {
 fn written_twin(address: u64, desc: &ResourceDesc) -> Option<This> {
     const WRITTEN: u32 = 0x7; // render target, depth, unordered access
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| crate::switch::on("WINMAC_PLACED_TWIN")) || desc.layout != 0 {
+    if !*ON.get_or_init(|| crate::switch::on("SVX_PLACED_TWIN")) || desc.layout != 0 {
         return None;
     }
     let key = memory_key(address, desc)?;
@@ -3034,7 +3034,7 @@ fn written_twin(address: u64, desc: &ResourceDesc) -> Option<This> {
             address = format_args!("{address:#x}"),
             view = ?(desc.format, desc.layout, desc.flags, desc.mip_levels),
             written = ?(a.format, a.layout, a.flags, a.mip_levels),
-            "WINMAC_PLACED_TWIN: a placed view (format, layout, flags, mips) views the title texture written at its memory"
+            "SVX_PLACED_TWIN: a placed view (format, layout, flags, mips) views the title texture written at its memory"
         );
     }
     Some(twin)
@@ -3042,8 +3042,8 @@ fn written_twin(address: u64, desc: &ResourceDesc) -> Option<This> {
 
 /// mac: whether [`texture_at`] finds a resource for `address` and `desc`
 /// whose host texture is made, without making either
-/// (`WINMAC_FLICKER_WATCH`). A placed view of a written title texture
-/// (`WINMAC_PLACED_TWIN`) counts as not made.
+/// (`SVX_FLICKER_WATCH`). A placed view of a written title texture
+/// (`SVX_PLACED_TWIN`) counts as not made.
 #[cfg(windows)]
 pub(crate) fn placed_made(address: u64, desc: &[u32; 14]) -> bool {
     let mut desc = *desc;
@@ -3053,7 +3053,7 @@ pub(crate) fn placed_made(address: u64, desc: &[u32; 14]) -> bool {
 }
 
 /// mac: width, height, mip levels and format of a resource description
-/// as words (`WINMAC_FLICKER_WATCH`).
+/// as words (`SVX_FLICKER_WATCH`).
 #[cfg(windows)]
 pub(crate) fn desc_size(desc: &[u32; 14]) -> (u64, u32, u16, u32) {
     // SAFETY: 56 bytes in the description's layout.
@@ -3065,7 +3065,7 @@ pub(crate) fn desc_size(desc: &[u32; 14]) -> (u64, u32, u16, u32) {
 /// description `desc` (as words), made on first use.
 #[cfg(windows)]
 pub(crate) fn texture_at(address: u64, desc: &[u32; 14]) -> Option<This> {
-    // A mip handle (`WINMAC_MIPS_ON_CARD`) is no memory: its views are the
+    // A mip handle (`SVX_MIPS_ON_CARD`) is no memory: its views are the
     // handles' own (`crate::metal::mipcard`).
     if crate::mips::is_handle(address) {
         return None;
@@ -3622,7 +3622,7 @@ mod tests {
     }
 
     /// Unified: by the architecture, by one budget for both segments, or
-    /// (`WINMAC_TEXTURE_TRIM=1`) by a budget above the computer's memory.
+    /// (`SVX_TEXTURE_TRIM=1`) by a budget above the computer's memory.
     #[cfg(windows)]
     #[test]
     fn one_budget_for_both_segments_is_one_memory() {
@@ -3633,7 +3633,7 @@ mod tests {
         );
         assert!(!one_memory(false, 8192.0, 16384.0, 0.0), "a card of its own");
         assert!(!one_memory(false, 0.0, 0.0, 0.0));
-        // D3DMetal on a 24 GB M5 Pro, `WINMAC_TEXTURE_TRIM=1`: the card's
+        // D3DMetal on a 24 GB M5 Pro, `SVX_TEXTURE_TRIM=1`: the card's
         // 38139 MB is more than the machine has.
         assert!(one_memory(false, 38139.0, 19070.0, 24576.0));
         assert!(!one_memory(false, 38139.0, 19070.0, 0.0), "the rule left out: as before");
@@ -3663,7 +3663,7 @@ mod tests {
         );
     }
 
-    /// `WINMAC_RAM_LOW` and `WINMAC_RAM_FREE` move the two shares, and
+    /// `SVX_RAM_LOW` and `SVX_RAM_FREE` move the two shares, and
     /// with them where giving up starts and how far it goes.
     #[cfg(windows)]
     #[test]
@@ -3763,7 +3763,7 @@ mod tests {
         assert!(choose(&[early], frame, now, 0).is_empty(), "too few frames ago");
     }
 
-    /// `WINMAC_GPU_BUDGET_MB` takes a number of MB above zero; anything
+    /// `SVX_GPU_BUDGET_MB` takes a number of MB above zero; anything
     /// else leaves the device's budget.
     #[cfg(windows)]
     #[test]
@@ -3795,7 +3795,7 @@ mod tests {
         assert_eq!(memory_key(0x1_0000, &buffer(256)), None);
     }
 
-    /// The fault `written_twin` (`WINMAC_PLACED_TWIN`) works around: an
+    /// The fault `written_twin` (`SVX_PLACED_TWIN`) works around: an
     /// automatic layout is resolved from the description's own flags, so a
     /// render target with unordered access (the reflections' history,
     /// R32_UINT, flags 5) and a placed view of its memory without those

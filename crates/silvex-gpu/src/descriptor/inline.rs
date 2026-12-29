@@ -1,5 +1,5 @@
 //! mac: views named whole in their records
-//! (`WINMAC_VIEW_INLINE`; `crate::mac_switches::view_inline`,
+//! (`SVX_VIEW_INLINE`; `crate::mac_switches::view_inline`,
 //! off by default).
 //!
 //! A record is the tag and two words, `i` and `generation`. Without the
@@ -33,11 +33,11 @@ pub(super) const GENERATIONS: u32 = (1 << KIND_SHIFT) - 1;
 pub(super) const CONSTANT: u32 = 1;
 /// A view of placed memory: its address and shape number.
 pub(super) const PLACED: u32 = 2;
-/// `WINMAC_MIPS_ON_CARD`: a view of a mip handle
+/// `SVX_MIPS_ON_CARD`: a view of a mip handle
 /// (`crate::mips`), whose bit 62 a placed record's 40 address bits cannot
 /// hold: the handle's generation and index where a placed view has its
 /// address (`crate::mips::to_record`), and the shape number. Named whole
-/// whatever `WINMAC_VIEW_INLINE` says: nothing would release its table
+/// whatever `SVX_VIEW_INLINE` says: nothing would release its table
 /// entry, and every handle is another view.
 pub(super) const MIP: u32 = 3;
 /// Bits of a constant buffer view's address in its record: any address a
@@ -151,11 +151,11 @@ pub(super) fn placed_parts(i: u32, generation: u32) -> (u64, usize) {
     (payload & ((1 << PLACED_ADDRESS_BITS) - 1), (payload >> PLACED_ADDRESS_BITS) as usize)
 }
 
-/// `WINMAC_VIEW_SHAPE_PADDING=0` leaves the padding words of a shape as the title had them
+/// `SVX_VIEW_SHAPE_PADDING=0` leaves the padding words of a shape as the title had them
 /// (as until 10 December 2026: see [`shape_of`]).
 fn padding_cleared() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("WINMAC_VIEW_SHAPE_PADDING").is_ok_and(|v| v.trim() == "0"))
+    *ON.get_or_init(|| !std::env::var("SVX_VIEW_SHAPE_PADDING").is_ok_and(|v| v.trim() == "0"))
 }
 
 /// A placed view's shape and its address.
@@ -293,7 +293,7 @@ fn shape_number(shape: &Shape) -> Option<u32> {
     if at as usize >= SHAPES {
         return None;
     }
-    // `WINMAC_HEAP_PROFILE`: what a new shape is, at each doubling of their number.
+    // `SVX_HEAP_PROFILE`: what a new shape is, at each doubling of their number.
     if crate::heapprof::on() && at >= 1024 && at.is_power_of_two() {
         tracing::info!("heap profile: placed shape {at}: unordered {}, resource {:x?}, view {:x?}", shape.0, shape.1, shape.2);
     }

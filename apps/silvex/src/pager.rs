@@ -1,7 +1,7 @@
 //! macOS port: the title's streaming pager's entry points replaced whole by
-//! the layer's allocator (`WINMAC_PAGER_ARENA=1`, with
-//! `WINMAC_MIPS_ON_CARD`; off unless set). The mechanism is
-//! `winmac_gpu::pager`; this places its replacements in the title.
+//! the layer's allocator (`SVX_PAGER_ARENA=1`, with
+//! `SVX_MIPS_ON_CARD`; off unless set). The mechanism is
+//! `silvex_gpu::pager`; this places its replacements in the title.
 //!
 //! Each entry is the function's first whole
 //! instructions, compared before the replacement's jump is written over
@@ -13,20 +13,20 @@
 //!   allocator for ranges and map pool pages, and with this there is no
 //!   pool.
 //! - The readback's destination: what the GPU wrote is put back into title
-//!   memory itself (`winmac_gpu` `texback`), so a texture the card writes is
+//!   memory itself (`silvex_gpu` `texback`), so a texture the card writes is
 //!   read where it lies, as any other; no block of the layer's is made for
 //!   it.
 //! - No second range is reserved.
 //!
 //! The table (the functions' offsets and entries, the globals') is the
-//! profile's `[pager]`, else `winmac_game::pager` (`crate::tables::pager`).
+//! profile's `[pager]`, else `silvex_game::pager` (`crate::tables::pager`).
 
 use std::sync::OnceLock;
 
-use winmac_game::pager::{Entry, Pager};
+use silvex_game::pager::{Entry, Pager};
 
 /// The switch.
-pub const SWITCH: &str = "WINMAC_PAGER_ARENA";
+pub const SWITCH: &str = "SVX_PAGER_ARENA";
 
 
 /// The image's base and the pager's table ([`install`]).
@@ -65,25 +65,25 @@ extern "system" fn pager_init(window_size: u64, _pool_size: u64) -> u64 {
     // makes one it can show Metal buffers' pages in where the Metal
     // backend keeps physical pages so; else plain memory.
     const PAGES_64K: u32 = 0x2040_0000;
-    let kind = if winmac_gpu::metal_physical_heaps() { MEM_RESERVE | PAGES_64K } else { MEM_RESERVE };
-    let arena = winmac_hle::modules::xmem::XMemVirtualAlloc(std::ptr::null_mut(), size, kind, 0x21, PAGE_READWRITE);
+    let kind = if silvex_gpu::metal_physical_heaps() { MEM_RESERVE | PAGES_64K } else { MEM_RESERVE };
+    let arena = silvex_hle::modules::xmem::XMemVirtualAlloc(std::ptr::null_mut(), size, kind, 0x21, PAGE_READWRITE);
     if arena.is_null() {
-        winmac_gpu::pager::not_reserved(size);
+        silvex_gpu::pager::not_reserved(size);
         return 0;
     }
-    let direct = winmac_hle::modules::xmem::is_direct_reservation(arena as usize);
+    let direct = silvex_hle::modules::xmem::is_direct_reservation(arena as usize);
     // mac: a GPU window of its own, as the title's pager has (else
     // the arena is published as both): the GPU's chunks are shown in both.
-    // Only when asked (`WINMAC_PAGER_ARENA_WINDOWS=2`): one run with it
+    // Only when asked (`SVX_PAGER_ARENA_WINDOWS=2`): one run with it
     // had the picture black for most of the scene and seven failed command
     // buffers, where the arena as both windows had none.
-    let window_b = if direct && std::env::var("WINMAC_PAGER_ARENA_WINDOWS").is_ok_and(|v| v == "2") {
-        let b = winmac_hle::modules::xmem::XMemVirtualAlloc(std::ptr::null_mut(), size, kind, 0x21, PAGE_READWRITE);
-        if winmac_hle::modules::xmem::is_direct_reservation(b as usize) { b as usize } else { 0 }
+    let window_b = if direct && std::env::var("SVX_PAGER_ARENA_WINDOWS").is_ok_and(|v| v == "2") {
+        let b = silvex_hle::modules::xmem::XMemVirtualAlloc(std::ptr::null_mut(), size, kind, 0x21, PAGE_READWRITE);
+        if silvex_hle::modules::xmem::is_direct_reservation(b as usize) { b as usize } else { 0 }
     } else {
         0
     };
-    winmac_gpu::pager::open(arena as usize, size, direct, window_b);
+    silvex_gpu::pager::open(arena as usize, size, direct, window_b);
     let gpu_window = if window_b != 0 { window_b } else { arena as usize };
     // SAFETY: the title's globals, as above; no title thread reads them
     // before the init returns.
@@ -98,13 +98,13 @@ extern "system" fn pager_init(window_size: u64, _pool_size: u64) -> u64 {
 /// In place of `xmem_pager_alloc_resource_map(cmds, map)`.
 extern "system" fn pager_alloc_map(_cmds: usize, map: *mut u8) -> u64 {
     // SAFETY: the title's resource map, alive for the call.
-    u64::from(unsafe { winmac_gpu::pager::alloc_map(map) })
+    u64::from(unsafe { silvex_gpu::pager::alloc_map(map) })
 }
 
 /// In place of `xmem_pager_free_resource_map(cmds, map)`.
 extern "system" fn pager_free_map(_cmds: usize, map: *mut u8) {
     // SAFETY: as above.
-    unsafe { winmac_gpu::pager::free_map(map) }
+    unsafe { silvex_gpu::pager::free_map(map) }
 }
 
 /// In place of `xmem_pager_span_encode(address, size)`: no span of pool
@@ -212,16 +212,16 @@ pub fn asked() -> bool {
 }
 
 /// Replaces the streaming pager's entry points in the image at `base` with
-/// the layer's allocator (`winmac_gpu::pager`). All or none: every entry is
+/// the layer's allocator (`silvex_gpu::pager`). All or none: every entry is
 /// compared before the first is written. `budget`: the pool budget the
 /// launch asked for in the title's place, in bytes
-/// (`WINMAC_STREAM_BUDGET`; the budget's own detour of the init is not
+/// (`SVX_STREAM_BUDGET`; the budget's own detour of the init is not
 /// placed with this). `table`: the profile's `[pager]` or the built-in one
 /// (`crate::tables::pager`). Call before the title runs, after the mip
 /// streaming's replacement, which must be in place.
 pub fn install(base: usize, budget: Option<u64>, table: &'static Pager) -> Result<(), String> {
-    if !winmac_gpu::mips::on() {
-        return Err("it needs the mip streaming replaced (WINMAC_MIPS_ON_CARD=1 with WINMAC_GPU=metal): the title's \
+    if !silvex_gpu::mips::on() {
+        return Err("it needs the mip streaming replaced (SVX_MIPS_ON_CARD=1 with SVX_GPU=metal): the title's \
                     own asks the pager for ranges of a pool this does not make"
             .into());
     }
@@ -232,8 +232,8 @@ pub fn install(base: usize, budget: Option<u64>, table: &'static Pager) -> Resul
         (&table.span_encode, pager_span_encode as *const () as usize),
     ];
     // The readback's destination stays the title's unless asked for
-    // (`WINMAC_PAGER_ARENA_READBACK=copy`): see [`readback_dest`].
-    if std::env::var("WINMAC_PAGER_ARENA_READBACK").is_ok_and(|v| v == "copy") {
+    // (`SVX_PAGER_ARENA_READBACK=copy`): see [`readback_dest`].
+    if std::env::var("SVX_PAGER_ARENA_READBACK").is_ok_and(|v| v == "copy") {
         replacements.push((&table.readback_dest, readback_dest as *const () as usize));
     }
     // SAFETY: the image is mapped at `base`; each entry's bytes are read.
@@ -245,8 +245,8 @@ pub fn install(base: usize, budget: Option<u64>, table: &'static Pager) -> Resul
     }
     let _ = BASE.set(base);
     let _ = TABLE.set(table);
-    winmac_gpu::pager::install(
-        winmac_gpu::pager::Title {
+    silvex_gpu::pager::install(
+        silvex_gpu::pager::Title {
             lock: base + t().lock,
             lock_fn: base + t().lock_fn,
             unlock_fn: base + t().unlock_fn,
@@ -261,7 +261,7 @@ pub fn install(base: usize, budget: Option<u64>, table: &'static Pager) -> Resul
     for (f, hook) in replacements {
         // SAFETY: the image's entries match the table (compared above), mapped at
         // `base`, its entries compared above, and no title code runs yet.
-        if let Err(e) = unsafe { winmac_loader::replace(base + f.rva, f.entry, hook) } {
+        if let Err(e) = unsafe { silvex_loader::replace(base + f.rva, f.entry, hook) } {
             // With some replaced and not all, hand-outs and releases would
             // go to two allocators.
             panic!("{} at title+{:#x} not replaced after its entry was compared: {e}; the pager would be half replaced", f.name, f.rva);

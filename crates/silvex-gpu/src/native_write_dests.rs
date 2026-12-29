@@ -1,4 +1,4 @@
-//! mac: the recorder's `immediate writes` reason (`WINMAC_METAL_RECORD`):
+//! mac: the recorder's `immediate writes` reason (`SVX_METAL_RECORD`):
 //! which memory a bottom-of-pipe value write goes to and what became of the
 //! Mac-side buffer over it, counted at record time and logged for the first
 //! write into each run of memory (docs/metal/COMPATIBILITY.md, "Native
@@ -39,7 +39,7 @@ pub(crate) enum Buffer {
     /// The reply word still holds 0: not answered yet, or refused (the Mac
     /// side writes 0 for both; its stderr names a refusal).
     Waiting = 1,
-    /// The reply word holds `WINMAC_METAL_LIFT`'s handshake.
+    /// The reply word holds `SVX_METAL_LIFT`'s handshake.
     Lift = 2,
     /// The registry names a buffer the bridge no longer keeps.
     Missing = 3,
@@ -85,7 +85,7 @@ const BUFFER_NAMES: [&str; 4] = ["answered", "not answered or refused", "lift ha
 static WRITES: [[AtomicU64; 4]; 4] = [const { [const { AtomicU64::new(0) }; 4] }; 4];
 
 /// Value writes with no usable Mac-side buffer that were left to the CPU's
-/// store after the fence, as timestamps are (`WINMAC_METAL_CPU_WRITES=1`).
+/// store after the fence, as timestamps are (`SVX_METAL_CPU_WRITES=1`).
 static LEFT_TO_CPU: AtomicU64 = AtomicU64::new(0);
 
 /// A value write with no usable Mac-side buffer is left to the CPU's store
@@ -141,7 +141,7 @@ pub(crate) fn line() -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "native Metal immediate writes at record time (value writes by destination memory; by the Mac-side buffer: {}): {by}; left to the CPU's store after the fence (WINMAC_METAL_CPU_WRITES): {}",
+        "native Metal immediate writes at record time (value writes by destination memory; by the Mac-side buffer: {}): {by}; left to the CPU's store after the fence (SVX_METAL_CPU_WRITES): {}",
         BUFFER_NAMES.join(" / "),
         LEFT_TO_CPU.load(Relaxed)
     )

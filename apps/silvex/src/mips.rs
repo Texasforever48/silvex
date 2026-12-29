@@ -5,12 +5,12 @@
 //! memory field (+8); it read the levels' bytes into the range, made its
 //! views at the address, mapped and unmapped the range's pages and gave it
 //! back to its allocator. The functions that did so are replaced whole here
-//! (`winmac_loader::replace`, no original kept, no byte edited): each is the
+//! (`silvex_loader::replace`, no original kept, no byte edited): each is the
 //! title's function transcribed branch for branch from its decompilation and
 //! its disassembly, its slot, entry and texture writes and its calls as the
 //! title's, and only the lines that named memory changed. Where the title
 //! asked its allocator for a range, the layer hands out a handle
-//! (`winmac_gpu::mips`); a read's destination is the layer's buffer for the
+//! (`silvex_gpu::mips`); a read's destination is the layer's buffer for the
 //! handle's open change, and no read is made for a change the layer
 //! answered from a texture it has on the card (the kept textures: the
 //! handle's range names its content, [`At::content`]); a mapping command is
@@ -30,7 +30,7 @@
 //! at is kept until its release.
 //!
 //! A loaded texture (a resource's, placed by `tex_init_loaded_q`) is held
-//! under the third kind of handle (`winmac_gpu::mips::hand_out_loaded`),
+//! under the third kind of handle (`silvex_gpu::mips::hand_out_loaded`),
 //! handed out with the texture's bytes at its place. Replaced whole for
 //! it: `tex_init_loaded_q`, which hands out the handle where the title
 //! passed the texture's memory to `tex_create_d3d_resource` and tells the
@@ -67,12 +67,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
 
-use winmac_game::hooks::Function;
-use winmac_hle::mips::{self as layer, Kind, Range};
+use silvex_game::hooks::Function;
+use silvex_hle::mips::{self as layer, Kind, Range};
 
 /// The table of the build and where the image is.
 struct At {
-    m: &'static winmac_game::mips::Mips,
+    m: &'static silvex_game::mips::Mips,
     base: usize,
 }
 
@@ -276,7 +276,7 @@ impl At {
         Class(self.g(self.m.globals.classes) + 56 * (key as usize & 0xFFF))
     }
     /// What names the texinfo's content but its first level
-    /// (`winmac_gpu::mips::Content`): the hash of its file's path (the
+    /// (`silvex_gpu::mips::Content`): the hash of its file's path (the
     /// file record's +36) and its index in the file's texinfos, as
     /// `tex_mip_texinfo_name_hash` computes it. None with no
     /// record, or a texinfo before the record's texinfos.
@@ -1420,7 +1420,7 @@ static NO_IMAGE: AtomicU64 = AtomicU64::new(0);
 /// (kept here so that the shared hook file stays as it is). The title's code reads it as slot 0 of the
 /// thread's TLS array; the loader maps the title as a library with a TLS
 /// index of its own and redirects those loads
-/// (`winmac_loader::title_tls_index`), so code of ours that does what a
+/// (`silvex_loader::title_tls_index`), so code of ours that does what a
 /// title function does takes the block from that index.
 fn title_tls_block() -> usize {
     let array: usize;
@@ -1429,7 +1429,7 @@ fn title_tls_block() -> usize {
     unsafe { std::arch::asm!("mov {}, gs:[0x58]", out(reg) array, options(nostack, readonly, preserves_flags)) };
     #[cfg(target_arch = "arm64ec")]
     unsafe { std::arch::asm!("ldr {}, [x18, #0x58]", out(reg) array, options(nostack, readonly, preserves_flags)) };
-    let index = winmac_loader::title_tls_index().unwrap_or(0) as usize;
+    let index = silvex_loader::title_tls_index().unwrap_or(0) as usize;
     // SAFETY: the array has a slot for every TLS index of the process.
     unsafe { ((array + index * 8) as *const usize).read() }
 }
@@ -2020,7 +2020,7 @@ pub unsafe fn plain_layout(block: usize) -> usize {
 /// teardown cleared a view adds one).
 static VIEW_IMAGES: Mutex<Vec<Box<[u8]>>> = Mutex::new(Vec::new());
 
-/// The fill of view `index` (`winmac_game::mips::Mips::fills`), the
+/// The fill of view `index` (`silvex_game::mips::Mips::fills`), the
 /// title's lines: once (the view's address 0 until then), the texture
 /// found as the fill finds it, then the layout (+24), the size (+16) and the
 /// texels' address (+8, last). A texture whose address is a loaded handle
@@ -2028,7 +2028,7 @@ static VIEW_IMAGES: Mutex<Vec<Box<[u8]>>> = Mutex::new(Vec::new());
 /// object of the layer's for it; another (the title's fallback textures)
 /// The title's layout and its memory's address.
 fn fill(index: usize) {
-    use winmac_game::mips::{ViewLayout, ViewTexture};
+    use silvex_game::mips::{ViewLayout, ViewTexture};
     let t = at();
     let f = &t.m.fills[index];
     let view = t.g(f.view);
@@ -2557,13 +2557,13 @@ extern "system" fn wind_levels(entry: u64) -> u64 {
     }
 }
 
-/// The switch: `WINMAC_MIPS_ON_CARD` (unset or 0: nothing is placed, the
+/// The switch: `SVX_MIPS_ON_CARD` (unset or 0: nothing is placed, the
 /// title's mip streaming runs as it is).
-pub const SWITCH: &str = "WINMAC_MIPS_ON_CARD";
+pub const SWITCH: &str = "SVX_MIPS_ON_CARD";
 
 /// Stage two (the loaded textures' functions under handles of a third
 /// kind) is ported here and has no layer under it yet
-/// (`winmac_gpu::mips`, "Loaded handles"): not placed whatever the switch
+/// (`silvex_gpu::mips`, "Loaded handles"): not placed whatever the switch
 /// says.
 const LOADED_BUILT: bool = false;
 
@@ -2577,7 +2577,7 @@ const LOADED_BUILT: bool = false;
 /// The title's own functions stand behind a switch, so an image whose
 /// entries are not the code the table names is said and left as it is.
 /// `m`: the title profile's `[mips]` (`crate::tables::mips`).
-pub fn install(base: usize, stage: u32, m: &'static winmac_game::mips::Mips) -> Result<(), String> {
+pub fn install(base: usize, stage: u32, m: &'static silvex_game::mips::Mips) -> Result<(), String> {
     let mut replacements: Vec<(&str, &Function, usize)> = vec![
         ("tex_mip_residency_update_q", &m.residency_update, residency_update as *const () as usize),
         ("tex_mip_release_levels_q", &m.release_levels, release_levels as *const () as usize),
@@ -2629,7 +2629,7 @@ pub fn install(base: usize, stage: u32, m: &'static winmac_game::mips::Mips) -> 
     for (name, site, hook) in sites {
         // SAFETY: a direct call of this exact image, compared above; the
         // hook has the called function's signature; no title code runs yet.
-        match unsafe { winmac_loader::call_site(base + site.rva, &site.bytes, hook) } {
+        match unsafe { silvex_loader::call_site(base + site.rva, &site.bytes, hook) } {
             Ok(()) => tracing::debug!("hook: the colour ramp's call of {name} at title+{:#x} calls the layer (mips)", site.rva),
             Err(e) => panic!("the colour ramp's call of {name} at title+{:#x} not changed after it was compared: {e}", site.rva),
         }
@@ -2638,7 +2638,7 @@ pub fn install(base: usize, stage: u32, m: &'static winmac_game::mips::Mips) -> 
     for (name, f, hook) in replacements {
         // SAFETY: the image's entries match the table (compared above), mapped at
         // `base`, its entries compared above, and no title code runs yet.
-        match unsafe { winmac_loader::replace(base + f.rva, f.entry, hook) } {
+        match unsafe { silvex_loader::replace(base + f.rva, f.entry, hook) } {
             Ok(()) => tracing::debug!("hook: {name} at title+{:#x} replaced (mips)", f.rva),
             // With some replaced and not all, a handle would reach title
             // code that takes it for an address.
@@ -2655,7 +2655,7 @@ mod row_tests {
     use super::*;
 
     #[test]
-    #[ignore = "stage two of the port (the loaded textures' handles) has no layer yet: winmac_gpu::mips, Loaded handles"]
+    #[ignore = "stage two of the port (the loaded textures' handles) has no layer yet: silvex_gpu::mips, Loaded handles"]
     fn loaded_rows_survive_placement_without_a_gpu_image() {
         // One row of eight words, as in the crash. The
         // descriptor intentionally has no host layout. All data is synthetic.
@@ -2682,7 +2682,7 @@ mod row_tests {
     }
 
     #[test]
-    #[ignore = "stage two of the port (the loaded textures' handles) has no layer yet: winmac_gpu::mips, Loaded handles"]
+    #[ignore = "stage two of the port (the loaded textures' handles) has no layer yet: silvex_gpu::mips, Loaded handles"]
     fn a_short_placement_supplies_only_its_original_words() {
         // The reader stops at ROW_END, so the rest of this eight-word row
         // need not be present. Bytes beyond the allocation must not be read.

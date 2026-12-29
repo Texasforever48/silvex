@@ -5,7 +5,7 @@
 
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::OnceLock;
-use winmac_metal_proto::RootParam;
+use silvex_metal_proto::RootParam;
 
 /// Metal Shader Converter's geometry stage (`IRShaderStageGeometry`).
 pub const STAGE_GEOMETRY: u32 = 7;
@@ -14,8 +14,8 @@ pub const STAGE_GEOMETRY: u32 = 7;
 pub const NO_ROOT_SIGNATURE: u32 = u32::MAX;
 
 /// The entry point every converted shader gets.
-pub const ENTRY: &str = "winmac_main";
-const ENTRY_C: &CStr = c"winmac_main";
+pub const ENTRY: &str = "silvex_main";
+const ENTRY_C: &CStr = c"silvex_main";
 const GPU_APPLE9: u32 = 1009; // IRGPUFamilyApple9
 const OS_MACOS: u32 = 0; // IROperatingSystem_macOS
 const ROOT_SIGNATURE_1_1: u32 = 2; // IRRootSignatureVersion_1_1
@@ -447,7 +447,7 @@ pub fn convert(
             class: i.class,
         };
     }
-    let stage_in = !inputs.is_empty() && stage == winmac_metal_proto::STAGE_VERTEX;
+    let stage_in = !inputs.is_empty() && stage == silvex_metal_proto::STAGE_VERTEX;
     let params: Vec<RootParameter1> = params
         .map(|p| RootParameter1 {
             kind: p.kind,
@@ -528,7 +528,7 @@ pub fn convert(
                     emulation: Emulation::default(),
                     threads: None,
                 };
-                if stage == winmac_metal_proto::STAGE_COMPUTE {
+                if stage == silvex_metal_proto::STAGE_COMPUTE {
                     let reflection = (api.reflection_create)();
                     if (api.get_reflection)(out, stage, reflection) {
                         let mut c: VersionedCs = std::mem::zeroed();
@@ -539,10 +539,10 @@ pub fn convert(
                     }
                     (api.reflection_destroy)(reflection);
                 }
-                if stage == winmac_metal_proto::STAGE_AMPLIFICATION || stage == winmac_metal_proto::STAGE_MESH {
+                if stage == silvex_metal_proto::STAGE_AMPLIFICATION || stage == silvex_metal_proto::STAGE_MESH {
                     let reflection = (api.reflection_create)();
                     if (api.get_reflection)(out, stage, reflection) {
-                        if stage == winmac_metal_proto::STAGE_MESH {
+                        if stage == silvex_metal_proto::STAGE_MESH {
                             let mut m: VersionedMs = std::mem::zeroed();
                             if (api.copy_mesh_info)(reflection, 1, &mut m) {
                                 made.threads = Some(m.num_threads);
@@ -563,7 +563,7 @@ pub fn convert(
                 if emulation {
                     let reflection = (api.reflection_create)();
                     if (api.get_reflection)(out, stage, reflection) {
-                        if stage == winmac_metal_proto::STAGE_VERTEX {
+                        if stage == silvex_metal_proto::STAGE_VERTEX {
                             let mut v: VersionedVs = std::mem::zeroed();
                             if (api.copy_vertex_info)(reflection, 1, &mut v) {
                                 made.emulation.vertex_output_bytes = v.vertex_output_size_in_bytes;
@@ -618,7 +618,7 @@ pub fn convert(
 #[cfg(test)]
 mod layout_check {
     use super::*;
-    use winmac_metal_proto::TopLevel;
+    use silvex_metal_proto::TopLevel;
 
     /// `D3D12_STATIC_SAMPLER_DESC` as 13 dwords (point filter, wrap).
     fn sampler(register: u32) -> Vec<u8> {
@@ -628,16 +628,16 @@ mod layout_check {
 
     /// DXC's `profile` compile of HLSL `source` (an `ms_6_5` mesh shader, say), or
     /// `None` with a note where the compiler is not there: the front end
-    /// `WINMAC_HELPER_DXC` names, else `target/dxc-d3dmetal` (what
+    /// `SVX_HELPER_DXC` names, else `target/dxc-d3dmetal` (what
     /// `tools/macos/dxc-d3dmetal.sh` builds and `tools/macos/silvex.sh` makes), over
     /// D3DMetal's `libdxcompiler` (`DXC_LIB`, else the one next to the Wine `WINE`
-    /// names, else CrossOver's cache). `WINMAC_REQUIRE_MSC=1` makes a missing
+    /// names, else CrossOver's cache). `SVX_REQUIRE_MSC=1` makes a missing
     /// converter or compiler a failure, not a note.
     fn dxc(profile: &str, source: &str) -> Option<Vec<u8>> {
         let missing = |why: &str| -> Option<Vec<u8>> {
             assert!(
-                std::env::var_os("WINMAC_REQUIRE_MSC").is_none(),
-                "WINMAC_REQUIRE_MSC is set and {why}"
+                std::env::var_os("SVX_REQUIRE_MSC").is_none(),
+                "SVX_REQUIRE_MSC is set and {why}"
             );
             eprintln!("{why}: not checked");
             None
@@ -646,11 +646,11 @@ mod layout_check {
             return missing("Metal Shader Converter is not installed");
         }
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let helper = std::env::var_os("WINMAC_HELPER_DXC")
+        let helper = std::env::var_os("SVX_HELPER_DXC")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| root.join("target/dxc-d3dmetal"));
         if !helper.is_file() {
-            return missing("no DXC front end (WINMAC_HELPER_DXC, tools/macos/dxc-d3dmetal.sh)");
+            return missing("no DXC front end (SVX_HELPER_DXC, tools/macos/dxc-d3dmetal.sh)");
         }
         let resources = "lib/external/D3DMetal.framework/Versions/A/Resources/libdxcompiler.dylib";
         let lib = std::env::var_os("DXC_LIB")
@@ -658,7 +658,7 @@ mod layout_check {
             .or_else(|| {
                 let wine = std::env::var_os("WINE").map(std::path::PathBuf::from);
                 let cache = std::env::var_os("HOME").map(|h| {
-                    std::path::Path::new(&h).join("Library/Caches/winmac-macos/target/wine-cx/bin/wine")
+                    std::path::Path::new(&h).join("Library/Caches/silvex-macos/target/wine-cx/bin/wine")
                 });
                 [wine, cache]
                     .into_iter()
@@ -672,7 +672,7 @@ mod layout_check {
         // One folder for each compile: tests run in parallel.
         static COMPILES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "winmac-msc-dxc-{}-{}",
+            "silvex-msc-dxc-{}-{}",
             std::process::id(),
             COMPILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
@@ -708,7 +708,7 @@ mod layout_check {
             return;
         };
         let uav = RootParam { kind: 4, register: 0, space: 0, value: 0, visibility: 0 };
-        let made = convert(&dxil, winmac_metal_proto::STAGE_COMPUTE, 0xc00, std::iter::once(uav), &[], &[], false).unwrap();
+        let made = convert(&dxil, silvex_metal_proto::STAGE_COMPUTE, 0xc00, std::iter::once(uav), &[], &[], false).unwrap();
         assert_eq!(made.threads, Some([8, 4, 2]));
     }
 
@@ -728,7 +728,7 @@ mod layout_check {
             };
             let want: Vec<u32> = threads.split(", ").map(|n| n.parse().unwrap()).collect();
             for flags in [0xc00, 0xc01] {
-                let made = convert(&dxil, winmac_metal_proto::STAGE_MESH, flags, std::iter::empty(), &[], &[], false)
+                let made = convert(&dxil, silvex_metal_proto::STAGE_MESH, flags, std::iter::empty(), &[], &[], false)
                     .unwrap_or_else(|e| panic!("numthreads({threads}), flags {flags:#x}: {e}"));
                 assert_eq!(made.threads, Some([want[0], want[1], want[2]]), "numthreads({threads}), flags {flags:#x}");
                 assert_eq!(made.emulation.payload_bytes, 0, "numthreads({threads}): a mesh stage without a payload");
@@ -752,11 +752,11 @@ mod layout_check {
         let (Some(a), Some(m)) = (dxc("as_6_5", &amplification), dxc("ms_6_5", &mesh)) else {
             return;
         };
-        let a = convert(&a, winmac_metal_proto::STAGE_AMPLIFICATION, 0xc01, std::iter::empty(), &[], &[], false).unwrap();
+        let a = convert(&a, silvex_metal_proto::STAGE_AMPLIFICATION, 0xc01, std::iter::empty(), &[], &[], false).unwrap();
         assert_eq!(a.threads, Some([16, 2, 1]), "the amplification stage's numthreads");
         // The payload the stage declares (a dword and three float4s: 52 bytes), as the converter counts it.
         assert!(a.emulation.payload_bytes >= 52, "{} bytes", a.emulation.payload_bytes);
-        let m = convert(&m, winmac_metal_proto::STAGE_MESH, 0xc01, std::iter::empty(), &[], &[], false).unwrap();
+        let m = convert(&m, silvex_metal_proto::STAGE_MESH, 0xc01, std::iter::empty(), &[], &[], false).unwrap();
         assert_eq!(m.threads, Some([64, 1, 1]), "the mesh stage's numthreads");
         assert_eq!(
             m.emulation.payload_bytes, a.emulation.payload_bytes,
@@ -778,7 +778,7 @@ mod layout_check {
                 return;
             };
             let uav = RootParam { kind: 4, register: 0, space: 0, value: 0, visibility: 0 };
-            let made = convert(&dxil, winmac_metal_proto::STAGE_COMPUTE, 0xc00, std::iter::once(uav), &[], &[], false);
+            let made = convert(&dxil, silvex_metal_proto::STAGE_COMPUTE, 0xc00, std::iter::once(uav), &[], &[], false);
             assert_eq!(made.is_ok(), taken, "WaveSize({size}): {:?}", made.map(|m| m.threads));
         }
     }

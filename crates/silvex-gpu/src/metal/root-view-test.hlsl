@@ -1,4 +1,4 @@
-// Root views read through the heap (src/list/metal.rs; winmac_shader::emit,
+// Root views read through the heap (src/list/metal.rs; silvex_shader::emit,
 // "Root SRVs and root UAVs"): thread i reads the dword at offset ud.y + 4i
 // of the raw SRV at heap index ud.x and writes it plus one at offset
 // ud.w + 4i of the raw UAV at heap index ud.z. Built with no root

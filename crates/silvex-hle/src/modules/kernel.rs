@@ -215,7 +215,7 @@ pub extern "system" fn FreeLibrary(module: *mut c_void) -> i32 {
 }
 
 /// Title images hear of thread starts and ends from us, not from the
-/// Windows loader (`winmac_loader::disable_thread_calls`).
+/// Windows loader (`silvex_loader::disable_thread_calls`).
 pub extern "system" fn DisableThreadLibraryCalls(module: *mut c_void) -> i32 {
     host::disable_thread_library_calls(module)
 }
@@ -246,11 +246,11 @@ pub extern "C" fn exit(code: i32) -> ! {
     host::exit(code)
 }
 
-/// The title ends the process: a frame capture under way (`WINMAC_RECORD`,
+/// The title ends the process: a frame capture under way (`SVX_RECORD`,
 /// docs/replay.md) gets to write down what it is in the middle of.
 fn recorder_ending() {
     #[cfg(windows)]
-    winmac_gpu::replay::record::ending();
+    silvex_gpu::replay::record::ending();
 }
 
 /// The CRT's `abort` (also reached from `terminate`): logged like [`exit`].
@@ -383,15 +383,15 @@ pub extern "system" fn SuspendThread(thread: *mut c_void) -> u32 {
     host::suspend_thread(thread)
 }
 
-/// As asked; with `WINMAC_THREAD_ORDER=1` the title's threads are ranked by who waits on whom instead
-/// ([`winmac_gpu::thread_order`]).
+/// As asked; with `SVX_THREAD_ORDER=1` the title's threads are ranked by who waits on whom instead
+/// ([`silvex_gpu::thread_order`]).
 pub extern "system" fn SetThreadPriority(thread: *mut c_void, priority: i32) -> i32 {
-    host::set_thread_priority(thread, winmac_gpu::thread_order::given(priority))
+    host::set_thread_priority(thread, silvex_gpu::thread_order::given(priority))
 }
 
-/// The thread's priority; with `WINMAC_THREAD_ORDER=1`, one that gives the thread the rank it has when it is put back.
+/// The thread's priority; with `SVX_THREAD_ORDER=1`, one that gives the thread the rank it has when it is put back.
 pub extern "system" fn GetThreadPriority(thread: *mut c_void) -> i32 {
-    winmac_gpu::thread_order::asked(host::thread_priority(thread))
+    silvex_gpu::thread_order::asked(host::thread_priority(thread))
 }
 
 pub(crate) fn module() -> HleModule {
@@ -513,7 +513,7 @@ mod host {
     }
 
     pub(super) fn disable_thread_library_calls(module: *mut c_void) -> i32 {
-        match winmac_loader::disable_thread_calls(module as usize) {
+        match silvex_loader::disable_thread_calls(module as usize) {
             Some(done) => i32::from(done),
             // SAFETY: see above.
             None => unsafe { DisableThreadLibraryCalls(module) },
@@ -549,11 +549,11 @@ mod host {
 
     pub(super) fn report_unhandled(info: *const c_void) {
         // SAFETY: the system's exception pointers, passed to the filter.
-        unsafe { winmac_loader::report_unhandled(info.cast()) };
+        unsafe { silvex_loader::report_unhandled(info.cast()) };
     }
 
     pub(super) fn note_title_output(line: &str) {
-        winmac_loader::note_title_output(line);
+        silvex_loader::note_title_output(line);
     }
 
     /// Our caller's callers, as `module+rva`.
@@ -570,7 +570,7 @@ mod host {
         };
         let names: Vec<_> = frames[..usize::from(n)]
             .iter()
-            .map(|&f| winmac_loader::locate(f as usize))
+            .map(|&f| silvex_loader::locate(f as usize))
             .collect();
         names.join(" < ")
     }
@@ -587,7 +587,7 @@ mod host {
 
     pub(super) fn suspend_thread(thread: *mut c_void) -> u32 {
         let start = start_address(thread);
-        if !winmac_loader::in_title_image(start) {
+        if !silvex_loader::in_title_image(start) {
             static SPARED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let n = SPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             if n.is_power_of_two() {

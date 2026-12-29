@@ -1,5 +1,5 @@
 //! Where the copies a submission flushed sit in memory: a title copy
-//! that takes bytes out of what each copy holds (winmac-gpu's `host`)
+//! that takes bytes out of what each copy holds (silvex-gpu's `host`)
 //! reaches by its bytes only the copies that can hold them, not every
 //! copy flushed.
 

@@ -7,7 +7,7 @@
 //! maximum key, in registers, one representative a group, and only the
 //! representatives lock. The lock words (`ATOMIC_LOCKS` of them,
 //! hashed from the coordinates), the spin's compare-exchange and the
-//! fenced read-modify-write are the emitted ones (winmac-shader
+//! fenced read-modify-write are the emitted ones (silvex-shader
 //! `lower.rs`, "Atomic locks"); what the title uses them for is one
 //! operation, per a disassembly of its shaders: an unsigned
 //! maximum of 64-bit keys into R32G32_UINT texels, all in alpha

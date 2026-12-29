@@ -1,7 +1,7 @@
 // WinMac by sahib453 and the WinMac contributors, https://github.com/sahib453/WinMac. GPL-3.0-or-later, credit required: see NOTICE.
 //! Wine can signal that spatial audio is ready before a full period fits.
 //! Retry just that failure briefly so the title can keep its existing stream.
-//! The Mac launcher sets WINMAC_AUDIO_STEADY. Diagnostics can also observe
+//! The Mac launcher sets SVX_AUDIO_STEADY. Diagnostics can also observe
 //! the original behavior with retries disabled.
 
 mod queued;
@@ -41,17 +41,17 @@ pub(super) fn on() -> bool {
     queued::enabled() || super::super::apu::audio_diag_on() || retry() || output_marked()
 }
 
-/// The thread that writes the stream's periods is told apart for `WINMAC_SLEEP_DIRECT` and `WINMAC_AUDIO_OUTPUT_RT`.
+/// The thread that writes the stream's periods is told apart for `SVX_SLEEP_DIRECT` and `SVX_AUDIO_OUTPUT_RT`.
 fn output_marked() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        super::super::sleep_direct::on() || std::env::var_os("WINMAC_AUDIO_OUTPUT_RT").is_some_and(|v| v == "1")
+        super::super::sleep_direct::on() || std::env::var_os("SVX_AUDIO_OUTPUT_RT").is_some_and(|v| v == "1")
     })
 }
 
 fn retry() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("WINMAC_AUDIO_STEADY").as_deref() == Ok("1"))
+    *ON.get_or_init(|| std::env::var("SVX_AUDIO_STEADY").as_deref() == Ok("1"))
 }
 
 fn report() {

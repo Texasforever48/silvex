@@ -1,6 +1,6 @@
 //! Console primitive types the host lacks. A rectangle list gives three
 //! corners per rectangle, in any order, and the hardware adds the fourth
-//! opposite the right angle (`winmac_shader::emit::right_angle`); on the
+//! opposite the right angle (`silvex_shader::emit::right_angle`); on the
 //! host each rectangle becomes two triangles, with the fourth vertex made
 //! from the other three on the CPU when no geometry shader does it.
 //!
@@ -36,7 +36,7 @@ pub(crate) fn expand_rects(src: &[u8], dst: &mut [u8], stride: usize, elements: 
                 let (n, kind) = components(format)?;
                 let float = matches!(kind, Kind::F32 | Kind::F16);
                 (float && n >= 2 && stride.saturating_sub(at) / kind.bytes() >= 2).then(|| {
-                    winmac_shader::emit::right_angle([0, 1, 2].map(|i| [0, 1].map(|k| kind.read(&v(i)[at..], k))))
+                    silvex_shader::emit::right_angle([0, 1, 2].map(|i| [0, 1].map(|k| kind.read(&v(i)[at..], k))))
                 })
             })
             .unwrap_or(1);

@@ -1,5 +1,5 @@
 //! mac: which exceptions the process takes and where its code takes them
-//! (`WINMAC_METAL_EXCEPTIONS=1`; diagnostics, off).
+//! (`SVX_METAL_EXCEPTIONS=1`; diagnostics, off).
 //!
 //! Under Wine on Rosetta an exception is costly, and a thread that takes
 //! one every few milliseconds is one the sampler (`crate::profile`) leaves
@@ -134,13 +134,13 @@ pub(crate) fn elsewhere(at: usize, kinds: u8, others: usize) {
     BLOCKS.note(at, u32::from(kinds));
 }
 
-/// Whether `WINMAC_METAL_EXCEPTIONS` asks for the count.
+/// Whether `SVX_METAL_EXCEPTIONS` asks for the count.
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_EXCEPTIONS");
+        let on = crate::switch::on("SVX_METAL_EXCEPTIONS");
         if on {
-            tracing::info!("WINMAC_METAL_EXCEPTIONS=1: exceptions are counted by kind and by the instruction that took them (exceptions lines)");
+            tracing::info!("SVX_METAL_EXCEPTIONS=1: exceptions are counted by kind and by the instruction that took them (exceptions lines)");
         }
         on
     })
@@ -219,7 +219,7 @@ pub(crate) fn line(frames: f64) -> Option<String> {
         per(unruled),
     );
     Some(format!(
-        "exceptions (WINMAC_METAL_EXCEPTIONS): {}; {}; {}; writes that opened a block no tracker holds at that address {:.1} a frame \
+        "exceptions (SVX_METAL_EXCEPTIONS): {}; {}; {}; writes that opened a block no tracker holds at that address {:.1} a frame \
          on {} blocks ({once} of them at most once a frame, the block faulted most {:.1} times a frame): no other address shows the block {:.1}, \
          nothing holds the others {:.1}, textures hold them {:.1}, host copies {:.1}, heaps or several kinds {:.1}; {:.1} other addresses a fault{covering}",
         part("writes to guarded pages", write, frames, false),

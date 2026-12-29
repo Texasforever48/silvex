@@ -1,5 +1,5 @@
 //! The per-bind texture check of native draw lists
-//! (`WINMAC_METAL_NATIVE_DRAWS=1`), and the counters that say why a table
+//! (`SVX_METAL_NATIVE_DRAWS=1`), and the counters that say why a table
 //! slot cannot be mapped to a mirror entry.
 //!
 //! A bind that reads textures or samplers through tables is served natively
@@ -15,8 +15,8 @@
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use winmac_metal_proto::TextureUse;
-use winmac_shader::{ResourceType, RootType, UsedResource};
+use silvex_metal_proto::TextureUse;
+use silvex_shader::{ResourceType, RootType, UsedResource};
 
 use super::{Root, State};
 use crate::native_metal::recorder::TextureBlock;
@@ -47,7 +47,7 @@ pub(crate) enum Cause {
     PastEnd,
     /// The heap has no host heap (not shader visible, or another kind).
     NoHost,
-    /// The heap has no mirror (`WINMAC_METAL_MIRROR` off).
+    /// The heap has no mirror (`SVX_METAL_MIRROR` off).
     NoMirror,
     /// A sampler slot with no native sampler.
     NoSampler,
@@ -101,7 +101,7 @@ static STAGES: [[AtomicU64; 2]; 2] = [const { [const { AtomicU64::new(0) }; 2] }
 
 impl State {
     /// The textures and samplers `used` reads through tables, against the
-    /// mirrors of the heaps the tables lie in (`WINMAC_METAL_NATIVE_DRAWS=1`):
+    /// mirrors of the heaps the tables lie in (`SVX_METAL_NATIVE_DRAWS=1`):
     /// the bridge texture of each texture slot is added to `found`; the
     /// first slot the native side has nothing for stops the bind. `made`:
     /// the stage's tables made afresh, whose descriptors are in dynamic slots.

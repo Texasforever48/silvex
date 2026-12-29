@@ -15,7 +15,7 @@
 //! Its pipelines are known by where they come from: created by its code (a
 //! return address in its image on the stack) or from bytecode in its image.
 //!
-//! Mac, `WINMAC_BVH_BUILDER=1` (off unless set):
+//! Mac, `SVX_BVH_BUILDER=1` (off unless set):
 //! the builder may run. Each of its compute pipelines then gets two forms
 //! of its own ([`forms`]), translated with no half of a console wave
 //! answering on its own (`shader_cache::exact_options`): the plain one, and
@@ -89,7 +89,7 @@ fn callers() -> Vec<usize> {
     Vec::new()
 }
 
-/// `WINMAC_BVH_BUILDER=1`: the builder may run, from forms of its own
+/// `SVX_BVH_BUILDER=1`: the builder may run, from forms of its own
 /// (the module notes). Unset or anything else: off.
 pub(crate) fn on() -> bool {
     #[cfg(test)]
@@ -98,22 +98,22 @@ pub(crate) fn on() -> bool {
     }
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_BVH_BUILDER").is_ok_and(|v| matches!(v.trim(), "1" | "keep"));
+        let on = std::env::var("SVX_BVH_BUILDER").is_ok_and(|v| matches!(v.trim(), "1" | "keep"));
         if on {
             tracing::info!(
-                "WINMAC_BVH_BUILDER=1: the BVH builder runs from forms of its own with no half answering alone, once all are made; DispatchX thread counts are honoured"
+                "SVX_BVH_BUILDER=1: the BVH builder runs from forms of its own with no half answering alone, once all are made; DispatchX thread counts are honoured"
             );
         }
         on
     })
 }
 
-/// `WINMAC_BVH_BUILDER=keep`: as `1`, but a submission the host GPU ended
+/// `SVX_BVH_BUILDER=keep`: as `1`, but a submission the host GPU ended
 /// while the builder ran does not stop it ([`submission_lost`]): for runs
 /// that find what faults, where each frame may lose a submission.
 fn keep() -> bool {
     static KEEP: OnceLock<bool> = OnceLock::new();
-    *KEEP.get_or_init(|| std::env::var("WINMAC_BVH_BUILDER").is_ok_and(|v| v.trim() == "keep"))
+    *KEEP.get_or_init(|| std::env::var("SVX_BVH_BUILDER").is_ok_and(|v| v.trim() == "keep"))
 }
 
 /// What a pipeline of the builder is to [`runs`].
@@ -196,11 +196,11 @@ pub(crate) fn forms(shaders: &[Arc<Shader>], code: &[*const u8]) -> Option<Forms
 
 /// A compute program's group size, from its container.
 fn group_size(container: &[u8]) -> Option<[u32; 3]> {
-    use winmac_shader::native::StageIo;
-    use winmac_shader::{Container, FourCC};
+    use silvex_shader::native::StageIo;
+    use silvex_shader::{Container, FourCC};
     let c = Container::parse(container).ok()?;
     let part = c.part(FourCC::DXIL).or(c.part(FourCC::ACCC))?;
-    winmac_shader::native_programs(part.data).ok()?.into_iter().find_map(|p| match p.io {
+    silvex_shader::native_programs(part.data).ok()?.into_iter().find_map(|p| match p.io {
         StageIo::Cs(cs) if cs.threads.iter().all(|&n| n > 0) => Some(cs.threads),
         _ => None,
     })
@@ -226,7 +226,7 @@ pub(crate) fn submission_lost() {
     if keep() && ran_lately(ran, crate::frame::current()) {
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Ordering::Relaxed) {
-            tracing::warn!("the host GPU ended a submission while the BVH builder ran; it runs on (WINMAC_BVH_BUILDER=keep)");
+            tracing::warn!("the host GPU ended a submission while the BVH builder ran; it runs on (SVX_BVH_BUILDER=keep)");
         }
         return;
     }
@@ -318,11 +318,11 @@ pub(crate) fn runs() -> bool {
             } else if let Some(why) = tripped {
                 why.as_str()
             } else if on() && shared > 0 {
-                "held back: a pipeline of it has no exact form of its own (WINMAC_BVH_BUILDER=1)"
+                "held back: a pipeline of it has no exact form of its own (SVX_BVH_BUILDER=1)"
             } else if on() {
-                "held back: not all its exact forms are made or refused (WINMAC_BVH_BUILDER=1)"
+                "held back: not all its exact forms are made or refused (SVX_BVH_BUILDER=1)"
             } else if halves {
-                "held back: its 64-lane programs would run as 32-lane halves on their own (WINMAC_HALVES_LOCAL, WINMAC_HALVES_SHARED_LDS)"
+                "held back: its 64-lane programs would run as 32-lane halves on their own (SVX_HALVES_LOCAL, SVX_HALVES_SHARED_LDS)"
             } else {
                 "held back: not all its pipelines are made"
             }
@@ -352,7 +352,7 @@ fn all_made(states: &[Option<bool>]) -> bool {
 
 /// Whether the builder runs: every pipeline made, and its 64-lane programs
 /// not run as two 32-lane halves that each act as a wave (`halves`:
-/// `WINMAC_HALVES_LOCAL=1` or `WINMAC_HALVES_SHARED_LDS=1` on a host of
+/// `SVX_HALVES_LOCAL=1` or `SVX_HALVES_SHARED_LDS=1` on a host of
 /// 32-lane waves). The builder's
 /// programs exchange across the halves; run that way they hung the GPU
 /// within two minutes on an RTX 4070 SUPER (a rule keyed elsewhere on the
@@ -440,7 +440,7 @@ mod tests {
         assert!(!ran_lately(7, 9));
     }
 
-    /// Under `WINMAC_BVH_BUILDER=1`: every plain pipeline must be an exact
+    /// Under `SVX_BVH_BUILDER=1`: every plain pipeline must be an exact
     /// form of its own and made; thread forms must be made or refused.
     #[test]
     fn the_exact_builder_runs_with_every_form_settled() {

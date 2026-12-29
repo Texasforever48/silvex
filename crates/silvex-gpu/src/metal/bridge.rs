@@ -1,10 +1,10 @@
-//! mac: the calls into `winmac_metal.so`, the unix side of the Metal
+//! mac: the calls into `silvex_metal.so`, the unix side of the Metal
 //! backend (built with the stub DLL by tools/macos/metal-bridge.sh).
 //!
-//! Wine loads the stub `winmac_metal.dll` as a builtin DLL and binds the
+//! Wine loads the stub `silvex_metal.dll` as a builtin DLL and binds the
 //! library to it, when the library's folder is on `WINEDLLPATH`. The stub
-//! has to be found first: by its full path in `WINMAC_METAL_DLL`, else
-//! beside winmac.exe (Wine does not search `WINEDLLPATH` for a builtin it
+//! has to be found first: by its full path in `SVX_METAL_DLL`, else
+//! beside silvex.exe (Wine does not search `WINEDLLPATH` for a builtin it
 //! is asked for by name). `NtQueryVirtualMemory` with class 1000 gives the
 //! library's handle, and ntdll's `__wine_unix_call` (or Wine 12's
 //! `*__wine_unix_call_dispatcher`) runs entry `code` of its
@@ -38,7 +38,7 @@ pub(crate) enum Call {
     Wait = 8,
     Texture = 9,
     Sampler = 10,
-    #[cfg(all(test, winmac_dxc_metal))]
+    #[cfg(all(test, silvex_dxc_metal))]
     Region = 11,
     Graphics = 12,
     Depth = 13,
@@ -115,7 +115,7 @@ pub(crate) struct HostMemoryArgs {
 
 /// `poll_mouse`'s: the AppKit mouse look's input since the last call: relative motion
 /// and scroll summed, `buttons` held or pressed since (bit 0 left, 1 right, 2 middle), whether the cursor is captured;
-/// the click's Force Touch pressure (`WINMAC_TRACKPAD_PRESSURE`): last `pressure` 0..1 and `stage`, `pressure_seen`
+/// the click's Force Touch pressure (`SVX_TRACKPAD_PRESSURE`): last `pressure` 0..1 and `stage`, `pressure_seen`
 /// 1 once the click held had a pressure event, `pressure_capable` 1 when its mouse down came from a pressure device
 /// (a Force Touch trackpad; a plain mouse sends none). `ok` 0 until the window's monitor is in.
 #[repr(C)]
@@ -133,7 +133,7 @@ pub(crate) struct PollMouseArgs {
     pub(crate) ok: u64,
 }
 
-/// `structure`'s (`WINMAC_METAL_RT`, `super::rt`): Metal acceleration structures. `op` 0:
+/// `structure`'s (`SVX_METAL_RT`, `super::rt`): Metal acceleration structures. `op` 0:
 /// the sizes of the `count` descriptions at `descs` ([`RtDesc`] each); 1: a structure of
 /// `size` bytes, resident, its handle and resource ID. `ok` stays 0 on a device with no ray
 /// tracing.
@@ -306,7 +306,7 @@ pub(crate) struct InitArgs {
     pub(crate) working_set: u64,
     pub(crate) unified: u64,
     pub(crate) max_samplers: u64,
-    /// Bit 0: archive read-only (`WINMAC_METAL_ARCHIVE_WRITE=0`); bit 1: offline prebuild mode.
+    /// Bit 0: archive read-only (`SVX_METAL_ARCHIVE_WRITE=0`); bit 1: offline prebuild mode.
     pub(crate) flags: u64,
     /// Host architecture flags: bit 0 = native arm64, bit 1 = Rosetta 2 translated.
     pub(crate) host_flags: u64,
@@ -345,12 +345,12 @@ pub(crate) struct PresentArgs {
     pub(crate) pipes_left: u64,
     pub(crate) pipes_done: u64,
     /// 1 when `texture` is the title's HDR10 plane (BT.2020 PQ): shown as it is
-    /// on the HDR10 layer; 0 for an SDR picture (`WINMAC_HDR`, `crate::hdr`).
+    /// on the HDR10 layer; 0 for an SDR picture (`SVX_HDR`, `crate::hdr`).
     pub(crate) pq: u64,
 }
 
 /// `hdr_display`'s (entry 30): what HDR10 output can show, in nits; `on` 0 for
-/// SDR (`WINMAC_HDR` unset, or no screen with headroom). Decided once in the library.
+/// SDR (`SVX_HDR` unset, or no screen with headroom). Decided once in the library.
 /// Given with `on` over 0 it sets an option of the picture instead (`crate::hdr::ask`).
 #[repr(C)]
 #[derive(Default, Clone, Copy, Debug)]
@@ -397,7 +397,7 @@ pub(crate) const ONLY_CACHED: u64 = 1 << 32;
 /// only, without compiling a PSO.
 pub(crate) const WARM_IR_ONLY: u64 = 1 << 33;
 /// `GraphicsArgs::kind` flag: the bridge's wire coverage fragment program in place of the title's
-/// (`WINMAC_WIRE_OVERLAY`, tools/metal/bridge/wire-overlay.h); not cached in binary archives.
+/// (`SVX_WIRE_OVERLAY`, tools/metal/bridge/wire-overlay.h); not cached in binary archives.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) const WIRE_OVERLAY: u64 = 1 << 34;
 
@@ -559,7 +559,7 @@ pub(crate) struct SamplerArgs {
     pub(crate) resource_id: u64,
 }
 
-#[cfg(all(test, winmac_dxc_metal))]
+#[cfg(all(test, silvex_dxc_metal))]
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct RegionArgs {
@@ -602,7 +602,7 @@ pub(crate) struct Bridge {
 #[cfg(target_os = "macos")]
 type DirectCall = unsafe extern "C" fn(*mut c_void) -> i32;
 
-/// The loaded native macOS Metal bridge (`arm64-unix/winmac_metal.dylib`).
+/// The loaded native macOS Metal bridge (`arm64-unix/silvex_metal.dylib`).
 #[cfg(target_os = "macos")]
 #[derive(Clone, Copy)]
 pub(crate) struct Bridge {
@@ -648,19 +648,19 @@ pub(crate) fn promote_current_thread_qos(realtime: bool) -> (bool, i32, i64, i64
     (status == 0 && args.ok != 0, status, args.qos_rc as i64, args.rt_kr as i64)
 }
 
-/// Which frame threads `WINMAC_METAL_THREAD_PRIORITY` promotes: `1` all, or a list of `submit`, `completion`, `heap`
+/// Which frame threads `SVX_METAL_THREAD_PRIORITY` promotes: `1` all, or a list of `submit`, `completion`, `heap`
 /// and `upload`; unset or `0` none.
 fn promotes(value: &str, thread: &str) -> bool {
     value.trim() == "1" || value.split(',').any(|v| v.trim().eq_ignore_ascii_case(thread))
 }
 
-/// `WINMAC_METAL_THREAD_PRIORITY`: promotes the calling thread, one of the few a frame waits for, so that macOS keeps
+/// `SVX_METAL_THREAD_PRIORITY`: promotes the calling thread, one of the few a frame waits for, so that macOS keeps
 /// it on the performance cores while the storage and shader workers are busy. macOS refuses a QoS class on Wine's
 /// threads, and the bridge then raises the thread's precedence instead. For Macs where the CPU holds the frame back.
 pub(crate) fn promote_frame_thread(thread: &str) {
-    if promotes(&std::env::var("WINMAC_METAL_THREAD_PRIORITY").unwrap_or_default(), thread) {
+    if promotes(&std::env::var("SVX_METAL_THREAD_PRIORITY").unwrap_or_default(), thread) {
         let (ok, status, qos_rc, _) = promote_current_thread_qos(false);
-        tracing::info!(thread, ok, status, qos_rc, "metal: frame thread promoted (WINMAC_METAL_THREAD_PRIORITY)");
+        tracing::info!(thread, ok, status, qos_rc, "metal: frame thread promoted (SVX_METAL_THREAD_PRIORITY)");
     }
 }
 
@@ -700,14 +700,14 @@ fn wide(text: &str) -> Vec<u16> {
 impl Bridge {
     /// Loads the stub and finds its unix library.
     pub(crate) fn load() -> Result<Bridge, String> {
-        let path = std::env::var("WINMAC_METAL_DLL").unwrap_or_else(|_| "winmac_metal.dll".into());
+        let path = std::env::var("SVX_METAL_DLL").unwrap_or_else(|_| "silvex_metal.dll".into());
         // SAFETY: plain loader calls with NUL-ended names; the function
         // pointers have the types of Wine's exports.
         unsafe {
             let module = LoadLibraryW(wide(&path).as_ptr());
             if module.is_null() {
                 return Err(format!(
-                    "{path} did not load (set WINMAC_METAL_DLL to the stub's path, and put its folder's parent on WINEDLLPATH)"
+                    "{path} did not load (set SVX_METAL_DLL to the stub's path, and put its folder's parent on WINEDLLPATH)"
                 ));
             }
             let ntdll = GetModuleHandleW(wide("ntdll.dll").as_ptr());
@@ -747,7 +747,7 @@ impl Bridge {
             if status != 0 || handle == 0 {
                 return Err(format!(
                     "{path} loaded without its unix library (status {status:#x}): is it the stamped stub, and is \
-                     winmac_metal.so in x86_64-unix or aarch64-unix beside its folder on WINEDLLPATH?"
+                     silvex_metal.so in x86_64-unix or aarch64-unix beside its folder on WINEDLLPATH?"
                 ));
             }
             let bridge = Bridge { handle, unix_call };
@@ -776,7 +776,7 @@ impl Bridge {
 
 #[cfg(target_os = "macos")]
 impl Bridge {
-    /// Loads `arm64-unix/winmac_metal.dylib` directly via `dlopen` and binds
+    /// Loads `arm64-unix/silvex_metal.dylib` directly via `dlopen` and binds
     /// its `__wine_unix_call_funcs` entry table.
     pub(crate) fn load() -> Result<Bridge, String> {
         use std::ffi::{CStr, CString};
@@ -791,23 +791,23 @@ impl Bridge {
         }
 
         let mut candidates: Vec<PathBuf> = Vec::new();
-        if let Some(p) = std::env::var_os("WINMAC_METAL_DYLIB").filter(|v| !v.is_empty()) {
-            candidates.push(winmac_core::normalize_host_path(PathBuf::from(p)));
+        if let Some(p) = std::env::var_os("SVX_METAL_DYLIB").filter(|v| !v.is_empty()) {
+            candidates.push(silvex_core::normalize_host_path(PathBuf::from(p)));
         }
-        if let Some(p) = std::env::var_os("WINMAC_METAL_DLL").filter(|v| !v.is_empty()) {
-            let dll = winmac_core::normalize_host_path(PathBuf::from(p));
+        if let Some(p) = std::env::var_os("SVX_METAL_DLL").filter(|v| !v.is_empty()) {
+            let dll = silvex_core::normalize_host_path(PathBuf::from(p));
             if let Some(root) = dll.parent().and_then(|d| d.parent()) {
-                candidates.push(root.join("arm64-unix").join("winmac_metal.dylib"));
+                candidates.push(root.join("arm64-unix").join("silvex_metal.dylib"));
             }
         }
         if let Ok(exe) = std::env::current_exe()
             && let Some(dir) = exe.parent()
         {
-            candidates.push(dir.join("arm64-unix").join("winmac_metal.dylib"));
+            candidates.push(dir.join("arm64-unix").join("silvex_metal.dylib"));
             if let Some(parent) = dir.parent() {
-                candidates.push(parent.join("metal").join("arm64-unix").join("winmac_metal.dylib"));
+                candidates.push(parent.join("metal").join("arm64-unix").join("silvex_metal.dylib"));
                 if let Some(grand) = parent.parent() {
-                    candidates.push(grand.join("metal").join("arm64-unix").join("winmac_metal.dylib"));
+                    candidates.push(grand.join("metal").join("arm64-unix").join("silvex_metal.dylib"));
                 }
             }
         }
@@ -819,7 +819,7 @@ impl Bridge {
             .ok_or_else(|| {
                 let tried: Vec<String> = candidates.iter().map(|p| p.display().to_string()).collect();
                 format!(
-                    "arm64-unix/winmac_metal.dylib not found (tried: {}; set WINMAC_METAL_DYLIB or rebuild tools/macos/metal-bridge.sh)",
+                    "arm64-unix/silvex_metal.dylib not found (tried: {}; set SVX_METAL_DYLIB or rebuild tools/macos/metal-bridge.sh)",
                     tried.join(", ")
                 )
             })?;

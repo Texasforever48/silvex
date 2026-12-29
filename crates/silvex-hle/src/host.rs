@@ -1,6 +1,6 @@
 //! Pass-through to the host's own implementation of shared APIs.
 
-use winmac_pe::ImportSymbol;
+use silvex_pe::ImportSymbol;
 
 use crate::registry::matches_dll;
 
@@ -75,12 +75,12 @@ impl HostPolicy {
             return None;
         }
         let address = imp::resolve(dll, symbol)?;
-        // macOS port: with `WINMAC_HEAP_REPORTS` the title's memcpy and
+        // macOS port: with `SVX_HEAP_REPORTS` the title's memcpy and
         // memmove tell of the view records they copy into its view heap
-        // (`winmac_gpu::heap_reports`); the host's own without it.
+        // (`silvex_gpu::heap_reports`); the host's own without it.
         #[cfg(windows)]
         if let ImportSymbol::Name { name, .. } = symbol {
-            return Some(winmac_gpu::heap_reports::import(name, address));
+            return Some(silvex_gpu::heap_reports::import(name, address));
         }
         Some(address)
     }
@@ -102,7 +102,7 @@ mod imp {
     use std::ffi::CString;
     use std::sync::{LazyLock, Mutex};
 
-    use winmac_pe::ImportSymbol;
+    use silvex_pe::ImportSymbol;
     use windows_sys::Win32::System::LibraryLoader::{
         GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExA,
     };
@@ -159,7 +159,7 @@ mod imp {
             CreateThread, INFINITE, Sleep, WaitForSingleObject,
         };
 
-        const CHILD: &str = "WINMAC_HOST_LOCK_CHILD";
+        const CHILD: &str = "SVX_HOST_LOCK_CHILD";
         static ARMED: AtomicBool = AtomicBool::new(false);
         static IN_ATTACH: AtomicBool = AtomicBool::new(false);
         static STARTED: AtomicBool = AtomicBool::new(false);
@@ -238,7 +238,7 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    pub(super) fn resolve(_dll: &str, _symbol: &winmac_pe::ImportSymbol) -> Option<usize> {
+    pub(super) fn resolve(_dll: &str, _symbol: &silvex_pe::ImportSymbol) -> Option<usize> {
         None
     }
 }

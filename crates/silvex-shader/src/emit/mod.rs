@@ -596,35 +596,35 @@ pub mod host_slot {
 pub const DEFAULT_LOOP_LIMIT: u32 = lower::LOOP_LIMIT;
 
 /// Whether the host keeps a top level's instances in places of their own rather than in the title's order, so that it can refit it
-/// (`WINMAC_METAL_RT_TOP_REFIT` above 0): the title's index of an instance, 16 bits, is then in the top bytes of its ID and of
+/// (`SVX_METAL_RT_TOP_REFIT` above 0): the title's index of an instance, 16 bits, is then in the top bytes of its ID and of
 /// its contribution, which are both 24 bits. Part of the translation: the shader cache keys on it.
 pub fn ray_places() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("WINMAC_METAL_RT_TOP_REFIT").is_ok_and(|v| v.trim().parse::<u32>().is_ok_and(|n| n > 0)))
+    *ON.get_or_init(|| std::env::var("SVX_METAL_RT_TOP_REFIT").is_ok_and(|v| v.trim().parse::<u32>().is_ok_and(|n| n > 0)))
 }
 
 /// The iteration count after which a translated loop is left, per lane and
 /// per entry into the loop: [`DEFAULT_LOOP_LIMIT`].
 ///
-/// With the `diagnostics` feature, `WINMAC_SHADER_LOOP_LIMIT` (decimal or
+/// With the `diagnostics` feature, `SVX_SHADER_LOOP_LIMIT` (decimal or
 /// `0x` hex, at least 1) sets it instead. A loop that hits the limit in
 /// every lane of a full-screen pass is still slow (2^14 times a 4K screen
 /// is about 10^11 iterations); a lower limit shows whether such loops are
 /// what makes a frame slow, a higher one whether the limit cuts a genuine
 /// loop short. The value is part of the translation, so the shader cache
-/// must key on it (`winmac-gpu`'s does).
+/// must key on it (`silvex-gpu`'s does).
 pub fn loop_limit() -> u32 {
     static LIMIT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *LIMIT.get_or_init(|| {
         if cfg!(feature = "diagnostics") {
-            parse_loop_limit(std::env::var("WINMAC_SHADER_LOOP_LIMIT").ok().as_deref())
+            parse_loop_limit(std::env::var("SVX_SHADER_LOOP_LIMIT").ok().as_deref())
         } else {
             lower::LOOP_LIMIT
         }
     })
 }
 
-/// `WINMAC_SHADER_LOOP_LIMIT`'s value; the default when it is unset,
+/// `SVX_SHADER_LOOP_LIMIT`'s value; the default when it is unset,
 /// unreadable or 0. Pure, for testing.
 fn parse_loop_limit(value: Option<&str>) -> u32 {
     let parsed = value
@@ -850,7 +850,7 @@ pub struct Options {
     pub halves_exchange: bool,
     /// Typed buffer views read through the native backend's texture buffer
     /// views, which start up to 255 elements before the title's view
-    /// (`WINMAC_METAL_TYPED_FOLD=1`): the shader adds the view's gap, from
+    /// (`SVX_METAL_TYPED_FOLD=1`): the shader adds the view's gap, from
     /// the view-stride table ([`VIEW_GAP_SHIFT`]), to the element index of
     /// every typed load and store, and takes it off a typed size query.
     /// The translation differs, so the shader cache keys on it.
@@ -902,11 +902,11 @@ pub struct Options {
     pub native_f16_rne: bool,
     /// f16 additions, subtractions, multiplications and multiply-adds as native
     /// binary16 arithmetic where the program rounds to nearest even
-    /// (`lower::native16`; `WINMAC_NATIVE_F16=1`): exact where the host's
+    /// (`lower::native16`; `SVX_NATIVE_F16=1`): exact where the host's
     /// binary16 ALU rounds once to nearest even and keeps denormals. The shader
     /// cache keys on it. Mac.
     pub native_f16: bool,
-    /// Shorter exact f16 roundings (`lower::f16_lean`; `WINMAC_F16_LEAN=1`):
+    /// Shorter exact f16 roundings (`lower::f16_lean`; `SVX_F16_LEAN=1`):
     /// nearest-even narrowing via f32 addition and fused `v_fma_f16` through a
     /// round-to-odd sum. Produces the same bits. The shader cache keys on it.
     /// Mac.
@@ -921,16 +921,16 @@ pub struct Options {
     /// Every BVH node test (`image_bvh_intersect_ray`, `_bvh64_`) misses
     /// without reading the node: a box node gives no child, a triangle
     /// node the triangle miss (`lower::bvh`;
-    /// `WINMAC_BVH_MISS`). For hosts where the title's
+    /// `SVX_BVH_MISS`). For hosts where the title's
     /// structures are never built. The shader cache keys on it. Mac.
     pub bvh_miss: bool,
     /// A compute program's walks of a ray-tracing structure as host ray
     /// queries, where every walk of the program is one the translator
-    /// explains in full ([`queries`]; `WINMAC_RAY_QUERIES`). Off by
+    /// explains in full ([`queries`]; `SVX_RAY_QUERIES`). Off by
     /// default. The shader cache keys on it. Mac.
     pub ray_queries: bool,
     /// The BVH node test by node kind (`lower::bvh`, `Mac::bvh_branch`,
-    /// `WINMAC_BVH_BRANCH`): 0 as before, 1 a branch per kind, 2 that
+    /// `SVX_BVH_BRANCH`): 0 as before, 1 a branch per kind, 2 that
     /// and the box bounds decoded per layout. Mode 3 also simplifies
     /// NaN handling in box tests using ordered comparisons.
     /// The shader cache keys on it. Mac.
@@ -981,14 +981,14 @@ pub struct Options {
     pub halves_whole_wave: bool,
     /// With [`Options::halves_whole_wave`]: leave out its LDS part (the
     /// walk opening the code round unsynced one-wave LDS for barriers), as
-    /// before it came (`WINMAC_HALVES_WHOLE_WAVE_LDS` lists the programs
+    /// before it came (`SVX_HALVES_WHOLE_WAVE_LDS` lists the programs
     /// that keep it; mac, `notes/far-ray.md`). The shader cache keys on it.
     pub halves_whole_wave_no_lds: bool,
     /// With [`Options::halves_whole_wave`]: preserve non-trivial opened
     /// `s_cbranch_execz` skips as threadgroup-uniform lockstep branches
     /// (`GroupCond::AnyTrueUnmasked(EXEC)`) instead of flattening them, so
     /// thread groups with `EXEC == 0` in all lanes skip the body in hardware
-    /// (`WINMAC_HALVES_GROUP_SKIP=1`). The shader cache keys on it. Mac.
+    /// (`SVX_HALVES_GROUP_SKIP=1`). The shader cache keys on it. Mac.
     pub halves_group_skip: bool,
     /// A vector buffer load (`buffer_load_dword*`) through a descriptor the
     /// program builds around its own constant table (`s_getpc_b64`) reads
@@ -1011,7 +1011,7 @@ pub struct Options {
     /// read by a scalar buffer load at a constant offset, is the host's
     /// frame time instead: user data [`USER_FRAME_SECONDS`]
     /// (`lower::Mac::frame_seconds_at`). Set for one program only, the
-    /// title's auto-exposure step (`WINMAC_EXPOSURE_REALTIME`,
+    /// title's auto-exposure step (`SVX_EXPOSURE_REALTIME`,
     /// `notes/white-flash.md`). The shader cache keys on it. Mac.
     pub frame_seconds_at: Option<u32>,
     /// In halves, the analysis of which values are the same in every lane
@@ -1044,7 +1044,7 @@ pub struct Options {
     /// compare of a value with itself may be folded by a compiler that
     /// assumes no NaNs; the bits may not. With it the Metal shader converter
     /// can run with its NaN/Inf optimisation on (compatibility flag 0x200
-    /// left out, the bridge's `WINMAC_NAN_BITS`). Off: float compares, as
+    /// left out, the bridge's `SVX_NAN_BITS`). Off: float compares, as
     /// before. The shader cache keys on it. Mac.
     pub nan_bits: bool,
     /// A wave64 compute program of more than 32 threads, on a host of
@@ -1104,15 +1104,15 @@ pub struct Options {
     /// [`Options::fast_math`]). The shader cache keys on it.
     pub fast_flush: bool,
     /// Lower float min/max/med3 directly to DXIL `FMin`/`FMax` without bitcast
-    /// denormal flushes or `-0`/`+0` sign ordering (`WINMAC_FAST_MINMAX=1`).
+    /// denormal flushes or `-0`/`+0` sign ordering (`SVX_FAST_MINMAX=1`).
     /// Off by default; the shader cache keys on it. Mac.
     pub fast_minmax: bool,
     /// Lower `v_mul_legacy_f32`, `v_mad_legacy_f32`, and `v_mac_legacy_f32`
     /// directly to plain `fmul`/`FMad` without the D3D9 zero-exponent guard
-    /// (`WINMAC_FAST_LEGACY_MUL=1`). Off by default; the shader cache keys on it. Mac.
+    /// (`SVX_FAST_LEGACY_MUL=1`). Off by default; the shader cache keys on it. Mac.
     pub fast_legacy_mul: bool,
     /// Emit LLVM 3.7 fast-math flags (`UnsafeAlgebra | NoSignedZeros | AllowReciprocal`)
-    /// on floating-point DXIL binary ops (`WINMAC_DXIL_FAST_MATH=1`). Off by default;
+    /// on floating-point DXIL binary ops (`SVX_DXIL_FAST_MATH=1`). Off by default;
     /// the shader cache keys on it. Mac.
     pub dxil_fast_math: bool,
     pub reflection_limit: Option<u32>,
@@ -1583,7 +1583,7 @@ pub(crate) fn note_half_read(why: &'static str) {
 /// halves of a console wave64: which form was kept (`walk`, `lockstep`, or
 /// `form`: the program as it stands) and, for `form`, how many reads across
 /// the halves it answers from the reader's own half (an approximation), by
-/// reason. Diagnostic only (`WINMAC_HALVES_REPORT`).
+/// reason. Diagnostic only (`SVX_HALVES_REPORT`).
 pub fn last_halves_report() -> Option<String> {
     HALVES_REPORT.with(|r| r.borrow_mut().take())
 }
@@ -1754,7 +1754,7 @@ fn emit_form_with(
             native_metal: options.host_wave32 && {
                 static METAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
                 *METAL.get_or_init(|| {
-                    std::env::var("WINMAC_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("metal"))
+                    std::env::var("SVX_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("metal"))
                 })
             },
             early_depth: options.early_depth,
@@ -2514,8 +2514,8 @@ mod tests {
                 host_reads: Default::default(),
             })
         };
-        let ps = file("WINMAC_REF_PS", crate::HwStage::Ps).unwrap_or(ps);
-        let vs = file("WINMAC_REF_VS", crate::HwStage::Vs)
+        let ps = file("SVX_REF_PS", crate::HwStage::Ps).unwrap_or(ps);
+        let vs = file("SVX_REF_VS", crate::HwStage::Vs)
             .unwrap_or_else(|| super::host::stub_vs(&ps).unwrap());
         if let Ok(mut v) = super::validator::Validator::load(
             super::validator::Validator::default_path().as_deref(),
@@ -3526,14 +3526,14 @@ mod tests {
     /// is installed.
     #[cfg(windows)]
     fn dump_dxil(container: &[u8]) -> Option<String> {
-        let dxc = match std::env::var_os("WINMAC_PC_DXC") {
+        let dxc = match std::env::var_os("SVX_PC_DXC") {
             Some(p) => std::path::PathBuf::from(p),
             None => super::validator::Validator::default_path()?.with_file_name("dxc.exe"),
         };
         if !dxc.exists() {
             return None;
         }
-        let file = std::env::temp_dir().join(format!("winmac-interp-{}.dxil", std::process::id()));
+        let file = std::env::temp_dir().join(format!("silvex-interp-{}.dxil", std::process::id()));
         std::fs::write(&file, container).ok()?;
         let out = std::process::Command::new(dxc)
             .arg("-dumpbin")

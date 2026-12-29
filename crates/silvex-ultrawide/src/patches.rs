@@ -150,7 +150,7 @@ fn menu_cave(w: u32, h: u32, s: f64, state: usize) -> Vec<u8> {
 /// The settings' output size (+0x204/+0x208, from settings.xml, matched against the mode list) handed to the screen
 /// size setter at +0x224352b. The saved size can be stale (e.g. 3440x1440 after switching to 7680x4320: no mode
 /// matches and the title falls back to 2560x1440), so write the size asked for into the settings and set it, as
-/// `WINMAC_OUTPUT` does (its output_code, which only takes the title's own modes).
+/// `SVX_OUTPUT` does (its output_code, which only takes the title's own modes).
 fn output_code(rx: u32, ry: u32) -> Vec<u8> {
     const AT: usize = 0x224352b;
     const LEN: usize = 61;
@@ -820,7 +820,7 @@ fn detect_upscalers(mode: DisableUpscaling, read: Read) -> Vec<Upscaler> {
     if mode == DisableUpscaling::Off {
         return Vec::new();
     }
-    if mode == DisableUpscaling::Game && std::env::var("WINMAC_FSR4").as_deref() == Ok("1") {
+    if mode == DisableUpscaling::Game && std::env::var("SVX_FSR4").as_deref() == Ok("1") {
         return Vec::new();
     }
     let mut found = Vec::new();
@@ -946,9 +946,9 @@ fn is_game_image(id: (u32, u32), read: Read) -> bool {
     false
 }
 
-/// The version in the title folder's MicrosoftGame.Config (`WINMAC_GAME_DIR`, else `winmac.toml`'s `game_dir`).
+/// The version in the title folder's MicrosoftGame.Config (`SVX_GAME_DIR`, else `silvex.toml`'s `game_dir`).
 fn config_version() -> Option<String> {
-    let dir = std::env::var_os("WINMAC_GAME_DIR").map(PathBuf::from).or_else(|| Some(game_exe()?.parent()?.to_path_buf()))?;
+    let dir = std::env::var_os("SVX_GAME_DIR").map(PathBuf::from).or_else(|| Some(game_exe()?.parent()?.to_path_buf()))?;
     identity_version(&std::fs::read_to_string(dir.join("MicrosoftGame.Config")).ok()?)
 }
 
@@ -978,9 +978,9 @@ pub fn wanted(o: &Options) -> bool {
     o.res.is_some() || o.fov.is_some() || o.disable_upscaling != DisableUpscaling::Off
 }
 
-/// `game_dir` from `winmac.toml` (`WINMAC_CONFIG`, the working directory, or next to the options dir).
+/// `game_dir` from `silvex.toml` (`SVX_CONFIG`, the working directory, or next to the options dir).
 fn game_exe() -> Option<PathBuf> {
-    let cands = [std::env::var_os("WINMAC_CONFIG").map(PathBuf::from), Some(PathBuf::from("winmac.toml")), Some(dll_dir().join("winmac.toml"))];
+    let cands = [std::env::var_os("SVX_CONFIG").map(PathBuf::from), Some(PathBuf::from("silvex.toml")), Some(dll_dir().join("silvex.toml"))];
     for c in cands.into_iter().flatten() {
         if let Ok(t) = std::fs::read_to_string(&c) {
             for l in t.lines() {

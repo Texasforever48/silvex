@@ -1,12 +1,12 @@
 //! Our own compiled shaders in place of the translator's output, chosen by
 //! The title program's hash (the binding contract: `shaders/replace/README.md`).
 //! For the Metal
-//! path: `WINMAC_SHADER_REPLACE=<hash>[,<hash>...]` names the programs that
+//! path: `SVX_SHADER_REPLACE=<hash>[,<hash>...]` names the programs that
 //! take their replacement. Unset (or `0`, `off`, `none`), nothing is read and
 //! every shader is the translation's. Only the programs named are replaced,
 //! not every program the folder has a file for, until each has been looked at.
 //!
-//! The folder ([`folder`]) is `WINMAC_SHADER_REPLACE_DIR=<folder>` when that
+//! The folder ([`folder`]) is `SVX_SHADER_REPLACE_DIR=<folder>` when that
 //! is set, else the first that exists of `shader-replace` in the
 //! executable's folder (a distribution's layout), then the build tree's
 //! `target\shader-replace`, where the build compiles the replacements
@@ -30,7 +30,7 @@
 //!
 //! Beside a container, `<hash>.<stage>.views` declares the structure views
 //! the replacement traces with ray queries ([`View`]). They are read and
-//! checked. Under `WINMAC_METAL_RT=1` each is bound to the Metal
+//! checked. Under `SVX_METAL_RT=1` each is bound to the Metal
 //! top level built at the address the title's view names
 //! (`docs/metal/ray-tracing-roadmap.md`, Stage 5; `crate::metal::rt::traced`);
 //! without it, [`apply`] refuses a replacement that declares any.
@@ -58,10 +58,10 @@
 //!   starts before the console's. A twin entry is the view's own address,
 //!   so the buffer is zeros.
 //! * **Strides** (`t255 space1`): WinMac's own table
-//!   (`winmac_shader::emit::VIEW_STRIDES`), bound when the translation or
+//!   (`silvex_shader::emit::VIEW_STRIDES`), bound when the translation or
 //!   the replacement declares it. Its dwords keep a typed view's gap in
 //!   bits 22 to 29, which the replacement's reader takes as part of the stride
-//!   (`VIEW_GAP_SHIFT`; zero unless `WINMAC_TYPED_GAP` is on).
+//!   (`VIEW_GAP_SHIFT`; zero unless `SVX_TYPED_GAP` is on).
 //! * **Host-computed user-data words.** The reference translation numbers them 0x100 to 0x109
 //!   (`RootType::Other`); WinMac has two words of its own at 0x106 and
 //!   0x107, which in the reference translation are structure views 1 and 2. A replaced program's
@@ -88,11 +88,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use winmac_shader::emit::{
+use silvex_shader::emit::{
     HostShader, ROOT_CBV_SPACE, SAMPLER_SPACE, USER_DATA_SPACE, USER_DISPATCH_THREADS, USER_FRAME_SECONDS, UserData,
     VIEW_STRIDES,
 };
-use winmac_shader::{Container, DxilProgram, FourCC, HwStage, RootType, ShaderKind};
+use silvex_shader::{Container, DxilProgram, FourCC, HwStage, RootType, ShaderKind};
 
 /// The replacements' root SRV `t252 space1`: the table lists (module notes).
 pub(crate) const SLOT_TABLES: u8 = 252;
@@ -110,8 +110,8 @@ const SLOT_RT_COUNTS: u8 = 252;
 const SLOT_INSTANCES: u8 = 248;
 const SLOT_POOL: u8 = 254;
 /// Dwords of the table lists and of the shifts: one per slot of the view
-/// heap's twin (`winmac_shader::emit::HEAP_VIEWS`).
-const LIST_DWORDS: usize = winmac_shader::emit::HEAP_VIEWS as usize;
+/// heap's twin (`silvex_shader::emit::HEAP_VIEWS`).
+const LIST_DWORDS: usize = silvex_shader::emit::HEAP_VIEWS as usize;
 
 /// Marks a `RootType::Other` code of a replaced program's interface as one
 /// of the reference host-computed kinds, `REPLACE_TAG | kind` (module notes): WinMac's
@@ -270,33 +270,33 @@ struct Interface {
     samplers: Vec<([u32; 4], bool)>,
 }
 
-/// The programs `WINMAC_SHADER_REPLACE` names, read once: empty when it is
+/// The programs `SVX_SHADER_REPLACE` names, read once: empty when it is
 /// unset or an off value. Names that are not 16 lower-case hex digits are
 /// said and left out.
 fn chosen() -> &'static [ReplacementHash] {
     static CHOSEN: OnceLock<Vec<ReplacementHash>> = OnceLock::new();
     CHOSEN.get_or_init(|| {
-        let Ok(value) = std::env::var("WINMAC_SHADER_REPLACE") else {
+        let Ok(value) = std::env::var("SVX_SHADER_REPLACE") else {
             return Vec::new();
         };
         let (hashes, bad) = chosen_in(&value);
         if !bad.is_empty() {
             tracing::warn!(
                 ?bad,
-                "WINMAC_SHADER_REPLACE: not a program's 16 lower-case hex digits, left out (the value is <hash>[,<hash>...])"
+                "SVX_SHADER_REPLACE: not a program's 16 lower-case hex digits, left out (the value is <hash>[,<hash>...])"
             );
         }
         if !hashes.is_empty() {
             tracing::info!(
                 programs = hashes.len(),
-                "WINMAC_SHADER_REPLACE: the named programs take the replacement shaders in place of their translation"
+                "SVX_SHADER_REPLACE: the named programs take the replacement shaders in place of their translation"
             );
         }
         hashes
     })
 }
 
-/// The hashes a `WINMAC_SHADER_REPLACE` value names, and the names in it
+/// The hashes a `SVX_SHADER_REPLACE` value names, and the names in it
 /// that are not hashes. An off value ([`off_value`]) names none.
 fn chosen_in(value: &str) -> (Vec<ReplacementHash>, Vec<String>) {
     let mut hashes = Vec::new();
@@ -351,14 +351,14 @@ fn entry(hash: &str, stage: &str) -> Option<&'static File> {
     files()?.get(&(hash, stage))
 }
 
-/// Whether a `WINMAC_SHADER_REPLACE` value is an off value: `0`, `off` or
+/// Whether a `SVX_SHADER_REPLACE` value is an off value: `0`, `off` or
 /// `none`, in any case, the spaces around it left out.
 fn off_value(value: &str) -> bool {
     let value = value.trim();
     value.is_empty() || ["0", "off", "none"].iter().any(|off| value.eq_ignore_ascii_case(off))
 }
 
-/// The folder a `WINMAC_SHADER_REPLACE_DIR` value names, the spaces around
+/// The folder a `SVX_SHADER_REPLACE_DIR` value names, the spaces around
 /// it left out: a cmd line's `set X=<folder> && ...` keeps the one before
 /// `&&`, no Windows name ends in a space, and the folder with it could not
 /// be read. Spaces alone name none (the default folders are looked for, as
@@ -385,12 +385,12 @@ fn files() -> Option<&'static HashMap<(ReplacementHash, &'static str), File>> {
         .ok()
 }
 
-/// The replacements' folder: `WINMAC_SHADER_REPLACE_DIR` when set, else
+/// The replacements' folder: `SVX_SHADER_REPLACE_DIR` when set, else
 /// the first that exists of [`candidates`].
 fn folder() -> Result<PathBuf, String> {
-    if let Some(dir) = std::env::var_os("WINMAC_SHADER_REPLACE_DIR").as_deref().and_then(named_folder) {
+    if let Some(dir) = std::env::var_os("SVX_SHADER_REPLACE_DIR").as_deref().and_then(named_folder) {
         #[cfg(any(windows, target_os = "macos"))]
-        let dir = winmac_core::normalize_host_path(dir);
+        let dir = silvex_core::normalize_host_path(dir);
         return Ok(dir);
     }
     let exe = std::env::current_exe()
@@ -400,8 +400,8 @@ fn folder() -> Result<PathBuf, String> {
     first_folder(&looked).ok_or_else(|| {
         let looked: Vec<String> = looked.iter().map(|d| d.display().to_string()).collect();
         format!(
-            "no replacement shaders: none of these folders exists: {} (WINMAC_SHADER_REPLACE_DIR=<folder> names another; \
-             a build with WINMAC_HELPER_DXC set compiles them)",
+            "no replacement shaders: none of these folders exists: {} (SVX_SHADER_REPLACE_DIR=<folder> names another; \
+             a build with SVX_HELPER_DXC set compiles them)",
             looked.join(", ")
         )
     })
@@ -865,7 +865,7 @@ pub(crate) enum Positions {
 
 /// [`Positions`] of root UAV `slot` of `host`; `None` for a program with no structure view
 /// (a replacement has one, and a translation with its walks as host ray queries, which declares
-/// these as a replacement does: `winmac_shader::emit::queries::SLOT_POOL`) and for any other slot.
+/// these as a replacement does: `silvex_shader::emit::queries::SLOT_POOL`) and for any other slot.
 pub(crate) fn positions_view(host: &HostShader, slot: u8) -> Option<Positions> {
     let traces = host.user_data.iter().any(|u| matches!(u.root, RootType::Other(kind) if kind.wrapping_sub(USER_RTAS) < u32::from(RTAS_VIEWS)));
     if !traces || !host.root_uavs.contains(&slot) {
@@ -893,7 +893,7 @@ pub(crate) fn note_layout(hash: &str, words: u32) {
 
 /// The user-data dwords of a console layout: what the reference translator counts
 /// (its `emit::lower`, `host_word`).
-pub(crate) fn layout_words(layout: &[winmac_shader::RootParam]) -> u32 {
+pub(crate) fn layout_words(layout: &[silvex_shader::RootParam]) -> u32 {
     layout.iter().map(|e| u32::from(e.user_data) + e.sgprs).max().unwrap_or(0)
 }
 
@@ -987,19 +987,19 @@ fn replaced(host: &HostShader, file: &File, layout_words: Option<u32>) -> Result
     replaced_with(host, file, layout_words, structures, positions)
 }
 
-/// [`replaced`], with whether Metal structures are built (`WINMAC_METAL_RT=1`). A replacement
+/// [`replaced`], with whether Metal structures are built (`SVX_METAL_RT=1`). A replacement
 /// that traces is taken only then: its structure views are bound to the Metal top levels built
 /// beside the console's (`crate::metal::rt::traced`, the roadmap's Stage 5). `positions`: the
-/// positions' pool is on (`WINMAC_METAL_RT_POSITIONS_MB`); a view declared with positions is
+/// positions' pool is on (`SVX_METAL_RT_POSITIONS_MB`); a view declared with positions is
 /// taken only then. Not yet: structures picked from the view heap.
 fn replaced_with(host: &HostShader, file: &File, layout_words: Option<u32>, structures: bool, positions: bool) -> Result<HostShader, String> {
     if !file.views.is_empty() || file.heap {
         let not = if !structures {
-            Some("which are built only under WINMAC_METAL_RT=1")
+            Some("which are built only under SVX_METAL_RT=1")
         } else if file.heap {
             Some("and picks structures from the view heap, which the Metal path does not bind yet")
         } else if !positions && file.views.iter().any(|v| v.positions) {
-            Some("with the positions' pool, which is made only under WINMAC_METAL_RT_POSITIONS_MB=<MiB>")
+            Some("with the positions' pool, which is made only under SVX_METAL_RT_POSITIONS_MB=<MiB>")
         } else {
             None
         };
@@ -1115,7 +1115,7 @@ pub(crate) fn lists() -> Option<(u64, u64)> {
 /// For the Metal tests (`crate::metal::tests`): the translation `host` of a compute program with
 /// the container `bytes` in its code's place, checked and given its interface as [`apply`] does
 /// with a file of the folder.
-#[cfg(all(test, winmac_dxc_metal))]
+#[cfg(all(test, silvex_dxc_metal))]
 pub(crate) fn replaced_for_test(host: &HostShader, bytes: &[u8], layout_words: Option<u32>) -> Result<HostShader, String> {
     let bindings = checked(bytes, ShaderKind::Compute, "compute")?;
     let file = File {
@@ -1131,7 +1131,7 @@ pub(crate) fn replaced_for_test(host: &HostShader, bytes: &[u8], layout_words: O
 
 /// [`replaced_for_test`] for a container that traces: with the structure views `views` declares (a
 /// `.views` file's text), as where Metal structures are built.
-#[cfg(all(test, winmac_dxc_metal))]
+#[cfg(all(test, silvex_dxc_metal))]
 pub(crate) fn replaced_with_views_for_test(host: &HostShader, bytes: &[u8], layout_words: Option<u32>, views: &str) -> Result<HostShader, String> {
     let bindings = checked(bytes, ShaderKind::Compute, "compute")?;
     let (views, heap) = views_in(views)?;
@@ -1146,7 +1146,7 @@ pub(crate) fn replaced_with_views_for_test(host: &HostShader, bytes: &[u8], layo
 #[cfg(all(test, windows))]
 pub(crate) fn standalone_for_test(path: &Path) -> Result<(HostShader, &'static str), String> {
     let ((_, stage), file) = load(path)?;
-    let plain = winmac_shader::emit::StaticSampler {
+    let plain = silvex_shader::emit::StaticSampler {
         filter: 0x15,
         address: [1, 1, 1],
         mip_lod_bias: 0.0,
@@ -1213,7 +1213,7 @@ fn a_folder_of_sources_or_of_nothing_is_warned_about_and_a_usable_one_is_not() {
 #[cfg(test)]
 #[test]
 fn a_folder_of_hlsl_sources_reads_as_nothing_usable_and_its_names_give_the_hint() {
-    let dir = std::env::temp_dir().join(format!("winmac-shader-replace-sources-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("silvex-shader-replace-sources-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for name in ["a000000000000001.compute.hlsl", "a000000000000002.compute.HLSL", "a000000000000001.compute.views"] {
         std::fs::write(dir.join(name), b"// source, not a container").unwrap();
@@ -1235,14 +1235,14 @@ mod tests {
     fn replacement_folder_is_looked_for_beside_the_exe_then_in_both_build_tree_layouts() {
         let repo = Path::new("repo");
         let target = repo.join("target");
-        // `cargo build --release -p winmac`: target\release\winmac.exe, and build.rs
+        // `cargo build --release -p silvex`: target\release\silvex.exe, and build.rs
         // writes target\shader-replace, one level up.
         let plain = target.join("release");
         assert_eq!(
             candidates(&plain),
             vec![plain.join("shader-replace"), target.join("shader-replace"), repo.join("shader-replace")]
         );
-        // `--target x86_64-pc-windows-gnullvm` (the Mac's build): target\<target>\release\winmac.exe,
+        // `--target x86_64-pc-windows-gnullvm` (the Mac's build): target\<target>\release\silvex.exe,
         // two levels up, and not target\<target>\shader-replace, which the build never writes.
         let explicit = target.join("x86_64-pc-windows-gnullvm").join("release");
         assert_eq!(candidates(&explicit), vec![explicit.join("shader-replace"), target.join("shader-replace")]);
@@ -1251,7 +1251,7 @@ mod tests {
     #[test]
     fn a_stale_target_triple_shader_replace_does_not_win_over_the_build_output() {
         let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let repo = std::env::temp_dir().join(format!("winmac-shader-replace-order-{}-{unique}", std::process::id()));
+        let repo = std::env::temp_dir().join(format!("silvex-shader-replace-order-{}-{unique}", std::process::id()));
         let triple = repo.join("target").join("x86_64-pc-windows-gnullvm");
         let built = repo.join("target").join("shader-replace");
         std::fs::create_dir_all(triple.join("shader-replace")).unwrap();
@@ -1430,11 +1430,11 @@ mod tests {
         // positions' pool or structures from the view heap.
         let mut tracing = file(Vec::new());
         tracing.views = vec![View { positions: false, ..view }];
-        assert!(replaced_with(&host, &tracing, Some(5), false, false).unwrap_err().contains("WINMAC_METAL_RT=1"));
+        assert!(replaced_with(&host, &tracing, Some(5), false, false).unwrap_err().contains("SVX_METAL_RT=1"));
         let taken = replaced_with(&host, &tracing, Some(5), true, false).unwrap();
         assert_eq!(structure_view(&taken, 249), Some((0, 64)));
         tracing.views = vec![view];
-        assert!(replaced_with(&host, &tracing, Some(5), true, false).unwrap_err().contains("WINMAC_METAL_RT_POSITIONS_MB"));
+        assert!(replaced_with(&host, &tracing, Some(5), true, false).unwrap_err().contains("SVX_METAL_RT_POSITIONS_MB"));
         let with_pool = replaced_with(&host, &tracing, Some(5), true, true).unwrap();
         assert_eq!(positions_view(&with_pool, 254), Some(Positions::Pool));
         assert_eq!(positions_view(&with_pool, 252), Some(Positions::Counts));
@@ -1465,10 +1465,10 @@ mod env_tests {
 
     #[test]
     fn a_named_folder_is_taken_without_the_spaces_around_it() {
-        // `set WINMAC_SHADER_REPLACE_DIR=D:\x && winmac ...` in cmd keeps the space
+        // `set SVX_SHADER_REPLACE_DIR=D:\x && silvex ...` in cmd keeps the space
         // before `&&`; Windows names never end in a space.
-        assert_eq!(named_folder(OsStr::new(r"D:\winmac\shader-replace ")), Some(PathBuf::from(r"D:\winmac\shader-replace")));
-        assert_eq!(named_folder(OsStr::new(r"D:\winmac\shader-replace")), Some(PathBuf::from(r"D:\winmac\shader-replace")));
+        assert_eq!(named_folder(OsStr::new(r"D:\silvex\shader-replace ")), Some(PathBuf::from(r"D:\silvex\shader-replace")));
+        assert_eq!(named_folder(OsStr::new(r"D:\silvex\shader-replace")), Some(PathBuf::from(r"D:\silvex\shader-replace")));
         // Only spaces: as if unset, the default folders are looked for.
         assert_eq!(named_folder(OsStr::new("  ")), None);
     }

@@ -1,10 +1,10 @@
 //! Opt-in sharded in-memory LRU cache for DirectStorage file decompression
-//! (`WINMAC_DSTORAGE_MEMCACHE=1` for BCPack / zlib+BCPack requests,
-//! `WINMAC_DSTORAGE_MEMCACHE_ZLIB=1` for an isolated zlib-only pool).
+//! (`SVX_DSTORAGE_MEMCACHE=1` for BCPack / zlib+BCPack requests,
+//! `SVX_DSTORAGE_MEMCACHE_ZLIB=1` for an isolated zlib-only pool).
 //!
 //! Both switches default to off so low-RAM Macs incur zero extra memory or
 //! metadata overhead unless opted in. Budgets default to 256 MiB per enabled
-//! pool (`WINMAC_DSTORAGE_MEMCACHE_MB`, `WINMAC_DSTORAGE_MEMCACHE_ZLIB_MB`,
+//! pool (`SVX_DSTORAGE_MEMCACHE_MB`, `SVX_DSTORAGE_MEMCACHE_ZLIB_MB`,
 //! clamped to 32..=4096 MiB) and are split evenly across 16 independent shards.
 #![cfg_attr(not(windows), allow(dead_code))]
 
@@ -19,33 +19,33 @@ const DEFAULT_MB: u64 = 256;
 const MIN_MB: u64 = 32;
 const MAX_MB: u64 = 4096;
 
-/// `WINMAC_DSTORAGE_MEMCACHE=1` (off by default): cache decoded file-backed
+/// `SVX_DSTORAGE_MEMCACHE=1` (off by default): cache decoded file-backed
 /// BCPack (and zlib+BCPack) DirectStorage results.
 pub(crate) fn bcpack_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var_os("WINMAC_DSTORAGE_MEMCACHE").is_some_and(|v| v == "1");
+        let on = std::env::var_os("SVX_DSTORAGE_MEMCACHE").is_some_and(|v| v == "1");
         if on {
             tracing::info!(
                 mb = bcpack_budget_bytes() >> 20,
-                "WINMAC_DSTORAGE_MEMCACHE=1: DirectStorage BCPack decompression cache enabled"
+                "SVX_DSTORAGE_MEMCACHE=1: DirectStorage BCPack decompression cache enabled"
             );
         }
         on
     })
 }
 
-/// `WINMAC_DSTORAGE_MEMCACHE_ZLIB=1` (off by default): cache decoded
+/// `SVX_DSTORAGE_MEMCACHE_ZLIB=1` (off by default): cache decoded
 /// file-backed zlib-only DirectStorage results in an isolated pool so
 /// high-volume zlib reads do not evict BCPack entries.
 pub(crate) fn zlib_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var_os("WINMAC_DSTORAGE_MEMCACHE_ZLIB").is_some_and(|v| v == "1");
+        let on = std::env::var_os("SVX_DSTORAGE_MEMCACHE_ZLIB").is_some_and(|v| v == "1");
         if on {
             tracing::info!(
                 mb = zlib_budget_bytes() >> 20,
-                "WINMAC_DSTORAGE_MEMCACHE_ZLIB=1: DirectStorage zlib decompression cache enabled"
+                "SVX_DSTORAGE_MEMCACHE_ZLIB=1: DirectStorage zlib decompression cache enabled"
             );
         }
         on
@@ -56,11 +56,11 @@ pub(crate) fn any_on() -> bool {
     bcpack_on() || zlib_on()
 }
 
-/// `WINMAC_DSTORAGE_MEMCACHE_CHECK=1` (off by default): decode cache hits
+/// `SVX_DSTORAGE_MEMCACHE_CHECK=1` (off by default): decode cache hits
 /// anyway, verify the cached bytes match, and drop mismatches.
 pub(crate) fn check_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WINMAC_DSTORAGE_MEMCACHE_CHECK").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var_os("SVX_DSTORAGE_MEMCACHE_CHECK").is_some_and(|v| v == "1"))
 }
 
 fn parse_budget_bytes(var: &str) -> u64 {
@@ -74,12 +74,12 @@ fn parse_budget_bytes(var: &str) -> u64 {
 
 fn bcpack_budget_bytes() -> u64 {
     static BYTES: OnceLock<u64> = OnceLock::new();
-    *BYTES.get_or_init(|| parse_budget_bytes("WINMAC_DSTORAGE_MEMCACHE_MB"))
+    *BYTES.get_or_init(|| parse_budget_bytes("SVX_DSTORAGE_MEMCACHE_MB"))
 }
 
 fn zlib_budget_bytes() -> u64 {
     static BYTES: OnceLock<u64> = OnceLock::new();
-    *BYTES.get_or_init(|| parse_budget_bytes("WINMAC_DSTORAGE_MEMCACHE_ZLIB_MB"))
+    *BYTES.get_or_init(|| parse_budget_bytes("SVX_DSTORAGE_MEMCACHE_ZLIB_MB"))
 }
 
 /// Identity of an opened file for cache keying: normalized path, byte size,

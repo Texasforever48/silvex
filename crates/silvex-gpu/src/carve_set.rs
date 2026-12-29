@@ -1,9 +1,9 @@
 //! mac: the title ranges carved out of zero-copy aliasing for withheld
-//! writes (`WINMAC_WITHHELD_COPIES`, `notes/alias-physical-debug.md`,
+//! writes (`SVX_WITHHELD_COPIES`, `notes/alias-physical-debug.md`,
 //! "Withheld writes"): a set of disjoint ranges, joined where they meet.
 //! `crate::shadow` serves a lookup inside one from a host copy, never from
-//! an aliased region (`WINMAC_ALIAS_BUFFERS`) or a view of physical pages
-//! (`WINMAC_ALIAS_PHYSICAL=gpu`).
+//! an aliased region (`SVX_ALIAS_BUFFERS`) or a view of physical pages
+//! (`SVX_ALIAS_PHYSICAL=gpu`).
 //!
 //! Plain std, so its tests run everywhere.
 

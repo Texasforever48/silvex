@@ -1,4 +1,4 @@
-//! `WINMAC_PATH_TABLE=1`: empties the table of a path search by its entries instead of by its slots.
+//! `SVX_PATH_TABLE=1`: empties the table of a path search by its entries instead of by its slots.
 //!
 //! Every path search of the title keeps the places it has met in a hash table of its own: 52,021 slots, each the head
 //! of a chain, and a pool of 24,576 nodes. Before the next search the title empties the table: it stores a null in one
@@ -146,13 +146,13 @@ unsafe extern "system" fn empty(search: usize) {
     }
 }
 
-/// With `WINMAC_PATH_TABLE=1`, replaces the function in the image of `size` bytes at `base`.
+/// With `SVX_PATH_TABLE=1`, replaces the function in the image of `size` bytes at `base`.
 ///
 /// # Safety
 /// `base` is the mapped title image; no title thread runs yet.
 #[cfg(windows)]
 pub unsafe fn install(base: usize, size: usize) {
-    if std::env::var("WINMAC_PATH_TABLE").as_deref() != Ok("1") {
+    if std::env::var("SVX_PATH_TABLE").as_deref() != Ok("1") {
         return;
     }
     // SAFETY: the caller's promise.
@@ -338,7 +338,7 @@ mod tests {
         assert_eq!(s.is_empty(), (true, true));
     }
 
-    /// Against the title's own function, from the reader's own executable (`WINMAC_GAME_EXE`): what emptying a table takes,
+    /// Against the title's own function, from the reader's own executable (`SVX_GAME_EXE`): what emptying a table takes,
     /// and with the places met again after it, what a whole search's use of the table does.
     #[test]
     #[ignore = "needs the title's executable; a timing"]

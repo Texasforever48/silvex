@@ -52,7 +52,7 @@ pub(super) fn install(base: usize, size_of_image: usize) {
     if !repair(&mut copy) {
         return;
     }
-    if winmac_loader::patch_code(base as u64, TABLE as u32, &orig, &copy) {
+    if silvex_loader::patch_code(base as u64, TABLE as u32, &orig, &copy) {
         tracing::info!("gi_ultra: repaired three zero-length Ultra GI ranges at title+{TABLE:#x}");
     } else {
         tracing::warn!("gi_ultra: could not patch Ultra GI table");

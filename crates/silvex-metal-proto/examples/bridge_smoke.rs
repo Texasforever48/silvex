@@ -1,4 +1,4 @@
-//! The bridge's end-to-end test under Wine: `winmac-metal-host` injected,
+//! The bridge's end-to-end test under Wine: `silvex-metal-host` injected,
 //! commands through the ring, title-style memory shared with the GPU.
 //!   bridge_smoke.exe <bridge.metallib, Windows path>
 //! Built and run by tools/metal/bridge/run.sh.
@@ -16,7 +16,7 @@ fn main() {
 #[cfg(windows)]
 mod win {
     use std::time::{Duration, Instant};
-    use winmac_metal_proto::{Binding, Client, Record};
+    use silvex_metal_proto::{Binding, Client, Record};
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::System::Memory::*;
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
@@ -355,7 +355,7 @@ mod win {
             }
             if barriers {
                 println!(
-                    "{:<52} INFO {wrong} words wrong (WINMAC_METAL_BARRIER)",
+                    "{:<52} INFO {wrong} words wrong (SVX_METAL_BARRIER)",
                     "aliasing: overlapping buffers, Barrier between passes"
                 );
             } else {

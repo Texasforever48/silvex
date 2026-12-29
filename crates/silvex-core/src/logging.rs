@@ -1,13 +1,13 @@
 //! One tracing setup for every binary.
 //!
-//! Filter with `WINMAC_LOG` (falls back to `RUST_LOG`), e.g.
-//! `WINMAC_LOG=winmac_loader=trace,info`. Debug and trace output exist
+//! Filter with `SVX_LOG` (falls back to `RUST_LOG`), e.g.
+//! `SVX_LOG=silvex_loader=trace,info`. Debug and trace output exist
 //! only in builds with the `diagnostics` feature; a plain release build
 //! logs info and above whatever the filter asks for.
 //!
-//! Set `WINMAC_LOG_FILE` to an absolute path outside the repository to mirror
+//! Set `SVX_LOG_FILE` to an absolute path outside the repository to mirror
 //! the same events to a plain-text file (SGR escapes stripped). Set
-//! `WINMAC_SYNC_LOG=1` to write each event synchronously for debugging.
+//! `SVX_SYNC_LOG=1` to write each event synchronously for debugging.
 
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
@@ -39,12 +39,12 @@ const ERROR_TIMEOUT: Duration = Duration::from_millis(250);
 static ACTIVE_TX: OnceLock<Arc<Queue>> = OnceLock::new();
 
 pub fn init(default_level: &str) {
-    let filter = std::env::var("WINMAC_LOG")
+    let filter = std::env::var("SVX_LOG")
         .or_else(|_| std::env::var("RUST_LOG"))
         .ok()
         .and_then(|v| EnvFilter::try_new(v).ok())
         .unwrap_or_else(|| EnvFilter::new(default_level));
-    let path = std::env::var_os("WINMAC_LOG_FILE");
+    let path = std::env::var_os("SVX_LOG_FILE");
     let writer = AsyncMakeWriter::new(path.as_deref().map(Path::new));
     let queue = writer.queue.clone();
     if with_writer(filter, writer).try_init().is_ok()
@@ -61,7 +61,7 @@ fn open_log(path: &Path) -> anyhow::Result<File> {
 }
 
 fn sync_log_enabled() -> bool {
-    std::env::var("WINMAC_SYNC_LOG")
+    std::env::var("SVX_SYNC_LOG")
         .ok()
         .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "on" | "ON"))
 }
@@ -131,7 +131,7 @@ impl Queue {
         let written = Arc::new(AtomicU64::new(0));
         let completed = written.clone();
         let worker = thread::Builder::new()
-            .name("winmac-log".into())
+            .name("silvex-log".into())
             .spawn(move || {
                 drain(rx, &count, &completed, stderr, file.as_deref());
             })?;

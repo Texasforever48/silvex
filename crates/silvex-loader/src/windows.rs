@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 use anyhow::{Context, Result, bail};
-use winmac_pe::{ImageInfo, ImportSymbol};
+use silvex_pe::{ImageInfo, ImportSymbol};
 use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW};
 use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
@@ -53,7 +53,7 @@ pub struct BindReport {
 ///
 /// `dir` receives derived game data, so it must be outside the repository.
 pub fn load(prepared: &PreparedImage, dir: &Path) -> Result<LoadedImage> {
-    winmac_core::ensure_outside_repo(dir)?;
+    silvex_core::ensure_outside_repo(dir)?;
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let path = dir.join(prepared.file_name());
     write_if_changed(&path, &prepared.bytes)?;
@@ -85,11 +85,11 @@ pub fn load(prepared: &PreparedImage, dir: &Path) -> Result<LoadedImage> {
         unsafe { crate::tls::redirect(loaded.base(), &loaded.info) }?;
     }
     // The title's DLLs' 256-bit stores split too, each from its own list
-    // (`WINMAC_PATCH_WIDE_DIR/<first 16 hex digits of the image's hash>.txt`,
+    // (`SVX_PATCH_WIDE_DIR/<first 16 hex digits of the image's hash>.txt`,
     // made with `cargo xtask wide-stores`); the executable's comes from
-    // `WINMAC_PATCH_WIDE` (`apps/silvex/src/run.rs`).
+    // `SVX_PATCH_WIDE` (`apps/silvex/src/run.rs`).
     if loaded.info.is_dll()
-        && let Some(dir) = std::env::var_os("WINMAC_PATCH_WIDE_DIR").filter(|v| !v.is_empty())
+        && let Some(dir) = std::env::var_os("SVX_PATCH_WIDE_DIR").filter(|v| !v.is_empty())
     {
         let hex = prepared.original_hash.to_hex();
         let list = Path::new(&dir).join(format!("{}.txt", &hex.as_str()[..16]));

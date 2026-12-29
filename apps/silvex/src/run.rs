@@ -18,37 +18,37 @@ mod pad_map;
 // the normal layout defaults. An explicit style always takes precedence.
 #[cfg(any(windows, test))]
 fn prompt_mode(get: impl Fn(&str) -> Option<String>) -> Option<String> {
-    if let Some(style) = get("WINMAC_PROMPTS") {
+    if let Some(style) = get("SVX_PROMPTS") {
         return Some(match style.trim().to_ascii_lowercase().as_str() {
             "0" => "keyboard".to_owned(), // explicit legacy fallback, even with native input
             "switch" => "nintendo".to_owned(),
             other => other.to_owned(),
         });
     }
-    (get("WINMAC_DUALSENSE").as_deref() == Some("1")
-        && get("WINMAC_HOST_PADS").as_deref() != Some("0")
-        && get("WINMAC_GPU").is_some_and(|v| v.eq_ignore_ascii_case("metal"))
-        && !get("WINMAC_KEYMAP").is_some_and(|v| v.trim().eq_ignore_ascii_case("xbox")))
+    (get("SVX_DUALSENSE").as_deref() == Some("1")
+        && get("SVX_HOST_PADS").as_deref() != Some("0")
+        && get("SVX_GPU").is_some_and(|v| v.eq_ignore_ascii_case("metal"))
+        && !get("SVX_KEYMAP").is_some_and(|v| v.trim().eq_ignore_ascii_case("xbox")))
     .then(|| "auto".to_owned())
 }
 
 #[test]
 fn native_pad_defaults_to_follow_input_without_overriding_a_choice() {
     let mode = |overrides: &[(&str, &str)]| {
-        let mut env = std::collections::HashMap::from([("WINMAC_DUALSENSE", "1"), ("WINMAC_GPU", "metal")]);
+        let mut env = std::collections::HashMap::from([("SVX_DUALSENSE", "1"), ("SVX_GPU", "metal")]);
         env.extend(overrides.iter().copied());
         prompt_mode(|key| env.get(key).map(|v| (*v).to_owned()))
     };
     assert_eq!(mode(&[]).as_deref(), Some("auto"));
-    assert_eq!(mode(&[("WINMAC_DUALSENSE_FEEDBACK", "0")]).as_deref(), Some("auto"));
-    for key in ["WINMAC_DUALSENSE", "WINMAC_HOST_PADS", "WINMAC_GPU"] {
+    assert_eq!(mode(&[("SVX_DUALSENSE_FEEDBACK", "0")]).as_deref(), Some("auto"));
+    for key in ["SVX_DUALSENSE", "SVX_HOST_PADS", "SVX_GPU"] {
         assert_eq!(mode(&[(key, "0")]), None);
     }
-    assert_eq!(mode(&[("WINMAC_KEYMAP", "xbox")]), None);
-    assert_eq!(mode(&[("WINMAC_PROMPTS", "0")]).as_deref(), Some("keyboard"));
-    assert_eq!(mode(&[("WINMAC_PROMPTS", " Switch ")]).as_deref(), Some("nintendo"));
+    assert_eq!(mode(&[("SVX_KEYMAP", "xbox")]), None);
+    assert_eq!(mode(&[("SVX_PROMPTS", "0")]).as_deref(), Some("keyboard"));
+    assert_eq!(mode(&[("SVX_PROMPTS", " Switch ")]).as_deref(), Some("nintendo"));
     for choice in ["keyboard", "xbox", "playstation", "nintendo", "auto"] {
-        assert_eq!(mode(&[("WINMAC_PROMPTS", choice)]).as_deref(), Some(choice));
+        assert_eq!(mode(&[("SVX_PROMPTS", choice)]).as_deref(), Some(choice));
     }
 }
 
@@ -66,7 +66,7 @@ fn playstation_icons_require_a_supported_mode() {
 }
 
 #[cfg(any(windows, test))]
-const SKIP_CPU_CHECK_ENV: &str = "WINMAC_SKIP_CPU_CHECK";
+const SKIP_CPU_CHECK_ENV: &str = "SVX_SKIP_CPU_CHECK";
 
 #[cfg(any(windows, test))]
 fn skip_cpu_check(value: Option<&str>) -> bool {
@@ -105,41 +105,41 @@ pub fn run(
     console: Console,
 ) -> Result<u32> {
     use std::sync::Arc;
-    use winmac_hle::{HleResolver, HostPolicy};
-    use winmac_loader::{BindReport, UnimplementedPolicy, WithTitleDlls};
+    use silvex_hle::{HleResolver, HostPolicy};
+    use silvex_loader::{BindReport, UnimplementedPolicy, WithTitleDlls};
 
     if execute {
         check_cpu_features()?;
     }
     // A title that relaunched itself: the old process must be gone first.
-    winmac_hle::modules::lifecycle::wait_for_previous();
+    silvex_hle::modules::lifecycle::wait_for_previous();
     if execute {
         // Before the host's own memory (the image read below, the GPU
         // device, the caches) takes the space the title's 32-bit memory needs.
-        // macOS port: off under Rosetta unless WINMAC_LOW_GUARDS=1. With the guards in
+        // macOS port: off under Rosetta unless SVX_LOW_GUARDS=1. With the guards in
         // place, a later address-limited allocation has made Wine search for free space
         // for minutes while it held its virtual-memory lock (three stalled runs on
         // 26 November, the title's watchdog); the start-up failure the guards fix on
         // Windows has not been seen here.
-        let low_guards = match std::env::var("WINMAC_LOW_GUARDS").as_deref() {
+        let low_guards = match std::env::var("SVX_LOW_GUARDS").as_deref() {
             Ok("1") => true,
             Ok("0") => false,
-            _ => !winmac_gpu::wine_darwin(),
+            _ => !silvex_gpu::wine_darwin(),
         };
         if low_guards {
-            winmac_hle::modules::xmem::low_guards::install();
+            silvex_hle::modules::xmem::low_guards::install();
         }
     }
-    let cfg = winmac_core::Config::load()?;
+    let cfg = silvex_core::Config::load()?;
     // Before the import registry is first used: it holds the module only
     // when the host's FidelityFX serves.
-    winmac_hle::modules::fidelityfx::use_host_dir(cfg.fidelityfx_dir.as_deref());
+    silvex_hle::modules::fidelityfx::use_host_dir(cfg.fidelityfx_dir.as_deref());
     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
-    let prepared = winmac_loader::prepare(&original)?;
+    let prepared = silvex_loader::prepare(&original)?;
     let prompt_mode = prompt_mode(|key| std::env::var(key).ok());
     let prompts = playstation_prompts(prompt_mode.as_deref());
     // The user's title profile, checked against this executable before the
-    // image is mapped and any hook placed (winmac_core::profile). Nothing
+    // image is mapped and any hook placed (silvex_core::profile). Nothing
     // reads it yet.
     title_profile(&cfg, &prepared);
     // The defaults of the switches that name the title's shader programs:
@@ -147,7 +147,7 @@ pub fn run(
     match crate::tables::shaders(None) {
         Ok((defaults, origin)) => {
             println!("shader names   the switches' defaults for the title's programs are {origin}");
-            winmac_gpu::title_defaults::give(defaults);
+            silvex_gpu::title_defaults::give(defaults);
         }
         Err(why) => println!("shader names   {why}: the switches that name programs have no default"),
     }
@@ -155,61 +155,61 @@ pub fn run(
     if execute {
         check_startup_archive(&title_dir.join(crate::tables::startup_archive(None).0))?;
     }
-    if winmac_gpu::native_arm64_wine() {
+    if silvex_gpu::native_arm64_wine() {
         println!(
             "wine host      native arm64 ({})",
-            if winmac_gpu::crossarch() { "CrossArch" } else { "FEX" }
+            if silvex_gpu::crossarch() { "CrossArch" } else { "FEX" }
         );
     }
     // Rosetta cannot resume these when they fault partway.
-    let masked = winmac_loader::masked::masked_stores(&prepared.info, &original);
-    println!("masked stores  {}", winmac_loader::masked::summary(&masked));
+    let masked = silvex_loader::masked::masked_stores(&prepared.info, &original);
+    println!("masked stores  {}", silvex_loader::masked::summary(&masked));
     // Under Rosetta, tracking is off unless asked for, and the stores it
-    // cannot resume are patched when it is on (`winmac_gpu::fault_tracking`).
+    // cannot resume are patched when it is on (`silvex_gpu::fault_tracking`).
     println!(
         "fault tracking {}",
-        if winmac_gpu::fault_tracking() {
+        if silvex_gpu::fault_tracking() {
             "on"
-        } else if winmac_gpu::rosetta() {
-            "off (title memory copied whole; WINMAC_FAULT_TRACKING=1 turns it on, which also patches the stores Rosetta cannot resume)"
+        } else if silvex_gpu::rosetta() {
+            "off (title memory copied whole; SVX_FAULT_TRACKING=1 turns it on, which also patches the stores Rosetta cannot resume)"
         } else {
             "off (title memory copied whole)"
         }
     );
     // The file's bytes (the exe's size, 114 MB) are kept only to patch the
     // masked stores after the mapping.
-    let needs_patch = winmac_gpu::stores_need_patching();
-    let requested = std::env::var("WINMAC_PATCH_MASKED").ok();
-    let patching = winmac_loader::masked::choice(requested, needs_patch);
+    let needs_patch = silvex_gpu::stores_need_patching();
+    let requested = std::env::var("SVX_PATCH_MASKED").ok();
+    let patching = silvex_loader::masked::choice(requested, needs_patch);
     let original = patching.is_some().then_some(original);
 
     let images = cfg.cache_subdir("images")?;
-    winmac_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
-    let image = winmac_loader::load(&prepared, &images)?;
+    silvex_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
+    let image = silvex_loader::load(&prepared, &images)?;
     // Mapped: the patched bytes (the exe's size, 114 MB) are not needed.
     drop(prepared);
-    winmac_hle::runtime::set_main_image(image.base());
-    winmac_hle::runtime::set_image_path(image.base(), exe);
+    silvex_hle::runtime::set_main_image(image.base());
+    silvex_hle::runtime::set_image_path(image.base(), exe);
     // Driving keys and direct mouse look (supported build only). No title thread runs yet.
-    let classic = winmac_hle::modules::gameinput::classic_layout();
-    let scene = winmac_loader::scene::wanted() && winmac_gpu::wine_darwin();
+    let classic = silvex_hle::modules::gameinput::classic_layout();
+    let scene = silvex_loader::scene::wanted() && silvex_gpu::wine_darwin();
     if !classic || scene {
         // SAFETY: `image` is the mapped title.
-        unsafe { winmac_hle::modules::title_controls::install(image.base()) };
+        unsafe { silvex_hle::modules::title_controls::install(image.base()) };
     }
-    // A benchmark scene (`WINMAC_BENCHMARK=1` with `WINMAC_SCENE=<file>`; docs/scenes.md). Off unless asked for.
+    // A benchmark scene (`SVX_BENCHMARK=1` with `SVX_SCENE=<file>`; docs/scenes.md). Off unless asked for.
     if scene {
         // SAFETY: the image is mapped and no title thread runs yet.
-        match unsafe { winmac_loader::scene::install(image.base(), image.info()) } {
+        match unsafe { silvex_loader::scene::install(image.base(), image.info()) } {
             Ok(scene) => println!("benchmark      on: scene {} version {}, {} s", scene.id, scene.version, scene.seconds),
             Err(why) => println!("benchmark      not applied: {why}"),
         }
     }
     // mac, diagnostics: every thread's stack while a frame is overdue
-    // (`WINMAC_METAL_HITCH_STACKS` with `WINMAC_METAL_HITCH_MS`; off unless set).
-    winmac_gpu::watch_hitches(winmac_loader::dump_stacks_now);
+    // (`SVX_METAL_HITCH_STACKS` with `SVX_METAL_HITCH_MS`; off unless set).
+    silvex_gpu::watch_hitches(silvex_loader::dump_stacks_now);
     // More recording threads than the title's five (`crate::subrender`;
-    // off unless `WINMAC_SUBRENDER_WORKERS` asks). Before any other
+    // off unless `SVX_SUBRENDER_WORKERS` asks). Before any other
     // patch of the title's code: it aims the title's instructions at moved
     // arrays, and a patch's or a detour's copy of one would not follow.
     crate::subrender::recording_threads(image.base());
@@ -219,36 +219,36 @@ pub fn run(
         image.info().image_base
     );
     // clwb faults under Rosetta and CrossArchitecture.framework, an exception
-    // per write-back loop. `WINMAC_NOP_CLWB=0` turns it off and `1` turns it on
+    // per write-back loop. `SVX_NOP_CLWB=0` turns it off and `1` turns it on
     // elsewhere.
     #[cfg(windows)]
-    if match std::env::var("WINMAC_NOP_CLWB").ok().as_deref() {
+    if match std::env::var("SVX_NOP_CLWB").ok().as_deref() {
         Some("0") => false,
         Some("1") => true,
-        _ => winmac_gpu::rosetta() || winmac_gpu::crossarch(),
+        _ => silvex_gpu::rosetta() || silvex_gpu::crossarch(),
     } {
         println!(
             "clwb loops     {} made NOPs",
-            winmac_loader::nop_clwb_loops(image.base() as u64, image.info())
+            silvex_loader::nop_clwb_loops(image.base() as u64, image.info())
         );
     } else {
         println!("clwb loops     left as they are");
     }
     // The AMD-only instructions Rosetta cannot run, found in the image and translated before the title
-    // starts (winmac_loader::amd_sites); any left are emulated by the crash handler where they trap.
+    // starts (silvex_loader::amd_sites); any left are emulated by the crash handler where they trap.
     #[cfg(windows)]
-    if std::env::var("WINMAC_NATIVE_CLEAR_LOOPS").as_deref() == Ok("1") {
-        let (count, found) = winmac_loader::amd_sites::translate_clear_loops_found(image.base() as usize, image.info());
+    if std::env::var("SVX_NATIVE_CLEAR_LOOPS").as_deref() == Ok("1") {
+        let (count, found) = silvex_loader::amd_sites::translate_clear_loops_found(image.base() as usize, image.info());
         println!("clzero loops   {count} of {} found translated to ordinary stores {}", found.len(), sites(&found));
     }
     #[cfg(windows)]
-    if std::env::var("WINMAC_NATIVE_SSE4A").as_deref() == Ok("1") {
-        let (count, found) = winmac_loader::amd_sites::translate_insertq_found(image.base() as usize, image.info());
+    if std::env::var("SVX_NATIVE_SSE4A").as_deref() == Ok("1") {
+        let (count, found) = silvex_loader::amd_sites::translate_insertq_found(image.base() as usize, image.info());
         println!("insertq        {count} of {} found translated to SSE2 {}", found.len(), sites(&found));
     }
     // The title's hang watchdog off, for world loads from slow storage.
     #[cfg(windows)]
-    if std::env::var_os("WINMAC_NO_HANG_WATCHDOG").is_some_and(|v| v != "0") {
+    if std::env::var_os("SVX_NO_HANG_WATCHDOG").is_some_and(|v| v != "0") {
         // All of them or none: every site is compared before the first is written.
         let (patches, origin) = crate::tables::hang_watchdog(None);
         let size = image.info().size_of_image as usize;
@@ -264,7 +264,7 @@ pub fn run(
             (false, Some((rva, ..))) => println!("hang watchdog  left on: unexpected bytes at +{rva:#x} ({origin})"),
             (false, None) => {
                 for (rva, old, new) in &patches {
-                    if !winmac_loader::patch_code(image.base() as u64, *rva, old, new) {
+                    if !silvex_loader::patch_code(image.base() as u64, *rva, old, new) {
                         println!("hang watchdog  partly off: +{rva:#x} could not be written ({origin})");
                     }
                 }
@@ -273,32 +273,32 @@ pub fn run(
         }
     }
     // Masked stores redone as plain stores Rosetta can resume, so fault
-    // tracking (`WINMAC_FAULT_TRACKING=1`) can run under Rosetta.
+    // tracking (`SVX_FAULT_TRACKING=1`) can run under Rosetta.
     if let (Some(which), Some(original)) = (patching, original) {
-        let wanted = winmac_loader::masked::wanted_from(Some(&which));
+        let wanted = silvex_loader::masked::wanted_from(Some(&which));
         let n =
-            winmac_loader::masked::patch(image.base() as u64, image.info(), &original, &wanted);
+            silvex_loader::masked::patch(image.base() as u64, image.info(), &original, &wanted);
         println!("masked stores  {n} patched to plain stores");
     }
     // Every other 256-bit store of the title split into 128-bit halves, from
     // a list made offline (`cargo xtask wide-stores`): Rosetta cannot resume
     // one that faults in its second page.
     #[cfg(windows)]
-    if let Some(list) = std::env::var_os("WINMAC_PATCH_WIDE").filter(|v| !v.is_empty() && v != "0")
+    if let Some(list) = std::env::var_os("SVX_PATCH_WIDE").filter(|v| !v.is_empty() && v != "0")
     {
         let (n, refused) =
-            winmac_loader::wide::patch(image.base() as u64, std::path::Path::new(&list));
+            silvex_loader::wide::patch(image.base() as u64, std::path::Path::new(&list));
         println!("wide stores    {n} split into 128-bit halves ({refused} refused)");
     }
     // macOS port: the title's stores of descriptor records tell the layer
-    // the slots they write (winmac_loader::descriptor_sites,
-    // winmac_gpu::heap_reports); off unless asked for.
+    // the slots they write (silvex_loader::descriptor_sites,
+    // silvex_gpu::heap_reports); off unless asked for.
     #[cfg(windows)]
-    if winmac_gpu::heap_reports::wanted() {
-        use winmac_loader::descriptor_sites::{MARKS_LEN, SWITCH, Site, apply};
-        const _: () = assert!(MARKS_LEN == winmac_gpu::heap_reports::MARKS_LEN);
-        let form = match winmac_gpu::heap_reports::mode() {
-            winmac_gpu::heap_reports::Mode::Check => "check",
+    if silvex_gpu::heap_reports::wanted() {
+        use silvex_loader::descriptor_sites::{MARKS_LEN, SWITCH, Site, apply};
+        const _: () = assert!(MARKS_LEN == silvex_gpu::heap_reports::MARKS_LEN);
+        let form = match silvex_gpu::heap_reports::mode() {
+            silvex_gpu::heap_reports::Mode::Check => "check",
             _ => "1",
         };
         let size = image.info().size_of_image as usize;
@@ -310,7 +310,7 @@ pub fn run(
                     .collect();
                 // SAFETY: the image stays mapped, nothing of it has run yet, and
                 // the cells are a static.
-                let done = unsafe { apply(image.base(), size, winmac_gpu::heap_reports::marks_address(), &sites) };
+                let done = unsafe { apply(image.base(), size, silvex_gpu::heap_reports::marks_address(), &sites) };
                 match done {
                     Ok(n) => println!(
                         "heap reports   on ({SWITCH}={form}): {n} of {} descriptor record stores of the title tell the layer their slots ({origin}); its memcpy and memmove are bound to tell too",
@@ -329,14 +329,14 @@ pub fn run(
                 (0, 0)
             }
         };
-        winmac_gpu::heap_reports::hooked(image.base(), size, done, wanted);
+        silvex_gpu::heap_reports::hooked(image.base(), size, done, wanted);
     }
     // macOS port: the title's time budget for placing map pieces, made
-    // larger (winmac_loader::map_budget); off unless asked for.
-    if let Some(k) = winmac_loader::map_budget::wanted(std::env::var(winmac_loader::map_budget::SWITCH).ok().as_deref())
+    // larger (silvex_loader::map_budget); off unless asked for.
+    if let Some(k) = silvex_loader::map_budget::wanted(std::env::var(silvex_loader::map_budget::SWITCH).ok().as_deref())
     {
         match crate::tables::map_budget(None) {
-            Ok((table, origin)) => match winmac_loader::map_budget::patch(image.base() as u64, k, &table) {
+            Ok((table, origin)) => match silvex_loader::map_budget::patch(image.base() as u64, k, &table) {
                 Ok(()) => println!(
                     "map budget     on: {} to {} us a frame for placing map pieces (the title's limits times {k}; {origin})",
                     table.lower * k,
@@ -348,11 +348,11 @@ pub fn run(
         }
     }
     // macOS port: the title's mip streaming replaced, streamed texture levels on the card only, under
-    // handles (crate::mips, winmac_gpu::mips); off unless WINMAC_MIPS_ON_CARD asks, and with the native Metal
+    // handles (crate::mips, silvex_gpu::mips); off unless SVX_MIPS_ON_CARD asks, and with the native Metal
     // backend only (the card side is written for it).
     #[cfg(windows)]
     if let Some(stage) = std::env::var(crate::mips::SWITCH).ok().and_then(|v| v.trim().parse::<u32>().ok()).filter(|&s| s > 0) {
-        if std::env::var("WINMAC_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("metal")) {
+        if std::env::var("SVX_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("metal")) {
             match crate::tables::mips(None) {
                 Ok((table, origin)) => match crate::mips::install(image.base(), stage, table) {
                     Ok(()) => println!(
@@ -363,16 +363,16 @@ pub fn run(
                 Err(why) => println!("mips on card   not applied: {why}"),
             }
         } else {
-            println!("mips on card   not applied: it needs WINMAC_GPU=metal");
+            println!("mips on card   not applied: it needs SVX_GPU=metal");
         }
     }
     // macOS port: the layer's allocator in the title's pager's place, an arena and no pool
-    // (crate::pager, winmac_gpu::pager); off unless WINMAC_PAGER_ARENA asks, and only with the mip streaming
+    // (crate::pager, silvex_gpu::pager); off unless SVX_PAGER_ARENA asks, and only with the mip streaming
     // replaced above. With it the stream budget's own detour of the pager's init below is not placed: the
     // allocator lowers the budgets itself.
     #[cfg(windows)]
     let arena = crate::pager::asked() && {
-        let budget = winmac_loader::stream_budget::wanted(std::env::var(winmac_loader::stream_budget::SWITCH).ok().as_deref());
+        let budget = silvex_loader::stream_budget::wanted(std::env::var(silvex_loader::stream_budget::SWITCH).ok().as_deref());
         match crate::tables::pager(None).and_then(|(table, origin)| {
             crate::pager::install(image.base(), budget, table).map(|()| origin).map_err(|why| format!("{why} ({origin})"))
         }) {
@@ -380,9 +380,9 @@ pub fn run(
                 println!("pager arena    on: the title's stream pool is not made; its pager hands out an arena committed in steps of 32 MiB ({origin})");
                 // The arena changes the Metal residency set while the game is played (steps come and go), and macOS
                 // then takes the set's memory out for seconds, the picture black meanwhile, unless residency is asked
-                // for again: the bridge does so every so many ms with WINMAC_METAL_RESIDENCY_KEEP (it reads it itself).
-                if !std::env::var("WINMAC_METAL_RESIDENCY_KEEP").is_ok_and(|v| v.trim().parse::<u32>().is_ok_and(|ms| ms > 1)) {
-                    println!("pager arena    WARNING: set WINMAC_METAL_RESIDENCY_KEEP=250 with it; without, the picture goes black for seconds at a time");
+                // for again: the bridge does so every so many ms with SVX_METAL_RESIDENCY_KEEP (it reads it itself).
+                if !std::env::var("SVX_METAL_RESIDENCY_KEEP").is_ok_and(|v| v.trim().parse::<u32>().is_ok_and(|ms| ms > 1)) {
+                    println!("pager arena    WARNING: set SVX_METAL_RESIDENCY_KEEP=250 with it; without, the picture goes black for seconds at a time");
                 }
                 true
             }
@@ -395,35 +395,35 @@ pub fn run(
     #[cfg(not(windows))]
     let arena = false;
     // macOS port: the title's budget for streamed memory, made smaller
-    // (winmac_loader::stream_budget); off unless asked for.
+    // (silvex_loader::stream_budget); off unless asked for.
     if let Some(bytes) =
-        winmac_loader::stream_budget::wanted(std::env::var(winmac_loader::stream_budget::SWITCH).ok().as_deref()).filter(|_| !arena)
+        silvex_loader::stream_budget::wanted(std::env::var(silvex_loader::stream_budget::SWITCH).ok().as_deref()).filter(|_| !arena)
     {
-        // With WINMAC_STREAM_POOL=1 the title's pager makes its pool for the lowered budget too.
-        let smaller_pool = std::env::var_os(winmac_loader::stream_budget::POOL_SWITCH).is_some_and(|v| v != "0");
+        // With SVX_STREAM_POOL=1 the title's pager makes its pool for the lowered budget too.
+        let smaller_pool = std::env::var_os(silvex_loader::stream_budget::POOL_SWITCH).is_some_and(|v| v != "0");
         match crate::tables::stream_budget(None) {
-            Ok((table, origin)) => match winmac_loader::stream_budget::patch(image.base() as u64, bytes, smaller_pool, &table) {
+            Ok((table, origin)) => match silvex_loader::stream_budget::patch(image.base() as u64, bytes, smaller_pool, &table) {
                 Ok(()) => println!(
                     "stream budget  on: the title's budget for streamed textures and geometry becomes {} MB where its own is higher, set when its graphics start{} ({origin})",
                     bytes >> 20,
-                    if smaller_pool { "; its pager's pool is made for that budget (WINMAC_STREAM_POOL)" } else { "" }
+                    if smaller_pool { "; its pager's pool is made for that budget (SVX_STREAM_POOL)" } else { "" }
                 ),
                 Err(why) => println!("stream budget  not applied: {why} ({origin})"),
             },
             Err(why) => println!("stream budget  not applied: {why}"),
         }
     }
-    // macOS port: how many lamps get a new shadow map in a frame (`WINMAC_LAMP_SHADOWS`); nothing without the switch.
+    // macOS port: how many lamps get a new shadow map in a frame (`SVX_LAMP_SHADOWS`); nothing without the switch.
     // SAFETY: the image is mapped, whole, at its base.
     #[cfg(windows)]
-    unsafe { winmac_gpu::lamps::find(image.base() as usize) };
+    unsafe { silvex_gpu::lamps::find(image.base() as usize) };
     // macOS port: the longest step the title's clamped timers take in a
-    // frame, made longer (winmac_loader::time_step); off unless asked for.
-    if let Ok(asked) = std::env::var(winmac_loader::time_step::SWITCH) {
+    // frame, made longer (silvex_loader::time_step); off unless asked for.
+    if let Ok(asked) = std::env::var(silvex_loader::time_step::SWITCH) {
         match crate::tables::time_step(None) {
             Ok((table, origin)) => {
-                if let Some(seconds) = winmac_loader::time_step::wanted(Some(&asked), &table) {
-                    match winmac_loader::time_step::patch(image.base() as u64, seconds, &table) {
+                if let Some(seconds) = silvex_loader::time_step::wanted(Some(&asked), &table) {
+                    match silvex_loader::time_step::patch(image.base() as u64, seconds, &table) {
                         Ok(step) => println!(
                             "time step      on: the title's clamped timers step up to {step} s a frame (the title's 1/15 s; asked for {seconds}; {origin})"
                         ),
@@ -434,13 +434,13 @@ pub fn run(
             Err(why) => println!("time step      not applied: {why}"),
         }
     }
-    // The title's output size: standard 16:9 display modes use winmac_loader::resolution
-    // (unless WINMAC_ULTRAWIDE is set); arbitrary 16:10 / ultrawide / non-standard sizes
-    // (or WINMAC_ULTRAWIDE=1) use winmac_ultrawide instead so their code caves at 0x05F4_0966
+    // The title's output size: standard 16:9 display modes use silvex_loader::resolution
+    // (unless SVX_ULTRAWIDE is set); arbitrary 16:10 / ultrawide / non-standard sizes
+    // (or SVX_ULTRAWIDE=1) use silvex_ultrawide instead so their code caves at 0x05F4_0966
     // never collide.
-    let ultrawide_env = std::env::var("WINMAC_ULTRAWIDE")
+    let ultrawide_env = std::env::var("SVX_ULTRAWIDE")
         .is_ok_and(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "" | "0" | "off" | "false" | "no"));
-    let output_env = std::env::var(winmac_loader::resolution::SWITCH).ok();
+    let output_env = std::env::var(silvex_loader::resolution::SWITCH).ok();
     let series_s = matches!(console, Console::SeriesS);
     let mut output_size: Option<(u32, u32)> = None;
     // The ultrawide and 16:10 patches are in, at a size they change the upscaler for.
@@ -450,30 +450,30 @@ pub fn run(
             None
         } else {
             crate::tables::resolution(None).ok().and_then(|(table, origin)| {
-                winmac_loader::resolution::wanted(&asked, &table, series_s).ok().map(|size| (table, origin, size))
+                silvex_loader::resolution::wanted(&asked, &table, series_s).ok().map(|size| (table, origin, size))
             })
         };
         if let Some((table, origin, (w, h))) = standard {
-            match winmac_loader::resolution::patch(image.base() as u64, w, h, &table) {
+            match silvex_loader::resolution::patch(image.base() as u64, w, h, &table) {
                 Ok(()) => {
                     output_size = Some((w, h));
                     println!(
                         "resolution     on: the title's output is {w}x{h} ({}, {origin})",
-                        winmac_loader::resolution::SWITCH
+                        silvex_loader::resolution::SWITCH
                     );
-                    if winmac_loader::virtual_ui::wanted(
-                        std::env::var(winmac_loader::virtual_ui::SWITCH).ok().as_deref(),
+                    if silvex_loader::virtual_ui::wanted(
+                        std::env::var(silvex_loader::virtual_ui::SWITCH).ok().as_deref(),
                         (w, h),
                         !series_s,
                     ) {
                         match crate::tables::virtual_ui(None) {
                             Ok((vui_table, vui_origin)) => {
-                                match winmac_loader::virtual_ui::patch(image.base() as u64, w, h, &vui_table) {
+                                match silvex_loader::virtual_ui::patch(image.base() as u64, w, h, &vui_table) {
                                     Ok(()) => println!(
                                         "virtual ui     on: virtual {}x{} UI scaled to {w}x{h} ({}, {vui_origin})",
-                                        winmac_loader::virtual_ui::VIRTUAL_W,
-                                        winmac_loader::virtual_ui::VIRTUAL_H,
-                                        winmac_loader::virtual_ui::SWITCH
+                                        silvex_loader::virtual_ui::VIRTUAL_W,
+                                        silvex_loader::virtual_ui::VIRTUAL_H,
+                                        silvex_loader::virtual_ui::SWITCH
                                     ),
                                     Err(why) => println!("virtual ui     not applied: {why} ({vui_origin})"),
                                 }
@@ -484,8 +484,8 @@ pub fn run(
                 }
                 Err(why) => println!("resolution     not applied: {why} ({origin})"),
             }
-        } else if let Some((w, h)) = winmac_ultrawide::parse_res(&asked) {
-            match winmac_ultrawide::apply_to_image(
+        } else if let Some((w, h)) = silvex_ultrawide::parse_res(&asked) {
+            match silvex_ultrawide::apply_to_image(
                 image.base() as usize,
                 cfg.data_dir.clone(),
                 Some(title_dir.to_path_buf()),
@@ -497,14 +497,14 @@ pub fn run(
                     println!(
                         "resolution     on: the title's output is {w}x{h} via ultrawide/16:10 ({} patches, {})",
                         applied.patch_count,
-                        winmac_loader::resolution::SWITCH
+                        silvex_loader::resolution::SWITCH
                     );
                 }
                 Err(why) => println!("resolution     not applied: {why}"),
             }
         } else {
             match crate::tables::resolution(None) {
-                Ok((table, origin)) => match winmac_loader::resolution::wanted(&asked, &table, series_s) {
+                Ok((table, origin)) => match silvex_loader::resolution::wanted(&asked, &table, series_s) {
                     Ok(_) => unreachable!(),
                     Err(why) => println!("resolution     not applied: {why} ({origin})"),
                 },
@@ -512,7 +512,7 @@ pub fn run(
             }
         }
     } else if ultrawide_env {
-        match winmac_ultrawide::apply_to_image(
+        match silvex_ultrawide::apply_to_image(
             image.base() as usize,
             cfg.data_dir.clone(),
             Some(title_dir.to_path_buf()),
@@ -530,23 +530,23 @@ pub fn run(
             Err(why) => println!("ultrawide      not applied: {why}"),
         }
     }
-    // Opt-in upscaler routing (`WINMAC_UPSCALER`) and flexible render scale
-    // (`WINMAC_RENDER_SCALE`, `WINMAC_RENDER_SIZE`); off unless asked for.
+    // Opt-in upscaler routing (`SVX_UPSCALER`) and flexible render scale
+    // (`SVX_RENDER_SCALE`, `SVX_RENDER_SIZE`); off unless asked for.
     let mut forced_upscaler_kind: Option<u32> = None;
-    if let Ok(asked) = std::env::var(winmac_loader::upscaler::UPSCALER_SWITCH) {
-        match winmac_loader::upscaler::wanted_upscaler(&asked) {
+    if let Ok(asked) = std::env::var(silvex_loader::upscaler::UPSCALER_SWITCH) {
+        match silvex_loader::upscaler::wanted_upscaler(&asked) {
             Ok(kind) => match crate::tables::upscaler(None) {
-                Ok((table, origin)) => match winmac_loader::upscaler::patch_upscaler(
+                Ok((table, origin)) => match silvex_loader::upscaler::patch_upscaler(
                     image.base() as u64,
                     kind,
-                    &if over_ultrawide { winmac_loader::upscaler::over_ultrawide(table) } else { table },
+                    &if over_ultrawide { silvex_loader::upscaler::over_ultrawide(table) } else { table },
                 ) {
                     Ok(()) => {
                         forced_upscaler_kind = Some(kind);
                         let label = if kind == 7 { "FidelityFX" } else { "title's own" };
                         println!(
                             "upscaler       on: forced type {kind} ({label}; {}, {origin})",
-                            winmac_loader::upscaler::UPSCALER_SWITCH
+                            silvex_loader::upscaler::UPSCALER_SWITCH
                         );
                     }
                     Err(why) => println!("upscaler       not applied: {why} ({origin})"),
@@ -558,17 +558,17 @@ pub fn run(
     }
     let mut custom_render_scale = false;
     {
-        let size_env = std::env::var(winmac_loader::upscaler::RENDER_SIZE_SWITCH).ok();
-        let scale_env = std::env::var(winmac_loader::upscaler::RENDER_SCALE_SWITCH).ok();
+        let size_env = std::env::var(silvex_loader::upscaler::RENDER_SIZE_SWITCH).ok();
+        let scale_env = std::env::var(silvex_loader::upscaler::RENDER_SCALE_SWITCH).ok();
         if size_env.is_some() && scale_env.is_some() {
             println!(
                 "render scale   both {} and {} set; {} wins",
-                winmac_loader::upscaler::RENDER_SIZE_SWITCH,
-                winmac_loader::upscaler::RENDER_SCALE_SWITCH,
-                winmac_loader::upscaler::RENDER_SIZE_SWITCH
+                silvex_loader::upscaler::RENDER_SIZE_SWITCH,
+                silvex_loader::upscaler::RENDER_SCALE_SWITCH,
+                silvex_loader::upscaler::RENDER_SIZE_SWITCH
             );
         }
-        if let Some(res) = winmac_loader::upscaler::wanted_render_scale(
+        if let Some(res) = silvex_loader::upscaler::wanted_render_scale(
             size_env.as_deref(),
             scale_env.as_deref(),
             output_size,
@@ -578,12 +578,12 @@ pub fn run(
                 Ok((mut scale, (mut rw, mut rh))) => {
                     if !series_s && forced_upscaler_kind == Some(7) {
                         let (clamped_scale, (crw, crh), clamped) =
-                            winmac_loader::upscaler::clamp_series_x_ffx_scale(scale, output_size);
+                            silvex_loader::upscaler::clamp_series_x_ffx_scale(scale, output_size);
                         if clamped {
                             println!(
                                 "render scale   clamped {scale:.4} ({rw}x{rh}) -> {clamped_scale:.4} ({crw}x{crh}) for Series X FidelityFX render-target pool limit ({}x{})",
-                                winmac_loader::upscaler::MAX_SERIES_X_FFX_RENDER.0,
-                                winmac_loader::upscaler::MAX_SERIES_X_FFX_RENDER.1,
+                                silvex_loader::upscaler::MAX_SERIES_X_FFX_RENDER.0,
+                                silvex_loader::upscaler::MAX_SERIES_X_FFX_RENDER.1,
                             );
                             scale = clamped_scale;
                             rw = crw;
@@ -592,7 +592,7 @@ pub fn run(
                     }
                     match crate::tables::upscaler(None) {
                         Ok((table, origin)) => {
-                            match winmac_loader::upscaler::patch_render_scale(image.base() as u64, scale, &table) {
+                            match silvex_loader::upscaler::patch_render_scale(image.base() as u64, scale, &table) {
                                 Ok(()) => {
                                     custom_render_scale = true;
                                     println!("render scale   on: {scale:.4} ({rw}x{rh}; {origin})");
@@ -607,16 +607,16 @@ pub fn run(
             }
         }
         if !custom_render_scale && !series_s && forced_upscaler_kind == Some(7) {
-            let mode_env = std::env::var("WINMAC_UPSCALER_MODE").ok();
+            let mode_env = std::env::var("SVX_UPSCALER_MODE").ok();
             let (scale, (rw, rh)) =
-                winmac_loader::upscaler::series_x_ffx_default_scale(mode_env.as_deref(), output_size);
+                silvex_loader::upscaler::series_x_ffx_default_scale(mode_env.as_deref(), output_size);
             match crate::tables::upscaler(None) {
                 Ok((table, origin)) => {
-                    match winmac_loader::upscaler::patch_render_scale(image.base() as u64, scale, &table) {
+                    match silvex_loader::upscaler::patch_render_scale(image.base() as u64, scale, &table) {
                         Ok(()) => {
                             custom_render_scale = true;
                             println!(
-                                "render scale   on: {scale:.4} ({rw}x{rh}; Series X FidelityFX default from WINMAC_UPSCALER_MODE, {origin})"
+                                "render scale   on: {scale:.4} ({rw}x{rh}; Series X FidelityFX default from SVX_UPSCALER_MODE, {origin})"
                             );
                         }
                         Err(why) => println!("render scale   not applied: {why} ({origin})"),
@@ -630,8 +630,8 @@ pub fn run(
         match crate::tables::resolution(None) {
             Ok((res_table, origin)) => {
                 let res_table =
-                    if over_ultrawide { winmac_loader::resolution::over_ultrawide(res_table) } else { res_table };
-                if let Err(why) = winmac_loader::resolution::patch_divide_guard(image.base() as u64, &res_table) {
+                    if over_ultrawide { silvex_loader::resolution::over_ultrawide(res_table) } else { res_table };
+                if let Err(why) = silvex_loader::resolution::patch_divide_guard(image.base() as u64, &res_table) {
                     println!("divide guard   not applied: {why} ({origin})");
                 }
             }
@@ -647,7 +647,7 @@ pub fn run(
     // A missing manifest leaves id 0 and no storage quota.
     let manifest =
         std::fs::read_to_string(title_dir.join("MicrosoftGame.config")).unwrap_or_default();
-    let title = winmac_hle::runtime::Title::from_manifest(&manifest);
+    let title = silvex_hle::runtime::Title::from_manifest(&manifest);
     let storage = cfg.data_subdir(&format!("{:08X}/storage", title.id))?;
     println!(
         "title          {:08X}, storage {} ({} MB)",
@@ -656,30 +656,30 @@ pub fn run(
         title.storage_bytes >> 20
     );
     // The console's fixed drives: the package as `G:`, temporary files `T:`.
-    winmac_hle::modules::files::mount_at('G', title_dir);
+    silvex_hle::modules::files::mount_at('G', title_dir);
     let temp = cfg.data_subdir(&format!("{:08X}/temp", title.id))?;
-    winmac_hle::modules::files::mount_at('T', &temp);
-    winmac_hle::runtime::set_title(winmac_hle::runtime::Title { storage, ..title });
-    // The layer's settings and the menu over the game (F10; `winmac_hle::settings`), off unless
-    // `WINMAC_SETTINGS_MENU` asks.
-    if std::env::var("WINMAC_SETTINGS_MENU").is_ok_and(|v| !v.is_empty() && v != "0") {
+    silvex_hle::modules::files::mount_at('T', &temp);
+    silvex_hle::runtime::set_title(silvex_hle::runtime::Title { storage, ..title });
+    // The layer's settings and the menu over the game (F10; `silvex_hle::settings`), off unless
+    // `SVX_SETTINGS_MENU` asks.
+    if std::env::var("SVX_SETTINGS_MENU").is_ok_and(|v| !v.is_empty() && v != "0") {
         // The native Metal backend draws the menu; on the D3D12 host the file alone sets the options.
-        let metal = std::env::var("WINMAC_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("metal"));
+        let metal = std::env::var("SVX_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("metal"));
         if !metal {
-            println!("settings       no menu in this run (it is drawn by WINMAC_GPU=metal): the settings file is read");
+            println!("settings       no menu in this run (it is drawn by SVX_GPU=metal): the settings file is read");
         }
-        winmac_hle::settings::load(winmac_hle::runtime::title().settings_file(), metal);
+        silvex_hle::settings::load(silvex_hle::runtime::title().settings_file(), metal);
     }
-    winmac_hle::console::set(match console {
-        Console::SeriesX => winmac_hle::console::Console::SeriesX,
-        Console::SeriesS => winmac_hle::console::Console::SeriesS,
+    silvex_hle::console::set(match console {
+        Console::SeriesX => silvex_hle::console::Console::SeriesX,
+        Console::SeriesS => silvex_hle::console::Console::SeriesS,
     });
-    println!("console        {}", winmac_hle::console::current().name());
-    let dlls = winmac_loader::load_title_dlls(image.info(), title_dir, &images, &wanted)?;
+    println!("console        {}", silvex_hle::console::current().name());
+    let dlls = silvex_loader::load_title_dlls(image.info(), title_dir, &images, &wanted)?;
     for (name, dll) in &dlls {
         println!("title dll      {name} at {:#x}", dll.base());
-        winmac_hle::runtime::set_image_path(dll.base(), &title_dir.join(name));
-        winmac_gpu::pipeline::note_title_dll(name, dll.base(), dll.info().size_of_image as usize);
+        silvex_hle::runtime::set_image_path(dll.base(), &title_dir.join(name));
+        silvex_gpu::pipeline::note_title_dll(name, dll.base(), dll.info().size_of_image as usize);
     }
     let imported: Vec<&str> = image
         .info()
@@ -691,7 +691,7 @@ pub fn run(
     let absent = absent_title_dlls(&imported, &mapped, &wanted);
     if !absent.is_empty() {
         let message = format!(
-            "{} not in {}, and neither the host nor WinMac provides {}: the package is \
+            "{} not in {}, and neither the host nor Silvex provides {}: the package is \
              incomplete; copy every file of the package next to the executable",
             absent.join(", "),
             title_dir.display(),
@@ -743,9 +743,9 @@ pub fn run(
             Err(e) => println!("DualSense      PadHaptics unavailable ({e})"),
         }
     }
-    if std::env::var("WINMAC_DUALSENSE_MAP").as_deref() == Ok("1")
-        && std::env::var("WINMAC_DUALSENSE").as_deref() == Ok("1")
-        && std::env::var("WINMAC_HOST_PADS").as_deref() != Ok("0")
+    if std::env::var("SVX_DUALSENSE_MAP").as_deref() == Ok("1")
+        && std::env::var("SVX_DUALSENSE").as_deref() == Ok("1")
+        && std::env::var("SVX_HOST_PADS").as_deref() != Ok("0")
     {
         // SAFETY: installation phase as above; every routine's bytes are compared first.
         match unsafe { pad_map::install(&image) } {
@@ -755,8 +755,8 @@ pub fn run(
     }
     // Install the shared renderer once. Explicit Classic layout keeps its original icons.
     if !classic {
-        use winmac_game::prompts::{self, Style, hook};
-        use winmac_hle::modules::gameinput as input;
+        use silvex_game::prompts::{self, Style, hook};
+        use silvex_hle::modules::gameinput as input;
         let mode = prompt_mode.unwrap_or_default();
         let renderer: Option<(Vec<Style>, hook::Pick)> = if prompts && mode == "auto" {
             input::prompts::enable();
@@ -808,14 +808,14 @@ pub fn run(
         println!("not executing (pass --execute to start the title)");
         return Ok(0);
     }
-    // Two races in the title's own code (`WINMAC_RANGE_FIX`, `WINMAC_RAIN_RANGE_FIX`; on unless `0`).
+    // Two races in the title's own code (`SVX_RANGE_FIX`, `SVX_RAIN_RANGE_FIX`; on unless `0`).
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe {
         crate::slot_lock::install(image.base(), image.info().size_of_image as usize);
         crate::rain_volume::install(image.base(), image.info().size_of_image as usize);
     }
-    // Hot functions of the title replaced by quicker ones that do the same (`WINMAC_PATH_TABLE=1`,
-    // `WINMAC_MIXER_FILTER=1`).
+    // Hot functions of the title replaced by quicker ones that do the same (`SVX_PATH_TABLE=1`,
+    // `SVX_MIXER_FILTER=1`).
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe {
         let size = image.info().size_of_image as usize;
@@ -823,20 +823,20 @@ pub fn run(
         crate::mixer_filter::install(image.base(), size);
         crate::mixer_direct::install(image.base(), size);
     }
-    // Four rewrites of hot title code (`WINMAC_HOT_CODE`).
+    // Four rewrites of hot title code (`SVX_HOT_CODE`).
     // SAFETY: the mapped title image; no title thread runs yet.
-    unsafe { winmac_loader::hot_code::install(image.base(), image.info().size_of_image as usize) };
-    // The title's sound output stays open over a short stall (`WINMAC_AUDIO_PATIENCE_MS`).
+    unsafe { silvex_loader::hot_code::install(image.base(), image.info().size_of_image as usize) };
+    // The title's sound output stays open over a short stall (`SVX_AUDIO_PATIENCE_MS`).
     // SAFETY: the mapped title image; no title thread runs yet.
-    unsafe { winmac_hle::modules::audio::patience::install(image.base(), image.info().size_of_image as usize) };
-    // The title's instance table is not emptied under its readers (`WINMAC_HANDLE_FIX=1`), and a lookup in it ends.
+    unsafe { silvex_hle::modules::audio::patience::install(image.base(), image.info().size_of_image as usize) };
+    // The title's instance table is not emptied under its readers (`SVX_HANDLE_FIX=1`), and a lookup in it ends.
     // SAFETY: the mapped title image; no title thread runs yet.
     let lookups_end = unsafe { crate::instance_table::install(image.base(), image.info().size_of_image as usize) };
-    // The small guard of the same lookup (`WINMAC_GUARD_LOOKUP=1`, winmac_loader::probe_guard) patches the same
+    // The small guard of the same lookup (`SVX_GUARD_LOOKUP=1`, silvex_loader::probe_guard) patches the same
     // instructions: only where the fix above is off or could not be placed.
-    if !lookups_end && std::env::var("WINMAC_GUARD_LOOKUP").as_deref() == Ok("1") {
+    if !lookups_end && std::env::var("SVX_GUARD_LOOKUP").as_deref() == Ok("1") {
         match crate::tables::probe_guard(None) {
-            Ok((table, origin)) => match winmac_loader::probe_guard::patch(image.base() as u64, &table) {
+            Ok((table, origin)) => match silvex_loader::probe_guard::patch(image.base() as u64, &table) {
                 Ok(()) => println!(
                     "lookup guard   on: the lookup whose probe loop ends at +{:#x} gives up when its key is absent ({origin})",
                     table.site.0
@@ -852,28 +852,28 @@ pub fn run(
         image.info().size_of_image as usize,
         crate::weather::installed(),
     );
-    // mac (`WINMAC_METAL_RT=1`): the title's calls into its ray-tracing structure
+    // mac (`SVX_METAL_RT=1`): the title's calls into its ray-tracing structure
     // builder are observed.
-    if winmac_hle::bvh::wanted() {
+    if silvex_hle::bvh::wanted() {
         bvh_builder(&image)?;
         crate::hooks::bvh_failures(image.base());
-        // mac (`WINMAC_METAL_RT_FREE=1`): the title's frees of structure memory are observed.
-        if winmac_hle::bvh::frees_wanted() {
+        // mac (`SVX_METAL_RT_FREE=1`): the title's frees of structure memory are observed.
+        if silvex_hle::bvh::frees_wanted() {
             crate::hooks::bvh_memory(image.base());
         }
     }
     if !custom_render_scale {
         crate::hooks::render_mode(image.base(), image.info().size_of_image as usize);
     }
-    // `WINMAC_CROWD_DENSITY`, `WINMAC_TRAFFIC_DENSITY`, `WINMAC_DRAW_SCALE`: nothing is placed with none set.
+    // `SVX_CROWD_DENSITY`, `SVX_TRAFFIC_DENSITY`, `SVX_DRAW_SCALE`: nothing is placed with none set.
     crate::hooks::population(image.base());
     crate::hooks::draw_scale(image.base());
     // `SILVEX_LIVE`: the launcher can change them and the frame-rate limit while the title runs.
-    winmac_hle::live_file::start();
+    silvex_hle::live_file::start();
     // PS5 single-strength rumble split curve (stands by until a PlayStation pad is active).
     // SAFETY: mapped title image, no title thread runs yet.
     unsafe {
-        winmac_loader::ps5_rumble::install(
+        silvex_loader::ps5_rumble::install(
             image.base(),
             image.info().size_of_image as usize,
             false,
@@ -887,19 +887,19 @@ pub fn run(
         image.base(),
         image.info().size_of_image as usize,
     );
-    if std::env::var("WINMAC_PARACHUTE_GUARD").as_deref() == Ok("1") {
-        if winmac_loader::enable_parachute_guard(image.base()) {
-            println!("parachute guard on (WINMAC_PARACHUTE_GUARD=1)");
+    if std::env::var("SVX_PARACHUTE_GUARD").as_deref() == Ok("1") {
+        if silvex_loader::enable_parachute_guard(image.base()) {
+            println!("parachute guard on (SVX_PARACHUTE_GUARD=1)");
         } else {
             println!("parachute guard not applied (unexpected build or bytes)");
         }
     }
     crate::mods::load_mods();
-    winmac_loader::report_crashes();
-    winmac_loader::log_crashes_to(temp.with_file_name("crashes.log"));
-    winmac_hle::runtime::use_console_timers();
+    silvex_loader::report_crashes();
+    silvex_loader::log_crashes_to(temp.with_file_name("crashes.log"));
+    silvex_hle::runtime::use_console_timers();
     // Watches only where the small lookup guard was placed.
-    winmac_loader::probe_guard::watch();
+    silvex_loader::probe_guard::watch();
     #[cfg(feature = "diagnostics")]
     diagnostics(&image, &cfg);
     let late = LateDlls {
@@ -910,21 +910,21 @@ pub fn run(
         mapped: std::sync::Mutex::new(dlls.clone()),
         lock: LoaderLock::default(),
     };
-    winmac_hle::runtime::set_title_dll_loader(Box::new(move |file| {
+    silvex_hle::runtime::set_title_dll_loader(Box::new(move |file| {
         late.load(file, show).map_err(|e| format!("{e:#}"))
     }));
     // macOS port: a sampling profile of the process's threads
-    // (winmac_gpu::profile); off unless WINMAC_TITLE_PROFILE names a file.
+    // (silvex_gpu::profile); off unless SVX_TITLE_PROFILE names a file.
     let titled = std::iter::once((exe_name.as_ref(), image.base(), image.info().size_of_image as usize)).chain(
         dlls.iter().map(|(name, dll)| (name.as_str(), dll.base(), dll.info().size_of_image as usize)),
     );
-    if let Some(line) = winmac_gpu::profile::start(titled) {
+    if let Some(line) = silvex_gpu::profile::start(titled) {
         println!("profile        {line}");
     }
     // SAFETY: imports are bound; from here on we run title code.
     let main = unsafe { Arc::new(image).spawn_main(dlls)? };
     let joined = main.join();
-    winmac_hle::modules::gameinput::stop_dualsense();
+    silvex_hle::modules::gameinput::stop_dualsense();
     let code = joined
         .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
     println!("title exited with {code}");
@@ -969,12 +969,12 @@ fn check_startup_archive(path: &Path) -> Result<()> {
 }
 
 /// Finds the user's title profile for this executable, checks it, keeps it
-/// for the run (`winmac_core::profile::get`) and says what came of it. A
+/// for the run (`silvex_core::profile::get`) and says what came of it. A
 /// profile that cannot be used leaves the title without hooks of its code;
 /// it never stops the run.
 #[cfg(windows)]
-fn title_profile(cfg: &winmac_core::Config, prepared: &winmac_loader::PreparedImage) {
-    use winmac_core::profile::{self, ImageLayout, Outcome, SECTION_EXECUTE, SectionSpan};
+fn title_profile(cfg: &silvex_core::Config, prepared: &silvex_loader::PreparedImage) {
+    use silvex_core::profile::{self, ImageLayout, Outcome, SECTION_EXECUTE, SectionSpan};
     let layout = ImageLayout {
         size_of_image: prepared.info.size_of_image,
         sections: prepared
@@ -1011,17 +1011,17 @@ fn nested_package(path: &Path) -> Option<std::path::PathBuf> {
 /// The debugging aids (README): scheduled stack dumps, watched values and
 /// memory saved on a crash.
 #[cfg(all(windows, feature = "diagnostics"))]
-fn diagnostics(image: &winmac_loader::LoadedImage, cfg: &winmac_core::Config) {
-    winmac_loader::dump_stacks_on_schedule();
-    winmac_hle::modules::audio::capture::start();
+fn diagnostics(image: &silvex_loader::LoadedImage, cfg: &silvex_core::Config) {
+    silvex_loader::dump_stacks_on_schedule();
+    silvex_hle::modules::audio::capture::start();
     watch(image.base(), image.info().size_of_image as usize);
     poke(image.base(), image.info().size_of_image as usize);
-    // Debugging aid: `WINMAC_CRASH_SAVE=<rva>:<len>,...` (hex) writes those
+    // Debugging aid: `SVX_CRASH_SAVE=<rva>:<len>,...` (hex) writes those
     // title ranges to `crash-<rva>.bin` in the cache dir on a crash.
     let size = image.info().size_of_image as usize;
-    let ranges = std::env::var("WINMAC_CRASH_SAVE").unwrap_or_default();
+    let ranges = std::env::var("SVX_CRASH_SAVE").unwrap_or_default();
     let hex = |s: &str| usize::from_str_radix(s.trim().trim_start_matches("0x"), 16).ok();
-    winmac_loader::save_on_crash(
+    silvex_loader::save_on_crash(
         ranges
             .split(',')
             .filter_map(|r| r.split_once(':'))
@@ -1035,11 +1035,11 @@ fn diagnostics(image: &winmac_loader::LoadedImage, cfg: &winmac_core::Config) {
     );
 }
 
-/// Debugging aid: `WINMAC_WATCH=<rva>,...` (hex) logs the u32 at each
+/// Debugging aid: `SVX_WATCH=<rva>,...` (hex) logs the u32 at each
 /// title+rva whenever it changes, polled every 5 ms (an engine's state, say).
 #[cfg(all(windows, feature = "diagnostics"))]
 fn watch(base: usize, size: usize) {
-    let Ok(list) = std::env::var("WINMAC_WATCH") else {
+    let Ok(list) = std::env::var("SVX_WATCH") else {
         return;
     };
     let rvas: Vec<usize> = list
@@ -1063,14 +1063,14 @@ fn watch(base: usize, size: usize) {
     });
 }
 
-/// Debugging aid: `WINMAC_POKE=<rva>:<byte>,...` (hex) writes the byte at
+/// Debugging aid: `SVX_POKE=<rva>:<byte>,...` (hex) writes the byte at
 /// each title+rva twice a second. A title that ends itself when its main
 /// loop has not ticked for a while (the title: 30 s) runs on
 /// through slower frames with its tick flag poked. The address must be
 /// writable title data.
 #[cfg(all(windows, feature = "diagnostics"))]
 fn poke(base: usize, size: usize) {
-    let Ok(list) = std::env::var("WINMAC_POKE") else {
+    let Ok(list) = std::env::var("SVX_POKE") else {
         return;
     };
     let hex = |s: &str| usize::from_str_radix(s.trim().trim_start_matches("0x"), 16).ok();
@@ -1093,8 +1093,8 @@ fn poke(base: usize, size: usize) {
 
 /// DLLs the host or our runtime provide are never taken from the title.
 #[cfg(windows)]
-fn title_dll(host: &winmac_hle::HostPolicy, dll: &str) -> bool {
-    !host.allows(dll) && !winmac_hle::registry().iter().any(|m| m.serves(dll))
+fn title_dll(host: &silvex_hle::HostPolicy, dll: &str) -> bool {
+    !host.allows(dll) && !silvex_hle::registry().iter().any(|m| m.serves(dll))
 }
 
 /// The DLLs among `imported` (the main image's static imports) that must
@@ -1120,12 +1120,12 @@ fn absent_title_dlls(
 /// e.g. The title's upscaler behind its FidelityFX loader.
 #[cfg(windows)]
 struct LateDlls {
-    host: winmac_hle::HostPolicy,
+    host: silvex_hle::HostPolicy,
     title_dir: std::path::PathBuf,
     cache_dir: std::path::PathBuf,
-    policy: winmac_loader::UnimplementedPolicy,
+    policy: silvex_loader::UnimplementedPolicy,
     /// Every title DLL mapped so far, to bind new ones against.
-    mapped: std::sync::Mutex<Vec<(String, winmac_loader::LoadedImage)>>,
+    mapped: std::sync::Mutex<Vec<(String, silvex_loader::LoadedImage)>>,
     lock: LoaderLock,
 }
 
@@ -1138,9 +1138,9 @@ impl LateDlls {
     fn load(
         &self,
         file: &str,
-        show: impl Fn(&str, winmac_loader::BindReport),
+        show: impl Fn(&str, silvex_loader::BindReport),
     ) -> Result<Option<usize>> {
-        use winmac_hle::runtime::{forget_image, image_named, set_image_path};
+        use silvex_hle::runtime::{forget_image, image_named, set_image_path};
         // Waits while another thread initialises a DLL; a `DllMain` that
         // loads another DLL re-enters.
         self.lock.hold(|| {
@@ -1150,18 +1150,18 @@ impl LateDlls {
             let new = {
                 let mut mapped = self.mapped.lock().unwrap_or_else(|e| e.into_inner());
                 let wanted = |dll: &str| title_dll(&self.host, dll) && image_named(dll).is_none();
-                let new = winmac_loader::load_title_dll(
+                let new = silvex_loader::load_title_dll(
                     file,
                     &self.title_dir,
                     &self.cache_dir,
                     &wanted,
                 )?;
-                let hle = winmac_hle::HleResolver::new(self.host.clone());
-                let old = winmac_loader::WithTitleDlls {
+                let hle = silvex_hle::HleResolver::new(self.host.clone());
+                let old = silvex_loader::WithTitleDlls {
                     inner: &hle,
                     dlls: &mapped,
                 };
-                let resolver = winmac_loader::WithTitleDlls {
+                let resolver = silvex_loader::WithTitleDlls {
                     inner: &old,
                     dlls: &new,
                 };
@@ -1172,7 +1172,7 @@ impl LateDlls {
                     );
                     show(name, dll.bind_imports(&resolver, self.policy)?);
                     set_image_path(dll.base(), &self.title_dir.join(name));
-                    winmac_gpu::pipeline::note_title_dll(
+                    silvex_gpu::pipeline::note_title_dll(
                         name,
                         dll.base(),
                         dll.info().size_of_image as usize,
@@ -1245,14 +1245,14 @@ impl LoaderLock {
     }
 }
 
-/// mac (`WINMAC_METAL_RT=1`): the title's calls into the console's
-/// ray-tracing structure builder (`XboxBvhBuilder.dll`) go through `winmac_gpu::bvh`, which
+/// mac (`SVX_METAL_RT=1`): the title's calls into the console's
+/// ray-tracing structure builder (`XboxBvhBuilder.dll`) go through `silvex_gpu::bvh`, which
 /// calls the DLL's own function and reads the same description for a Metal structure. The
 /// DLL's functions still run, and the title's structure memory's two functions
 /// are not detoured. Only if all four imports are there and bound; else no import is touched.
 #[cfg(windows)]
-fn bvh_builder(image: &winmac_loader::LoadedImage) -> Result<()> {
-    use winmac_hle::bvh;
+fn bvh_builder(image: &silvex_loader::LoadedImage) -> Result<()> {
+    use silvex_hle::bvh;
     const DLL: &str = "xboxbvhbuilder";
     let imports = [
         ("?GetRaytracingAccelerationStructurePrebuildInfo@XboxBvhBuilder@@", bvh::prebuild as *const () as usize),
@@ -1273,7 +1273,7 @@ fn bvh_builder(image: &winmac_loader::LoadedImage) -> Result<()> {
         tracing::debug!("hook: {symbol} (Metal structures beside the console's)");
     }
     bvh::now_hooked(console);
-    println!("metal rt       the structure builder's four calls are observed (WINMAC_METAL_RT=1)");
+    println!("metal rt       the structure builder's four calls are observed (SVX_METAL_RT=1)");
     Ok(())
 }
 
@@ -1319,7 +1319,7 @@ mod tests {
 
     #[test]
     fn nested_packages_are_found() {
-        let dir = std::env::temp_dir().join(format!("winmac-nested-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("silvex-nested-{}", std::process::id()));
         let flat = dir.join("appdata0.rpf");
         assert_eq!(super::nested_package(&flat), None);
         std::fs::create_dir_all(dir.join("appdata0")).unwrap();

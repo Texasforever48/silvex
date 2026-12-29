@@ -149,7 +149,7 @@ impl SilentStream {
             changed: Condvar::new(),
         });
         let thread = std::thread::Builder::new()
-            .name("winmac silent audio".into())
+            .name("silvex silent audio".into())
             .spawn({
                 let clock = clock.clone();
                 let event = request.event;
@@ -581,7 +581,7 @@ extern "system" fn CoCreateInstance(
     if wanted {
         // SAFETY: the host stored an owned IMMDeviceEnumerator.
         let native = unsafe { IMMDeviceEnumerator::from_raw(*out) };
-        let mute = std::env::var("WINMAC_SILENT_AUDIO").as_deref() == Ok("1");
+        let mute = std::env::var("SVX_SILENT_AUDIO").as_deref() == Ok("1");
         let routed = route(native, mute, super::steady::on());
         // SAFETY: as above.
         unsafe { *out = routed.into_raw() };

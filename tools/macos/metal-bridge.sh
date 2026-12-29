@@ -1,8 +1,8 @@
 #!/bin/sh
 # tools/macos/metal-bridge.sh OUTPUT_DIR WINDOWS_CC
-# Use the llvm-mingw clang for WINMAC_BRIDGE_ARCH (default x86_64), or none to skip the Wine stub.
+# Use the llvm-mingw clang for SVX_BRIDGE_ARCH (default x86_64), or none to skip the Wine stub.
 # See crates/silvex-gpu/src/metal/bridge.rs for DLL lookup and the shared ABI.
-# WinMac loads the stub from WINMAC_METAL_DLL or beside winmac.exe.
+# WinMac loads the stub from SVX_METAL_DLL or beside silvex.exe.
 set -e
 out="$1"
 cc="$2"
@@ -23,11 +23,11 @@ if [ "${3:-}" = --test-dualsense ]; then
     [ "$out" = target/metal-dualsense-test ] || exit 2
     controller="$bridge/test-dualsense-wine.m"
 fi
-bridge_arch="${WINMAC_BRIDGE_ARCH:-x86_64}"
+bridge_arch="${SVX_BRIDGE_ARCH:-x86_64}"
 case "$bridge_arch" in
     arm64|aarch64)
         clang_arch="arm64"
-        # Its only bridge, so it has the speaker (closed without WINMAC_DUALSENSE_SPEAKER=1).
+        # Its only bridge, so it has the speaker (closed without SVX_DUALSENSE_SPEAKER=1).
         usb_flags="$usb_flags -DWM_USB_SPEAKER"
         unix_dir="aarch64-unix"
         win_dir="aarch64-windows"
@@ -38,7 +38,7 @@ case "$bridge_arch" in
         win_dir="x86_64-windows"
         ;;
     *)
-        echo "unsupported WINMAC_BRIDGE_ARCH: $bridge_arch (expected x86_64 or arm64)" >&2
+        echo "unsupported SVX_BRIDGE_ARCH: $bridge_arch (expected x86_64 or arm64)" >&2
         exit 2
         ;;
 esac
@@ -52,36 +52,36 @@ if ! /usr/bin/clang -arch arm64 -mmacosx-version-min=15.0 -O2 -fobjc-arc -Wall -
     rm -f "$guard"
     echo "Temporary DualSense volume is unavailable for $out. Continuing without it." >&2
 fi
-so="$out/$unix_dir/winmac_metal.so"
-dylib="$out/arm64-unix/winmac_metal.dylib"
-dll="$out/$win_dir/winmac_metal.dll"
+so="$out/$unix_dir/silvex_metal.so"
+dylib="$out/arm64-unix/silvex_metal.dylib"
+dll="$out/$win_dir/silvex_metal.dll"
 # Keep final basenames inside a temp directory so PE export tables (emitted
-# on ARM64EC) record `winmac_metal.dll` rather than a temp suffix, which
+# on ARM64EC) record `silvex_metal.dll` rather than a temp suffix, which
 # Wine 12's find_builtin_dll matches when binding the Unix library.
 tmp_dir=$(mktemp -d "$out/bridge.tmp.XXXXXX")
-bridge_src="$tmp_dir/winmac_metal_bridge.m"
-so_tmp="$tmp_dir/winmac_metal.so"
-dll_tmp="$tmp_dir/winmac_metal.dll"
+bridge_src="$tmp_dir/silvex_metal_bridge.m"
+so_tmp="$tmp_dir/silvex_metal.so"
+dll_tmp="$tmp_dir/silvex_metal.dll"
 trap 'rm -rf "$tmp_dir"' EXIT
 
-# The optional native FSR 4 adapter (WINMAC_BUILD_FSR4=1, tools/macos/fsr4) targets macOS 26. The standard build
+# The optional native FSR 4 adapter (SVX_BUILD_FSR4=1, tools/macos/fsr4) targets macOS 26. The standard build
 # does not require that SDK, a model or the C++ runtime.
 set -- -mmacosx-version-min=15.0
-if [ "${WINMAC_BUILD_FSR4:-0}" = 1 ]; then
+if [ "${SVX_BUILD_FSR4:-0}" = 1 ]; then
     # The optional FSR bridge replaces the whole Metal library. Include
     # the same opt-in speaker path so changing upscalers keeps wired audio.
     usb_flags="$usb_flags -DWM_USB_SPEAKER"
     fsr_src="$(cd "$(dirname "$0")" && pwd)/fsr4"
     fsr_dir="$out/fsr4"
     mkdir -p "$fsr_dir"
-    WINMAC_BRIDGE_ARCH="$clang_arch" sh "$fsr_src/build.sh" "${WINMAC_FSR4_ROOT:-$HOME/Library/Application Support/fsr4-native-macos}" "$fsr_dir/winmac_fsr4.o"
-    set -- -mmacosx-version-min=26.0 -DWINMAC_HAVE_FSR4=1 -I"$fsr_dir" -x none "$fsr_dir/winmac_fsr4.o" -lc++
+    SVX_BRIDGE_ARCH="$clang_arch" sh "$fsr_src/build.sh" "${SVX_FSR4_ROOT:-$HOME/Library/Application Support/fsr4-native-macos}" "$fsr_dir/silvex_fsr4.o"
+    set -- -mmacosx-version-min=26.0 -DSVX_HAVE_FSR4=1 -I"$fsr_dir" -x none "$fsr_dir/silvex_fsr4.o" -lc++
 fi
 
 # The launcher needs the same family before the title chooses its output size.
-cat > "$out/winmac-family.h" <<'HEADER'
+cat > "$out/silvex-family.h" <<'HEADER'
 #import <Metal/Metal.h>
-static int winmac_family(id<MTLDevice> gpu)
+static int silvex_family(id<MTLDevice> gpu)
 {
     if (!gpu) return 0;
     for (int family = 1010; family >= 1001; --family)
@@ -89,43 +89,43 @@ static int winmac_family(id<MTLDevice> gpu)
     return 0;
 }
 HEADER
-/usr/bin/clang -O2 -fobjc-arc -include "$out/winmac-family.h" -x objective-c - \
+/usr/bin/clang -O2 -fobjc-arc -include "$out/silvex-family.h" -x objective-c - \
     -framework Metal -framework Foundation -o "$out/gpu-family" <<'PROBE'
 #include <stdio.h>
 int main(void) {
-    @autoreleasepool { printf("%d\n", winmac_family(MTLCreateSystemDefaultDevice())); }
+    @autoreleasepool { printf("%d\n", silvex_family(MTLCreateSystemDefaultDevice())); }
     return 0;
 }
 PROBE
 
 if [ "$clang_arch" = x86_64 ]; then
     /usr/bin/clang -arch x86_64 -mmacosx-version-min=15.0 -O3 -g \
-        -Wall -Wno-unused-function -o "$out/x86_64-unix/winmac-msc-worker" \
+        -Wall -Wno-unused-function -o "$out/x86_64-unix/silvex-msc-worker" \
         "$bridge/msc-worker.c" -lpthread
-    codesign -s - -f "$out/x86_64-unix/winmac-msc-worker" 2>/dev/null
+    codesign -s - -f "$out/x86_64-unix/silvex-msc-worker" 2>/dev/null
 fi
 
 cat > "$bridge_src" <<'OBJC'
-// The unix side of WinMac's Metal backend.
+// The unix side of Silvex's Metal backend.
 // Wine calls on a 1 MiB Unix stack. We read PE buffers in place and return retained
 // object pointers as handles until the PE side calls release.
 #import <AppKit/AppKit.h>
 #include "dualsense.h"
 #import <Metal/Metal.h>
 #import <MetalFX/MetalFX.h>
-#ifdef WINMAC_HAVE_FSR4
-#include "winmac_fsr4.h"
+#ifdef SVX_HAVE_FSR4
+#include "silvex_fsr4.h"
 #endif
 #if __has_include(<MetalFX/MTLFXFrameInterpolator.h>)
-#define WINMAC_HAVE_MFX_FG 1
+#define SVX_HAVE_MFX_FG 1
 #else
-#define WINMAC_HAVE_MFX_FG 0
+#define SVX_HAVE_MFX_FG 0
 #endif
-#ifndef WINMAC_HAVE_MTL4
+#ifndef SVX_HAVE_MTL4
 #if __has_include(<Metal/MTL4Compiler.h>)
-#define WINMAC_HAVE_MTL4 1
+#define SVX_HAVE_MTL4 1
 #else
-#define WINMAC_HAVE_MTL4 0
+#define SVX_HAVE_MTL4 0
 #endif
 #endif
 #import <objc/message.h>
@@ -174,7 +174,7 @@ static id<MTLSharedEvent> event;
 // encoder waits for this fence when it starts and updates it when it ends,
 // which keeps all work on the queue in order (to be relaxed later).
 static id<MTLFence> fence;
-// WINMAC_METALFX_FG: MetalFX frame interpolation is on and this Mac has it.
+// SVX_METALFX_FG: MetalFX frame interpolation is on and this Mac has it.
 static int mfx_fg_enabled;
 // Immutable after device setup. Pipeline creation can run on worker threads.
 static BOOL fg_project_enabled;
@@ -190,8 +190,8 @@ static BOOL fg_ui_split_env(BOOL proj, const char *uopt)
     if (!uopt || !uopt[0]) return NO;
     return strcmp(uopt, "1") == 0 || strcasecmp(uopt, "on") == 0 || strcasecmp(uopt, "true") == 0;
 }
-#ifdef WINMAC_HAVE_FSR4
-// mac: WINMAC_FSR4=1 or 412 (in a bridge built with WINMAC_BUILD_FSR4=1): FSR 4.1.2 INT8 Lite upscales in MetalFX
+#ifdef SVX_HAVE_FSR4
+// mac: SVX_FSR4=1 or 412 (in a bridge built with SVX_BUILD_FSR4=1): FSR 4.1.2 INT8 Lite upscales in MetalFX
 // temporal's place, from the same color, depth, motion and jitter (tools/macos/fsr4/README.md). Runtime opt-in is
 // separate from build support. A frame the adapter refuses goes to MetalFX temporal as before.
 static _Atomic int fsr4_failed;
@@ -201,7 +201,7 @@ static int fsr4_requested(void)
     static dispatch_once_t once;
     static int wanted;
     dispatch_once(&once, ^{
-        const char *e = getenv("WINMAC_FSR4");
+        const char *e = getenv("SVX_FSR4");
         wanted = e && (!strcmp(e, "1") || !strcmp(e, "412"));
     });
     return wanted;
@@ -224,16 +224,16 @@ static u64 last_serial;
 // PE memory: the last serial the GPU finished, and how many command buffers
 // ended in an error.
 static _Atomic u64 *completion_word;
-// WINMAC_METAL_CPU_TIMES=1: GPU busy time and the idle gaps between one command buffer's end and the next one's start.
+// SVX_METAL_CPU_TIMES=1: GPU busy time and the idle gaps between one command buffer's end and the next one's start.
 static os_unfair_lock gap_lock = OS_UNFAIR_LOCK_INIT;
 static double gap_last_end;
 static _Atomic u64 gap_busy_ns, gap_idle_ns, gap_big_ns, gap_big_n, gap_cbs, gap_late_ns;
 static _Atomic u64 scratch_skips, scratch_saved;
-// Barriers the title asked for inside compute encoders: sent / left out (WINMAC_METAL_SERIAL_NO_BARRIER), and dispatches.
+// Barriers the title asked for inside compute encoders: sent / left out (SVX_METAL_SERIAL_NO_BARRIER), and dispatches.
 static _Atomic u64 bar_sent, bar_skipped, disp_n;
-// Barriers the bridge sent of itself at a change of pipeline (WINMAC_METAL_SERIAL_COMPUTE=pipeline or direct).
+// Barriers the bridge sent of itself at a change of pipeline (SVX_METAL_SERIAL_COMPUTE=pipeline or direct).
 static _Atomic u64 bar_auto;
-// Indirect compute dispatches run from the title's own arguments (WINMAC_METAL_DIRECT_INDIRECT_COMPUTE), those run from
+// Indirect compute dispatches run from the title's own arguments (SVX_METAL_DIRECT_INDIRECT_COMPUTE), those run from
 // clamped copies, the clamp dispatches made for them, and the encoders ended for a direct one (`=2`).
 static _Atomic u64 ind_direct, ind_clamped, ind_clamp_batches, ind_direct_splits, ind_switch_splits;
 // Render passes that follow one another with nothing between: all / same targets / same targets and no clear (one pass would do).
@@ -242,7 +242,7 @@ static _Atomic u64 bp_pairs, bp_same, bp_merge, bp_bar, bp_passes;
 static _Atomic u64 bp_bar_same, bp_bar_merge;
 // Encoders made, and the blit-type commands behind the blit ones.
 static _Atomic u64 enc_compute, enc_blit, cmd_copy, cmd_fill, cmd_upload, cmd_copytex, cmd_download, cmd_clearuav;
-// WINMAC_METAL_TIMELINE=1: every 20 s the last 40 command buffers (commit, GPU start and end, completed handler) and the
+// SVX_METAL_TIMELINE=1: every 20 s the last 40 command buffers (commit, GPU start and end, completed handler) and the
 // presents between them, in ms from the first commit: where a frame waits.
 struct tl_ev { u64 serial; double commit, gs, ge, hdl; unsigned ne_c, nd, ne_r, ndraw; };
 static struct tl_ev tl_ring[64];
@@ -262,7 +262,7 @@ static double tl_now(void)
 static int tl_on(void)
 {
     static int on = -1;
-    if (on < 0) on = getenv("WINMAC_METAL_TIMELINE") != NULL;
+    if (on < 0) on = getenv("SVX_METAL_TIMELINE") != NULL;
     return on;
 }
 static void tl_dump(void)
@@ -274,9 +274,9 @@ static void tl_dump(void)
         double prev = i ? tl_ring[(first + i - 1) % 64].commit : t0 - 1;
         for (unsigned k = 0; k < 32 && k < tl_phead; k++) {
             double pt = tl_pres[k];
-            if (pt > prev && pt <= e->commit) fprintf(stderr, "winmac_metal: timeline PRESENT +%.2f\n", (pt - t0) * 1e3);
+            if (pt > prev && pt <= e->commit) fprintf(stderr, "silvex_metal: timeline PRESENT +%.2f\n", (pt - t0) * 1e3);
         }
-        fprintf(stderr, "winmac_metal: timeline s%llu commit +%.2f gpu +%.2f..+%.2f (%.2f ms) handler +%.2f | %u compute enc %u dispatches, %u passes %u draws\n", e->serial,
+        fprintf(stderr, "silvex_metal: timeline s%llu commit +%.2f gpu +%.2f..+%.2f (%.2f ms) handler +%.2f | %u compute enc %u dispatches, %u passes %u draws\n", e->serial,
                 (e->commit - t0) * 1e3, (e->gs - t0) * 1e3, (e->ge - t0) * 1e3, (e->ge - e->gs) * 1e3, (e->hdl - t0) * 1e3, e->ne_c, e->nd, e->ne_r, e->ndraw);
     }
 }
@@ -316,7 +316,7 @@ static double pool_gib(NSMutableArray<id<MTLHeap>> *pool, int *n, double *used)
 }
 
 // GPU memory and residency summary, reported on GPU errors and refused wraps.
-// The alias pool's placement heaps alive now and their bytes (entry 21; WINMAC_METAL_ALIAS_SHARE).
+// The alias pool's placement heaps alive now and their bytes (entry 21; SVX_METAL_ALIAS_SHARE).
 static _Atomic long long placed_heaps, placed_heap_bytes;
 static id<MTLBuffer> rt_diag_buf;
 static void say_memory(const char *when)
@@ -329,32 +329,32 @@ static void say_memory(const char *when)
     os_unfair_lock_lock(&buf_heap_lock);
     gb = pool_gib(buf_heaps, &nb, &ub);
     os_unfair_lock_unlock(&buf_heap_lock);
-    fprintf(stderr, "winmac_metal: by kind: wraps %.2f GiB, buffers %.2f GiB, textures %.2f GiB, tex heaps %d (%.2f GiB, %.2f used), rt heaps %d (%.2f GiB, %.2f used), buf heaps %d (%.2f GiB, %.2f used)\n",
+    fprintf(stderr, "silvex_metal: by kind: wraps %.2f GiB, buffers %.2f GiB, textures %.2f GiB, tex heaps %d (%.2f GiB, %.2f used), rt heaps %d (%.2f GiB, %.2f used), buf heaps %d (%.2f GiB, %.2f used)\n",
             mem_wrap / 1073741824.0, mem_buf / 1073741824.0, mem_tex / 1073741824.0, nt, gt, ut, nr, gr, ur, nb, gb, ub);
     if (atomic_load(&placed_heaps))
-        fprintf(stderr, "winmac_metal: alias pool heaps %lld (%.2f GiB)\n", atomic_load(&placed_heaps), atomic_load(&placed_heap_bytes) / 1073741824.0);
+        fprintf(stderr, "silvex_metal: alias pool heaps %lld (%.2f GiB)\n", atomic_load(&placed_heaps), atomic_load(&placed_heap_bytes) / 1073741824.0);
     os_unfair_lock_lock(&residency_lock);
     u64 resident = residency.allocatedSize, count = residency.allocationCount;
     os_unfair_lock_unlock(&residency_lock);
-    fprintf(stderr, "winmac_metal: memory at %s: device %.1f GiB allocated of %.1f GiB working set; residency set %.1f GiB in %llu allocations\n",
+    fprintf(stderr, "silvex_metal: memory at %s: device %.1f GiB allocated of %.1f GiB working set; residency set %.1f GiB in %llu allocations\n",
             when, device.currentAllocatedSize / 1073741824.0, device.recommendedMaxWorkingSetSize / 1073741824.0,
             resident / 1073741824.0, count);
     if (rt_diag_buf) {
         const uint32_t *rd = (const uint32_t *)rt_diag_buf.contents;
         if (rd[0] || rd[1] || rd[2] || rd[3] || rd[4] || rd[5]) {
-            fprintf(stderr, "winmac_metal: rt sanitize (total): plain16_oob=%u plain32_oob=%u bad_quant=%u packed_oob=%u bad_float3=%u bad_tri_inf_huge=%u\n",
+            fprintf(stderr, "silvex_metal: rt sanitize (total): plain16_oob=%u plain32_oob=%u bad_quant=%u packed_oob=%u bad_float3=%u bad_tri_inf_huge=%u\n",
                     rd[0], rd[1], rd[2], rd[3], rd[4], rd[5]);
         }
     }
 }
 
-// WINMAC_METAL_CPU_TIMES=1: time spent waiting for the residency lock and adding in make_resident, and committing the set in submit.
+// SVX_METAL_CPU_TIMES=1: time spent waiting for the residency lock and adding in make_resident, and committing the set in submit.
 static _Atomic u64 rs_ns[4], rs_n[4];
 static int ct_on(void)
 {
     static dispatch_once_t once;
     static int on;
-    dispatch_once(&once, ^{ on = getenv("WINMAC_METAL_CPU_TIMES") != NULL; });
+    dispatch_once(&once, ^{ on = getenv("SVX_METAL_CPU_TIMES") != NULL; });
     return on;
 }
 
@@ -383,7 +383,7 @@ static BOOL spacing_enabled(void)
     static dispatch_once_t once;
     static BOOL on;
     dispatch_once(&once, ^{
-        const char *v = getenv("WINMAC_METALFX_FG_SPACING");
+        const char *v = getenv("SVX_METALFX_FG_SPACING");
         on = v && !strcmp(v, "1");
     });
     return on;
@@ -409,14 +409,14 @@ static double spacing_pair(id<MTLDrawable> generated, id<MTLDrawable> real, u64 
     [real addPresentedHandler:^(id<MTLDrawable> d) { sample(d.presentedTime, YES); }];
     return delay;
 }
-// WINMAC_METAL_ASYNC_RESIDENCY=1: new allocations are committed to the residency set by a background thread about 2 ms after
+// SVX_METAL_ASYNC_RESIDENCY=1: new allocations are committed to the residency set by a background thread about 2 ms after
 // they were added (several adds share one commit), so submit usually finds the set committed. A commit costs per added
 // allocation (about 0.35 ms for wrapped memory in the 160-185 s scene change of the boat run) and ran on the submit
 // thread with the residency lock held. Off by default.
-// WINMAC_METAL_RESIDENCY_QUEUE=1: threads that add or remove an allocation put it on a pending list under a lock of
+// SVX_METAL_RESIDENCY_QUEUE=1: threads that add or remove an allocation put it on a pending list under a lock of
 // its own instead of taking the residency lock, which a commit holds for as long as it runs. In the city streaming
 // bursts of a 24 GB M5 Pro, commits held it 775 ms in 5 s and the threads mapping new title memory waited 692 ms on
-// it (46 ms in smooth windows). Whoever commits (submit, or the worker with WINMAC_METAL_ASYNC_RESIDENCY=1) moves
+// it (46 ms in smooth windows). Whoever commits (submit, or the worker with SVX_METAL_ASYNC_RESIDENCY=1) moves
 // the pending changes into the set first, with the residency lock held, so a submission still finds every allocation
 // added before it. An allocation removed before its add was moved is simply dropped from the list. Off by default.
 static os_unfair_lock pend_lock = OS_UNFAIR_LOCK_INIT;
@@ -425,23 +425,23 @@ static NSMutableArray *pend_remove;
 static int res_queue_on(void)
 {
     static int on = -1;
-    if (on < 0) { const char *e = getenv("WINMAC_METAL_RESIDENCY_QUEUE"); on = e && strcmp(e, "1") == 0; }
+    if (on < 0) { const char *e = getenv("SVX_METAL_RESIDENCY_QUEUE"); on = e && strcmp(e, "1") == 0; }
     return on;
 }
-// WINMAC_METAL_HITCH_MS set: what the commit that follows a drain takes in (allocations added, their bytes,
+// SVX_METAL_HITCH_MS set: what the commit that follows a drain takes in (allocations added, their bytes,
 // allocations removed), for the line a commit of 20 ms or more writes (commit_took).
 static unsigned long drained_adds, drained_removes; static unsigned long long drained_bytes;
-// With WINMAC_METAL_COMMIT_LOG=1 too: the submissions the GPU has not finished, and when the last was handed over and
+// With SVX_METAL_COMMIT_LOG=1 too: the submissions the GPU has not finished, and when the last was handed over and
 // the last finished, as a commit begins (whether the long commits are the ones that meet GPU work).
 static _Atomic int cb_inflight; static _Atomic u64 cb_last_commit_ns, cb_last_done_ns;
 static int began_inflight; static u64 began_since_commit, began_since_done;
 static int commit_lines_on(void)
 {
     static int on = -1;
-    if (on < 0) { const char *e = getenv("WINMAC_METAL_HITCH_MS"); on = e && atoi(e) > 0; }
+    if (on < 0) { const char *e = getenv("SVX_METAL_HITCH_MS"); on = e && atoi(e) > 0; }
     return on;
 }
-// WINMAC_METAL_RESIDENCY_KEEP=1: the set is asked to be resident again after each commit, and with a number of
+// SVX_METAL_RESIDENCY_KEEP=1: the set is asked to be resident again after each commit, and with a number of
 // milliseconds above 1 also by a thread of its own that often. The one request at init was made of an empty set.
 // macOS's GPU driver has a collector of wired memory (sysctl iogpu.disable_wired_collector, iogpu.wired_lwm_mb): above
 // its low water mark each submission's prepare tries to free wired memory (the kernel log's "FAILED To Free" lines,
@@ -450,17 +450,17 @@ static int commit_lines_on(void)
 static int keep_ms(void)
 {
     static int ms = -1;
-    if (ms < 0) { const char *e = getenv("WINMAC_METAL_RESIDENCY_KEEP"); ms = e ? atoi(e) : 0; if (ms < 0) ms = 0; }
+    if (ms < 0) { const char *e = getenv("SVX_METAL_RESIDENCY_KEEP"); ms = e ? atoi(e) : 0; if (ms < 0) ms = 0; }
     return ms;
 }
-// WINMAC_METAL_RESIDENCY_DETACH=1: the set is not attached to the queue; it is asked to be resident after each of
+// SVX_METAL_RESIDENCY_DETACH=1: the set is not attached to the queue; it is asked to be resident after each of
 // its commits instead. The driver's prepare of a submission tries to free wired memory when what is wired plus what
 // the submission requires passes its limit (17.8 GiB on a 24 GB Mac), and with the set attached every submission
 // requires all of it, wired or not: from 8.9 GiB in the set on, that is every submission. Off by default.
 static int detach_on(void)
 {
     static int on = -1;
-    if (on < 0) { const char *e = getenv("WINMAC_METAL_RESIDENCY_DETACH"); on = e && strcmp(e, "0") != 0; }
+    if (on < 0) { const char *e = getenv("SVX_METAL_RESIDENCY_DETACH"); on = e && strcmp(e, "0") != 0; }
     return on;
 }
 static _Atomic u64 keep_ns, keep_n, keep_worst;
@@ -473,12 +473,12 @@ static void keep_resident(void)
     atomic_fetch_add(&keep_ns, d); atomic_fetch_add(&keep_n, 1);
     u64 w = atomic_load(&keep_worst);
     while (d > w && !atomic_compare_exchange_weak(&keep_worst, &w, d)) {}
-    if (commit_lines_on() && d >= 20000000ull) fprintf(stderr, "winmac_metal: residency request %.0f ms\n", d / 1e6);
+    if (commit_lines_on() && d >= 20000000ull) fprintf(stderr, "silvex_metal: residency request %.0f ms\n", d / 1e6);
 }
 static void *keep_worker(void *arg)
 {
     (void)arg;
-    pthread_setname_np("winmac-resident");
+    pthread_setname_np("silvex-resident");
     u64 said = now_ns();
     for (;;) {
         usleep((useconds_t)keep_ms() * 1000);
@@ -490,7 +490,7 @@ static void *keep_worker(void *arg)
         if (commit_lines_on() && now_ns() - said > 5000000000ull) {
             said = now_ns();
             u64 n = atomic_exchange(&keep_n, 0), ns = atomic_exchange(&keep_ns, 0), w = atomic_exchange(&keep_worst, 0);
-            fprintf(stderr, "winmac_metal: residency requests (5 s): %llu, %.1f ms in all, longest %.1f ms\n", n, ns / 1e6, w / 1e6);
+            fprintf(stderr, "silvex_metal: residency requests (5 s): %llu, %.1f ms in all, longest %.1f ms\n", n, ns / 1e6, w / 1e6);
         }
     }
     return NULL;
@@ -510,15 +510,15 @@ static void commit_took(u64 began, const char *where)
 {
     if (!commit_lines_on()) return;
     u64 ns = now_ns() - began;
-    // WINMAC_METAL_COMMIT_LOG=1: every commit, in a short form (ms, added, their KiB, removed, in the set, s or b).
+    // SVX_METAL_COMMIT_LOG=1: every commit, in a short form (ms, added, their KiB, removed, in the set, s or b).
     static int all = -1;
-    if (all < 0) all = getenv("WINMAC_METAL_COMMIT_LOG") != NULL;
+    if (all < 0) all = getenv("SVX_METAL_COMMIT_LOG") != NULL;
     if (all)
-        fprintf(stderr, "winmac_metal: rc %.2f %lu %llu %lu %lu %c %d %.1f %.1f %d %.2f\n", ns / 1e6, drained_adds, drained_bytes >> 10, drained_removes,
+        fprintf(stderr, "silvex_metal: rc %.2f %lu %llu %lu %lu %c %d %.1f %.1f %d %.2f\n", ns / 1e6, drained_adds, drained_bytes >> 10, drained_removes,
                 (unsigned long)residency.allocationCount, where[0], began_inflight, began_since_commit / 1e6, began_since_done / 1e6,
                 atomic_load(&cb_inflight), tl_now() * 1e3);
     if (ns >= 20000000ull)
-        fprintf(stderr, "winmac_metal: residency commit %.0f ms (%s): %lu added (%.1f MiB), %lu removed, %lu in the set\n", ns / 1e6, where,
+        fprintf(stderr, "silvex_metal: residency commit %.0f ms (%s): %lu added (%.1f MiB), %lu removed, %lu in the set\n", ns / 1e6, where,
                 drained_adds, drained_bytes / 1048576.0, drained_removes, (unsigned long)residency.allocationCount);
     drained_adds = drained_removes = 0; drained_bytes = 0;
 }
@@ -564,7 +564,7 @@ static _Atomic int res_pending, res_ready;
 static void *res_worker(void *arg)
 {
     (void)arg;
-    pthread_setname_np("winmac-residency");
+    pthread_setname_np("silvex-residency");
     for (;;) {
         dispatch_semaphore_wait(res_sem, DISPATCH_TIME_FOREVER);
         usleep(2000);
@@ -589,7 +589,7 @@ static void *res_worker(void *arg)
 static void res_kick(void)
 {
     static int async = -1;
-    if (async < 0) { const char *e = getenv("WINMAC_METAL_ASYNC_RESIDENCY"); async = e && strcmp(e, "0") != 0; }
+    if (async < 0) { const char *e = getenv("SVX_METAL_ASYNC_RESIDENCY"); async = e && strcmp(e, "0") != 0; }
     if (!async) return;
     if (atomic_exchange(&res_pending, 1)) return;
     static _Atomic int started;
@@ -633,11 +633,11 @@ static void make_resident(id<MTLAllocation> allocation)
 
 static int native_lod_bias_on(void)
 {
-#if WINMAC_HAVE_MTL4
+#if SVX_HAVE_MTL4
     static int v = -1;
     if (v < 0) {
         if (@available(macOS 26.0, *)) {
-            const char *e = getenv("WINMAC_METAL_NATIVE_LOD_BIAS");
+            const char *e = getenv("SVX_METAL_NATIVE_LOD_BIAS");
             v = (e && e[0]) ? (strcmp(e, "0") != 0) : (gpu_family >= 1010 ? 1 : 0);
         } else {
             v = 0;
@@ -675,13 +675,13 @@ static NTSTATUS init(void *p)
             a->abi = ABI;
             return 0;
         }
-        // WINMAC_METAL_NO_APP_NAP=1: a process activity for the game's process (App Nap off for it alone, not a system
+        // SVX_METAL_NO_APP_NAP=1: a process activity for the game's process (App Nap off for it alone, not a system
         // setting): macOS logs "Set AppNap state ... cpu:Y" for wine in the runs that fall into the slow state
         // (docs/SLOW-RUNS.md). The activity lives as long as the process. play-main-mac.sh sets it for the native backend.
         static id nap_activity;
-        if (!nap_activity && getenv("WINMAC_METAL_NO_APP_NAP") && strcmp(getenv("WINMAC_METAL_NO_APP_NAP"), "0")) {
-            nap_activity = [[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical reason:@"WinMac frame loop"];
-            fprintf(stderr, "winmac_metal: App Nap off for this process (WINMAC_METAL_NO_APP_NAP)\n");
+        if (!nap_activity && getenv("SVX_METAL_NO_APP_NAP") && strcmp(getenv("SVX_METAL_NO_APP_NAP"), "0")) {
+            nap_activity = [[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical reason:@"Silvex frame loop"];
+            fprintf(stderr, "silvex_metal: App Nap off for this process (SVX_METAL_NO_APP_NAP)\n");
         }
         if (!device) {
             device = MTLCreateSystemDefaultDevice();
@@ -689,7 +689,7 @@ static NTSTATUS init(void *p)
             event = [device newSharedEvent];
             fence = [device newFence];
             MTLResidencySetDescriptor *rd = [MTLResidencySetDescriptor new];
-            rd.label = @"winmac";
+            rd.label = @"silvex";
             rd.initialCapacity = 4096;
             NSError *e = nil;
             residency = [device newResidencySetWithDescriptor:rd error:&e];
@@ -702,11 +702,11 @@ static NTSTATUS init(void *p)
             prebuild_init_flag = (a->flags & 2) != 0;
             init_cache(a->cache, !(a->flags & 1));
             mtl4_cmd_init();
-#if WINMAC_HAVE_MFX_FG
+#if SVX_HAVE_MFX_FG
             if (@available(macOS 26.0, *)) {
-                const char *opt = getenv("WINMAC_METALFX_FG_PROJECT");
+                const char *opt = getenv("SVX_METALFX_FG_PROJECT");
                 fg_project_enabled = opt && !strcmp(opt, "1") && gpu_family == 1010;
-                fg_ui_split_enabled = fg_ui_split_env(fg_project_enabled, getenv("WINMAC_METALFX_FG_UI_SPLIT"));
+                fg_ui_split_enabled = fg_ui_split_env(fg_project_enabled, getenv("SVX_METALFX_FG_UI_SPLIT"));
             }
 #endif
         }
@@ -763,7 +763,7 @@ static struct macdrv_functions *macdrv;
 static CAMetalLayer *layer;
 static void *metal_view;
 
-// WINMAC_METAL_RETINA=1 (off unless set). The backing scale of the screen the layer's window
+// SVX_METAL_RETINA=1 (off unless set). The backing scale of the screen the layer's window
 // is on (2 on Retina displays). winemac leaves the Metal layer at its default scale of 1, so on a 2x display the drawable
 // had half the window's pixels in each direction and the system scaled the presented picture up a second time, which
 // made it soft. On the main thread.
@@ -771,7 +771,7 @@ static CGFloat window_scale(void)
 {
     static int retina = -1;
     if (retina < 0) {
-        const char *v = getenv("WINMAC_METAL_RETINA");
+        const char *v = getenv("SVX_METAL_RETINA");
         retina = v && *v && strcmp(v, "0");
     }
     if (!retina) return layer.contentsScale;
@@ -802,15 +802,15 @@ static CGSize fit_layer_main(void)
     CGFloat scale = window_scale();
     if (layer.contentsScale != scale) layer.contentsScale = scale;
     CGSize pixels = CGSizeMake(points.width * scale, points.height * scale);
-    // WINMAC_METAL_DRAWABLE=<W>x<H>: a probe that forces the drawable size (the window system scales it to the window), to
+    // SVX_METAL_DRAWABLE=<W>x<H>: a probe that forces the drawable size (the window system scales it to the window), to
     // measure the cost of the present filters at the size of a bigger display.
     static int forced_w = -1, forced_h;
-    if (forced_w < 0) { forced_w = 0; const char *e = getenv("WINMAC_METAL_DRAWABLE"); int w, h; if (e && sscanf(e, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { forced_w = w; forced_h = h; } }
+    if (forced_w < 0) { forced_w = 0; const char *e = getenv("SVX_METAL_DRAWABLE"); int w, h; if (e && sscanf(e, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { forced_w = w; forced_h = h; } }
     if (forced_w > 0) pixels = CGSizeMake(forced_w, forced_h);
-    // WINMAC_METAL_DRAWABLE=game: no more pixels than the game's own picture, in the window's shape. A full-screen window
+    // SVX_METAL_DRAWABLE=game: no more pixels than the game's own picture, in the window's shape. A full-screen window
     // on a 4K display otherwise has 3840x2160 drawables for a 1920x1080 picture (#453).
     static int game = -1;
-    if (game < 0) { const char *e = getenv("WINMAC_METAL_DRAWABLE"); game = e && !strcmp(e, "game"); }
+    if (game < 0) { const char *e = getenv("SVX_METAL_DRAWABLE"); game = e && !strcmp(e, "game"); }
     u64 shown = game ? atomic_load_explicit(&picture_size, memory_order_relaxed) : 0;
     if (shown && pixels.width >= 1 && pixels.height >= 1) {
         double k = fmax((double)(shown >> 32) / pixels.width, (double)(uint32_t)shown / pixels.height);
@@ -830,16 +830,16 @@ static CGSize fit_layer(void)
     return size;
 }
 
-// Mouse look through AppKit (`WINMAC_MOUSE_PAD`, on unless 0): clicking inside the game window hides the cursor and
+// Mouse look through AppKit (`SVX_MOUSE_PAD`, on unless 0): clicking inside the game window hides the cursor and
 // frees it from the pointer
 // (CGAssociateMouseAndMouseCursorPosition), so event.deltaX/deltaY give relative motion with no screen edge; F6,
 // Option+Esc or the window losing the focus give it back. Plain Esc goes to the title (its pause menu). Buttons while
 // captured: bit 0 left, bit 1 right, bit 2 middle (entry 23 hands them out).
 //
-// `WINMAC_TRACKPAD_PRESSURE=1` (original Mac work): the Force Touch trackpad's click pressure as well. AppKit sends
+// `SVX_TRACKPAD_PRESSURE=1` (original Mac work): the Force Touch trackpad's click pressure as well. AppKit sends
 // NSEventTypePressure events between a click's mouse down and up on a Force Touch trackpad, with `pressure` 0..1 and
 // `stage` (1 the click, 2 the force click); a plain mouse sends none. The monitor keeps the last pressure and stage of
-// the click held and whether this click had any. `WINMAC_TRACKPAD_BEHAVIOR` picks the views' pressure configuration:
+// the click held and whether this click had any. `SVX_TRACKPAD_BEHAVIOR` picks the views' pressure configuration:
 // `generic` (the default: one stage, no force-click step, pressure across the whole range), `default` (the system's:
 // stage 2 at the force click, with its haptic step), `accelerator`.
 static os_unfair_lock mouse_lock = OS_UNFAIR_LOCK_INIT;
@@ -864,14 +864,14 @@ static int env_off(const char *name)
 static int mouse_pad_enabled(void)
 {
     static int on = -1;
-    if (on < 0) on = !env_off("WINMAC_MOUSE_PAD");
+    if (on < 0) on = !env_off("SVX_MOUSE_PAD");
     return on;
 }
 
-// `WINMAC_ESC_MOUSE=1` (off unless set; Silvex sets it): plain Esc shows the pointer too, not only Option+Esc and F6.
+// `SVX_ESC_MOUSE=1` (off unless set; Silvex sets it): plain Esc shows the pointer too, not only Option+Esc and F6.
 static int esc_shows_mouse(void)
 {
-    const char *v = getenv("WINMAC_ESC_MOUSE");
+    const char *v = getenv("SVX_ESC_MOUSE");
     return v && !strcmp(v, "1");
 }
 
@@ -879,8 +879,8 @@ static int trackpad_pressure_enabled(void)
 {
     static int on = -1;
     if (on < 0) {
-        const char *v = getenv("WINMAC_TRACKPAD_PRESSURE");
-        on = v && *v && !env_off("WINMAC_TRACKPAD_PRESSURE");
+        const char *v = getenv("SVX_TRACKPAD_PRESSURE");
+        on = v && *v && !env_off("SVX_TRACKPAD_PRESSURE");
     }
     return on;
 }
@@ -889,13 +889,13 @@ static NSPressureConfiguration *pressure_config(void)
 {
     static NSPressureConfiguration *config;
     if (!config) {
-        const char *b = getenv("WINMAC_TRACKPAD_BEHAVIOR");
+        const char *b = getenv("SVX_TRACKPAD_BEHAVIOR");
         NSPressureBehavior behavior = NSPressureBehaviorPrimaryGeneric;
         if (b && !strcmp(b, "default")) behavior = NSPressureBehaviorPrimaryDefault;
         else if (b && !strcmp(b, "accelerator")) behavior = NSPressureBehaviorPrimaryAccelerator;
         else if (b && !strcmp(b, "click")) behavior = NSPressureBehaviorPrimaryClick;
         config = [[NSPressureConfiguration alloc] initWithPressureBehavior:behavior];
-        fprintf(stderr, "winmac_metal: trackpad pressure on (WINMAC_TRACKPAD_PRESSURE=1), behavior %s\n", b && *b ? b : "generic");
+        fprintf(stderr, "silvex_metal: trackpad pressure on (SVX_TRACKPAD_PRESSURE=1), behavior %s\n", b && *b ? b : "generic");
     }
     return config;
 }
@@ -941,7 +941,7 @@ static void pointer_watch(double dx, double dy, NSPoint at)
     if (++pointer_stuck < 3) return;
     pointer_give_back();
     static int said;
-    if (said++ < 3) fprintf(stderr, "winmac_metal: the pointer was held in place and is free again\n");
+    if (said++ < 3) fprintf(stderr, "silvex_metal: the pointer was held in place and is free again\n");
 }
 
 static void set_mouse_captured_main(int on)
@@ -990,7 +990,7 @@ static void press_down(NSEvent *event, uint32_t bit, int pressure)
     u64 n = bit != 4u ? ++press_downs : 0;
     os_unfair_lock_unlock(&mouse_lock);
     if (pressure && n && n <= 5)
-        fprintf(stderr, "winmac_metal: click %llu (button %u): associatedEventsMask 0x%llx, pressure device %d\n",
+        fprintf(stderr, "silvex_metal: click %llu (button %u): associatedEventsMask 0x%llx, pressure device %d\n",
             (unsigned long long)n, bit, (unsigned long long)event.associatedEventsMask, capable);
 }
 
@@ -1031,7 +1031,7 @@ static void install_mouse_monitor_main(void)
         | NSEventMaskScrollWheel
         | NSEventMaskKeyDown;
     if (pressure) mask |= NSEventMaskPressure;
-    fprintf(stderr, "winmac_metal: mouse look monitor on (window %s, pressure %d)\n", win ? "found" : "not yet", pressure);
+    fprintf(stderr, "silvex_metal: mouse look monitor on (window %s, pressure %d)\n", win ? "found" : "not yet", pressure);
     [NSEvent addLocalMonitorForEventsMatchingMask:mask handler:^NSEvent *(NSEvent *event) {
         NSWindow *gw = mouse_window;
         if (!gw && metal_view) {
@@ -1055,13 +1055,13 @@ static void install_mouse_monitor_main(void)
             }
             u64 n = ++press_events;
             os_unfair_lock_unlock(&mouse_lock);
-            if (n <= 3 || (first && mouse_captured)) fprintf(stderr, "winmac_metal: pressure event %llu: pressure %.3f stage %d captured %d held %u\n",
+            if (n <= 3 || (first && mouse_captured)) fprintf(stderr, "silvex_metal: pressure event %llu: pressure %.3f stage %d captured %d held %u\n",
                 (unsigned long long)n, pr, stage, mouse_captured, mouse_held);
             return event;
         }
         if (type == NSEventTypeKeyDown) {
             unsigned short kc = event.keyCode;
-            const char *layout = getenv("WINMAC_KEYMAP");
+            const char *layout = getenv("SVX_KEYMAP");
             unsigned short capture_key = layout && !strcasecmp(layout, "xbox") ? 100 : 97; // F8 or F6
             if (kc == 53 && (esc_shows_mouse() || (event.modifierFlags & NSEventModifierFlagOption))) {
                 // The title gets the key as well and opens its pause menu. A click in the window goes back to the game.
@@ -1149,10 +1149,10 @@ static void install_mouse_monitor_main(void)
 }
 
 // Leave title-bar dragging and double clicks to the window.
-@interface WinMacTitleView : NSView
+@interface SilvexTitleView : NSView
 @end
 
-@implementation WinMacTitleView
+@implementation SilvexTitleView
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 
 - (void)resizeForWindow:(NSNotification *)note
@@ -1180,7 +1180,7 @@ static void install_left_title(NSWindow *window)
 
     NSTitlebarAccessoryViewController *accessory = [NSTitlebarAccessoryViewController new];
     accessory.layoutAttribute = NSLayoutAttributeLeft;
-    WinMacTitleView *container = [[WinMacTitleView alloc] initWithFrame:NSMakeRect(
+    SilvexTitleView *container = [[SilvexTitleView alloc] initWithFrame:NSMakeRect(
         0, 0, label.frame.size.width + 12, label.frame.size.height)];
     [label setFrameOrigin:NSMakePoint(6, 0)];
     label.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin | NSViewMaxYMargin;
@@ -1216,14 +1216,14 @@ static id<MTLTexture> fx_prepare(id<MTLTexture> plane, MTLPixelFormat format, NS
         fx_ifmt == plane.pixelFormat && fx_ofmt == format)
         return fx_out;
     fx_scaler = nil; fx_in = nil; fx_out = nil;
-    if (![MTLFXSpatialScalerDescriptor supportsDevice:device]) { fx_failed = 1; fprintf(stderr, "winmac_metal: MetalFX spatial scaler not supported here\n"); return nil; }
+    if (![MTLFXSpatialScalerDescriptor supportsDevice:device]) { fx_failed = 1; fprintf(stderr, "silvex_metal: MetalFX spatial scaler not supported here\n"); return nil; }
     MTLFXSpatialScalerDescriptor *d = [MTLFXSpatialScalerDescriptor new];
     d.inputWidth = plane.width; d.inputHeight = plane.height;
     d.outputWidth = width; d.outputHeight = height;
     d.colorTextureFormat = plane.pixelFormat; d.outputTextureFormat = format;
     d.colorProcessingMode = MTLFXSpatialScalerColorProcessingModePerceptual;
     id<MTLFXSpatialScaler> s = [d newSpatialScalerWithDevice:device];
-    if (!s) { fx_failed = 1; fprintf(stderr, "winmac_metal: MetalFX spatial scaler refused %lux%lu format %lu -> %lux%lu format %lu\n", (unsigned long)plane.width, (unsigned long)plane.height, (unsigned long)plane.pixelFormat, (unsigned long)width, (unsigned long)height, (unsigned long)format); return nil; }
+    if (!s) { fx_failed = 1; fprintf(stderr, "silvex_metal: MetalFX spatial scaler refused %lux%lu format %lu -> %lux%lu format %lu\n", (unsigned long)plane.width, (unsigned long)plane.height, (unsigned long)plane.pixelFormat, (unsigned long)width, (unsigned long)height, (unsigned long)format); return nil; }
     MTLTextureDescriptor *ti = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:plane.pixelFormat width:plane.width height:plane.height mipmapped:NO];
     ti.storageMode = MTLStorageModePrivate; ti.usage = s.colorTextureUsage | MTLTextureUsageShaderRead;
     MTLTextureDescriptor *to = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:width height:height mipmapped:NO];
@@ -1231,14 +1231,14 @@ static id<MTLTexture> fx_prepare(id<MTLTexture> plane, MTLPixelFormat format, NS
     fx_in = [device newTextureWithDescriptor:ti]; fx_out = [device newTextureWithDescriptor:to];
     if (!fx_in || !fx_out) { fx_failed = 1; fx_in = nil; fx_out = nil; return nil; }
     fx_scaler = s; fx_iw = plane.width; fx_ih = plane.height; fx_ow = width; fx_oh = height; fx_ifmt = plane.pixelFormat; fx_ofmt = format;
-    fprintf(stderr, "winmac_metal: MetalFX spatial scaler %lux%lu -> %lux%lu\n", (unsigned long)fx_iw, (unsigned long)fx_ih, (unsigned long)fx_ow, (unsigned long)fx_oh);
+    fprintf(stderr, "silvex_metal: MetalFX spatial scaler %lux%lu -> %lux%lu\n", (unsigned long)fx_iw, (unsigned long)fx_ih, (unsigned long)fx_ow, (unsigned long)fx_oh);
     return fx_out;
 }
 
-// `WINMAC_METALFX_FG=1`: a frame between every two the title presents, made by
+// `SVX_METALFX_FG=1`: a frame between every two the title presents, made by
 // MTLFXFrameInterpolator from the depth and motion vectors of the temporal upscale.
 // MetalFX Frame Interpolation (`MTLFXFrameInterpolator`, macOS 26+).
-// Live presentation FG (`WINMAC_METALFX_FG=1`) consumes the exact depth and
+// Live presentation FG (`SVX_METALFX_FG=1`) consumes the exact depth and
 // motion-vector snapshots captured by `K_TEMPORAL_UPSCALE`, generates an
 // intermediate frame with `MTLFXFrameInterpolator`, composites the crisp UI
 // overlay onto both frames independently, and paces the real frame via
@@ -1249,20 +1249,20 @@ static int mfx_fg_env;
 static int mfx_fg_mtl4_ok;
 static int fg_mv_scale_custom;
 static float fg_mv_sx = 1.0f, fg_mv_sy = 1.0f;
-// WINMAC_FG_MULTIPLIER: 2 (default, MetalFX 2x or projected 2x), 3 (projected 3x), 4 (projected 4x).
+// SVX_FG_MULTIPLIER: 2 (default, MetalFX 2x or projected 2x), 3 (projected 3x), 4 (projected 4x).
 static int fg_multiplier = 2;
 // The present of 3x and 4x (tools/metal/bridge/fg-multi.h) makes the frames. 2x has its own, by MetalFX between two real
-// frames, unless its frame is to go ahead of the newest real one (WINMAC_FG_AHEAD=1), which only this one does.
+// frames, unless its frame is to go ahead of the newest real one (SVX_FG_AHEAD=1), which only this one does.
 static BOOL fg_many(void), fg_two_ahead(void);
 static int fg_multiplier_env(void)
 {
-    const char *e = getenv("WINMAC_FG_MULTIPLIER");
+    const char *e = getenv("SVX_FG_MULTIPLIER");
     if (!e || !e[0]) return 2;
     int v = atoi(e);
     return (v >= 3 && v <= 4) ? v : 2;
 }
 
-#if WINMAC_HAVE_MFX_FG
+#if SVX_HAVE_MFX_FG
 struct mfx_fg_entry {
     int used;
     int failed;
@@ -1313,7 +1313,7 @@ static void fg_motion_result(BOOL fast)
     }
 }
 // Whether to look how fast the picture moves after an upscale. Not while the generated frames come from the settle step
-// (WINMAC_METALFX_FG_SETTLE=1, the Metal 4 presenter sets this): it takes fast motion too, so nobody reads the answer.
+// (SVX_METALFX_FG_SETTLE=1, the Metal 4 presenter sets this): it takes fast motion too, so nobody reads the answer.
 // Should another way take over, it starts as at the first frame.
 static _Atomic int fg_motion_unread;
 static BOOL fg_motion_wanted(void)
@@ -1346,7 +1346,7 @@ static int mfx_is_depth_format(MTLPixelFormat f)
 
 static void mfx_fg_init_once(void)
 {
-#if WINMAC_HAVE_MFX_FG
+#if SVX_HAVE_MFX_FG
     if (@available(macOS 26.0, *)) {
         if ([MTLFXFrameInterpolatorDescriptor class]) {
             mfx_fg_ok = [MTLFXFrameInterpolatorDescriptor supportsDevice:device] ? 1 : 0;
@@ -1359,12 +1359,12 @@ static void mfx_fg_init_once(void)
     // needs its kernel before it can release the initial six-frame hold.
     if ((mfx_fg_ok && fg_project_enabled) || fg_multiplier > 2 || fg_two_ahead()) fg_project_compile(device);
     if (!mfx_fg_ok && fg_multiplier > 2 && !fg_project_failed && fg_project_pso) mfx_fg_ok = 1;
-    const char *fg = getenv("WINMAC_METALFX_FG");
+    const char *fg = getenv("SVX_METALFX_FG");
     if (fg && fg[0] && strcmp(fg, "0") != 0 && strcasecmp(fg, "false") != 0 && strcasecmp(fg, "off") != 0) {
         mfx_fg_env = 1;
         if (mfx_fg_ok) {
             mfx_fg_enabled = 1;
-            const char *mvs = getenv("WINMAC_METALFX_FG_MV_SCALE");
+            const char *mvs = getenv("SVX_METALFX_FG_MV_SCALE");
             if (mvs && mvs[0]) {
                 float sx = 0.0f, sy = 0.0f;
                 if (sscanf(mvs, "%f,%f", &sx, &sy) == 2) {
@@ -1373,13 +1373,13 @@ static void mfx_fg_init_once(void)
                     fg_mv_sy = sy;
                 }
             }
-            fprintf(stderr, "winmac_metal: Frame Interpolation enabled (fg=1, mult=%dx, metal4fx=%d, mv_scale=%s)\n",
+            fprintf(stderr, "silvex_metal: Frame Interpolation enabled (fg=1, mult=%dx, metal4fx=%d, mv_scale=%s)\n",
                     fg_multiplier, mfx_fg_mtl4_ok, fg_mv_scale_custom ? mvs : "temporal-input-px");
         } else {
-            fprintf(stderr, "winmac_metal: WINMAC_METALFX_FG=1 requested but MTLFXFrameInterpolator is unavailable on this OS/GPU; falling back\n");
+            fprintf(stderr, "silvex_metal: SVX_METALFX_FG=1 requested but MTLFXFrameInterpolator is unavailable on this OS/GPU; falling back\n");
         }
     } else {
-        fprintf(stderr, "winmac_metal: frame generation not asked for (WINMAC_METALFX_FG is %s; tools/macos/repro-native.sh and play-logged.sh set it to 1)\n",
+        fprintf(stderr, "silvex_metal: frame generation not asked for (SVX_METALFX_FG is %s; tools/macos/repro-native.sh and play-logged.sh set it to 1)\n",
                 fg && fg[0] ? fg : "unset");
     }
 }
@@ -1399,18 +1399,18 @@ static void fg_idle(unsigned reason, const char *why)
     uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000000ull + 1, last = atomic_load(&said[reason & 15]);
     if (last && now - last < 60) return;
     if (!atomic_compare_exchange_strong(&said[reason & 15], &last, now)) return;
-    fprintf(stderr, "winmac_metal: frame generation makes no frame: %s\n", why);
+    fprintf(stderr, "silvex_metal: frame generation makes no frame: %s\n", why);
 }
 
 struct fg_snap_args { uint32_t w, h; float mv_sx, mv_sy; uint32_t depth_rev, clean; };
 
-// WINMAC_METALFX_FG_CLEAN (a switch so that the two can be compared; the settings menu changes it while the title
+// SVX_METALFX_FG_CLEAN (a switch so that the two can be compared; the settings menu changes it while the title
 // runs, entry 18): frame interpolation gets the motion
 // vectors mended by the pass below and the title's own camera planes, field of view and frame time. Off, it gets the
 // motion vectors as the title wrote them and the fixed camera it had before (near 0.1, far 1000, 60 degrees).
 static int fg_clean_env(void)
 {
-    const char *e = getenv("WINMAC_METALFX_FG_CLEAN");
+    const char *e = getenv("SVX_METALFX_FG_CLEAN");
     return e && e[0] && strcmp(e, "0") != 0;
 }
 static int fg_clean_on = -1;
@@ -1419,14 +1419,14 @@ static int fg_clean(void)
     if (fg_clean_on < 0) fg_clean_on = fg_clean_env();
     return fg_clean_on;
 }
-// WINMAC_METALFX_FG_HITCH_SKIP (default off; "1" enables): bail out of
+// SVX_METALFX_FG_HITCH_SKIP (default off; "1" enables): bail out of
 // `afterMinimumDuration:` hold on moderate frame hitches (>1.35x EMA and >50 ms)
 // and skip encoding an interpolated frame on severe hitches (>2.0x EMA and >80 ms).
 static int fg_hitch_skip_on(void)
 {
     static int v = -1;
     if (v < 0) {
-        const char *e = getenv("WINMAC_METALFX_FG_HITCH_SKIP");
+        const char *e = getenv("SVX_METALFX_FG_HITCH_SKIP");
         v = (e && strcmp(e, "1") == 0) ? 1 : 0;
     }
     return v;
@@ -1582,12 +1582,12 @@ static id<MTLComputePipelineState> mfx_fg_snap_pipeline(int depth_is_r32f)
     NSError *err = nil;
     // The snapshot shader relies on isfinite() for both depth and motion.
     MTLCompileOptions *options = nil;
-    const char *safe = getenv("WINMAC_METALFX_FG_SAFE_MATH");
+    const char *safe = getenv("SVX_METALFX_FG_SAFE_MATH");
     if (safe && !strcmp(safe, "1")) {
         options = [MTLCompileOptions new];
         options.mathMode = MTLMathModeSafe;
     }
-    const char *tiled = getenv("WINMAC_METALFX_FG_TILED");
+    const char *tiled = getenv("SVX_METALFX_FG_TILED");
     if (tiled && !strcmp(tiled, "1")) {
         if (!options) options = [MTLCompileOptions new];
         options.preprocessorMacros = @{@"FG_TILED": @1};
@@ -1600,7 +1600,7 @@ static id<MTLComputePipelineState> mfx_fg_snap_pipeline(int depth_is_r32f)
     }
     if (!fg_snap_pso[0] || !fg_snap_pso[1]) {
         fg_snap_pso_failed = 1;
-        fprintf(stderr, "winmac_metal: fg_snap pipeline failed: %s\n",
+        fprintf(stderr, "silvex_metal: fg_snap pipeline failed: %s\n",
                 err.localizedDescription.UTF8String ?: "?");
     }
     return fg_snap_pso[idx];
@@ -1640,7 +1640,7 @@ static id<MTLTexture> mfx_ensure_private_tex(
 
 #include "fg-pass-capture.h"
 
-#if WINMAC_HAVE_MFX_FG
+#if SVX_HAVE_MFX_FG
 API_AVAILABLE(macos(26.0))
 static id<MTLFXFrameInterpolator> mfx_get_frame_interpolator(
     MTLPixelFormat color_fmt, MTLPixelFormat depth_fmt, MTLPixelFormat motion_fmt,
@@ -1691,7 +1691,7 @@ static id<MTLFXFrameInterpolator> mfx_get_frame_interpolator(
     if (!fg) {
         static _Atomic u64 fg_fail;
         if (atomic_fetch_add(&fg_fail, 1) < 4)
-            fprintf(stderr, "winmac_metal: MTLFXFrameInterpolator creation failed (%lux%lu c=%lu d=%lu mv=%lu ui=%lu -> %lux%lu o=%lu)\n",
+            fprintf(stderr, "silvex_metal: MTLFXFrameInterpolator creation failed (%lux%lu c=%lu d=%lu mv=%lu ui=%lu -> %lux%lu o=%lu)\n",
                     (unsigned long)in_w, (unsigned long)in_h, (unsigned long)color_fmt,
                     (unsigned long)depth_fmt, (unsigned long)motion_fmt, (unsigned long)ui_fmt,
                     (unsigned long)out_w, (unsigned long)out_h, (unsigned long)output_fmt);
@@ -1709,17 +1709,17 @@ static id<MTLFXFrameInterpolator> mfx_get_frame_interpolator(
 //         middle, 1 the top left corner, 2 the middle of the top), `inset` pixels in from the edges there.
 //   op 1: place `slot` shows nothing.
 //   op 2: option `slot` becomes `value`; `value` returns what it is now and `ok` whether this Mac has it.
-//         0: MetalFX frame interpolation (0 off, 1 on, 2 as WINMAC_METALFX_FG says);
-//         1: the frame-rate counter (0 off, 1 on, 2 as WINMAC_METAL_FPS_OVERLAY says);
-//         2: the present filter (0 nearest, 1 linear, 2 MetalFX spatial, 3 as WINMAC_METAL_PRESENT_FILTER says);
-//         3: frame interpolation's mended motion vectors and real camera (0 off, 1 on, 2 as WINMAC_METALFX_FG_CLEAN says);
-//         4: frames shown for each real one (2, 3 or 4; 0 as WINMAC_FG_MULTIPLIER says).
+//         0: MetalFX frame interpolation (0 off, 1 on, 2 as SVX_METALFX_FG says);
+//         1: the frame-rate counter (0 off, 1 on, 2 as SVX_METAL_FPS_OVERLAY says);
+//         2: the present filter (0 nearest, 1 linear, 2 MetalFX spatial, 3 as SVX_METAL_PRESENT_FILTER says);
+//         3: frame interpolation's mended motion vectors and real camera (0 off, 1 on, 2 as SVX_METALFX_FG_CLEAN says);
+//         4: frames shown for each real one (2, 3 or 4; 0 as SVX_FG_MULTIPLIER says).
 #define PANELS 3
 static os_unfair_lock panel_lock = OS_UNFAIR_LOCK_INIT;
 static id<MTLTexture> panel_tex[PANELS];
 static u64 panel_place[PANELS], panel_inset[PANELS];
 static int panels_shown;
-// WINMAC_METAL_RT_VIEW: the map the structure view traces (K_RT_VIEW), drawn in the top left corner; nil until a view ran.
+// SVX_METAL_RT_VIEW: the map the structure view traces (K_RT_VIEW), drawn in the top left corner; nil until a view ran.
 static id<MTLTexture> rt_view_tex;
 struct panel_args { u64 op, slot, width, height, pitch, pixels, place, inset, value, ok; };
 static NTSTATUS panel(void *p)
@@ -1773,7 +1773,7 @@ static NTSTATUS panel(void *p)
                     mtl4_fg_project_release();
                     fg_project_release();
                 }
-                fprintf(stderr, "winmac_metal: MetalFX frame interpolation %s (the settings)\n", mfx_fg_enabled ? "on" : "off");
+                fprintf(stderr, "silvex_metal: MetalFX frame interpolation %s (the settings)\n", mfx_fg_enabled ? "on" : "off");
             }
             pthread_mutex_unlock(&submit_lock);
             a->value = mfx_fg_enabled;
@@ -1808,7 +1808,7 @@ static NTSTATUS panel(void *p)
                 fg_drop_projection();
                 if (fg_multiplier == 2) fg_multi_release();
                 if (!mfx_fg_enabled && fg_multiplier == 2) { mtl4_fg_project_release(); fg_project_release(); }
-                fprintf(stderr, "winmac_metal: frame generation multiplier %dx (the settings)\n", fg_multiplier);
+                fprintf(stderr, "silvex_metal: frame generation multiplier %dx (the settings)\n", fg_multiplier);
             }
             pthread_mutex_unlock(&submit_lock);
             a->value = fg_multiplier;
@@ -1862,12 +1862,12 @@ static void draw_panels(id<MTLRenderCommandEncoder> encoder, MTLViewport viewpor
 static struct fps_hud_uniform fg_hud_last;
 static int fg_hud_saved;
 
-// mac: WINMAC_METAL_FRAME_LEVELS=1, a measure: each presented frame's picture (the title's plane, without the
+// mac: SVX_METAL_FRAME_LEVELS=1, a measure: each presented frame's picture (the title's plane, without the
 // counter or panels) is drawn at 320x180 and read back; its mean grey level (0 to 255, x10) and its count of pixels
 // at 250 or over (a lamp's bloom) go to the log, 60 frames a line:
-//   winmac_metal: frame levels t=<unix s of the line> n=60 m=<mean,...> w=<white,...>
+//   silvex_metal: frame levels t=<unix s of the line> n=60 m=<mean,...> w=<white,...>
 // so flashing can be counted from the game's own frames whatever is in front of the window. With
-// WINMAC_METAL_FRAME_SHOTS=<folder> every 250th of those small pictures is also written there (levels-<n>.ppm).
+// SVX_METAL_FRAME_SHOTS=<folder> every 250th of those small pictures is also written there (levels-<n>.ppm).
 enum { LV_W = 320, LV_H = 180, LV_RING = 4, LV_LINE = 60 };
 static id<MTLTexture> lv_tex[LV_RING];
 static id<MTLBuffer> lv_buf[LV_RING];
@@ -1876,7 +1876,7 @@ static os_unfair_lock lv_lock = OS_UNFAIR_LOCK_INIT;
 static unsigned lv_mean[LV_LINE], lv_white[LV_LINE];
 static u64 lv_done;
 
-// mac: WINMAC_METAL_FRAME_SHOTS_AT=<unix s>:<seconds>[,...] (with WINMAC_METAL_FRAME_SHOTS): every small picture
+// mac: SVX_METAL_FRAME_SHOTS_AT=<unix s>:<seconds>[,...] (with SVX_METAL_FRAME_SHOTS): every small picture
 // presented inside one of those windows is written too, so local flicker (shadows, light edges) can be counted from
 // The title's own frames whatever window is in front. Up to 8 windows.
 static int lv_shot_window(long now)
@@ -1885,7 +1885,7 @@ static int lv_shot_window(long now)
     static int count = -1;
     if (count < 0) {
         count = 0;
-        const char *e = getenv("WINMAC_METAL_FRAME_SHOTS_AT");
+        const char *e = getenv("SVX_METAL_FRAME_SHOTS_AT");
         while (e && *e && count < 8) {
             char *end;
             long t = strtol(e, &end, 10);
@@ -1904,15 +1904,15 @@ static int lv_shot_window(long now)
 static int frame_levels_on(void)
 {
     static int on = -1;
-    if (on < 0) { const char *e = getenv("WINMAC_METAL_FRAME_LEVELS"); on = e && e[0] ? atoi(e) : 0; if (on < 0) on = 0; }
+    if (on < 0) { const char *e = getenv("SVX_METAL_FRAME_LEVELS"); on = e && e[0] ? atoi(e) : 0; if (on < 0) on = 0; }
     return on;
 }
 
-// WINMAC_METAL_FRAME_LEVELS=2: also, per frame, the draws of each render pipeline and the dispatches of each compute
+// SVX_METAL_FRAME_LEVELS=2: also, per frame, the draws of each render pipeline and the dispatches of each compute
 // pipeline (by the handle the layer logs as "metal: render/compute pipeline made"), counted as encoded under the submit
 // lock; every 60 frames, one line for each pipeline whose count on even frames and on odd frames differs (by 2 or more
 // and a fifth of the larger):
-//   winmac_metal: frame pipes from=<frame> <handle>=<count,...>
+//   silvex_metal: frame pipes from=<frame> <handle>=<count,...>
 // on the frame numbering of the level lines (from=), so a pass that runs on one frame of two shows against the bloom.
 // Blits are counted too, by their destination with a tag in the low bits: 1 buffer copy, 2 fill, 3 upload (to the
 // texture), 4 texture copy (to the texture), 5 download (from the texture), 6 UAV clear.
@@ -1959,7 +1959,7 @@ static void fp_frame(u64 seq)
         for (int j = 0; j < LV_LINE; j++) { if (j & 1) odd += fp[i].c[j]; else even += fp[i].c[j]; }
         u64 big = even > odd ? even : odd, diff = even > odd ? even - odd : odd - even;
         if (diff >= 2 && diff * 5 >= big) {
-            int k = snprintf(line, sizeof line, "winmac_metal: frame pipes from=%llu %#llx=", (unsigned long long)(seq + 1 - LV_LINE), (unsigned long long)fp[i].h);
+            int k = snprintf(line, sizeof line, "silvex_metal: frame pipes from=%llu %#llx=", (unsigned long long)(seq + 1 - LV_LINE), (unsigned long long)fp[i].h);
             for (int j = 0; j < LV_LINE; j++) k += snprintf(line + k, sizeof line - k, j ? ",%u" : "%u", fp[i].c[j]);
             fprintf(stderr, "%s\n", line);
         }
@@ -1968,7 +1968,7 @@ static void fp_frame(u64 seq)
     fp_col = 0;
 }
 
-// mac: WINMAC_METAL_CAPTURE=<folder> (with WINMAC_METAL_FRAME_LEVELS, and MTL_CAPTURE_ENABLED=1 in the environment):
+// mac: SVX_METAL_CAPTURE=<folder> (with SVX_METAL_FRAME_LEVELS, and MTL_CAPTURE_ENABLED=1 in the environment):
 // once, when the frame levels see the lamps' bloom alternating (eight frames in a row, every other one with under half
 // the near-white pixels of the frames beside it), the next two frames are captured as a GPU trace
 // (<folder>/burst-<frame>.gputrace) for Xcode: one lit frame and one dark one, every pass of both.
@@ -1978,7 +1978,7 @@ static unsigned cap_w[8];
 static void cap_note(u64 seq, unsigned white)
 {
     static const char *dir = (const char *)1;
-    if (dir == (const char *)1) dir = getenv("WINMAC_METAL_CAPTURE");
+    if (dir == (const char *)1) dir = getenv("SVX_METAL_CAPTURE");
     if (!dir || dir[0] != '/' || atomic_load(&cap_state) != 0) return;
     cap_w[seq % 8] = white;
     if (seq < 8) return;
@@ -1996,10 +1996,10 @@ static void cap_present(u64 seq)
 {
     int st = atomic_load(&cap_state);
     if (st == 1) {
-        const char *dir = getenv("WINMAC_METAL_CAPTURE");
+        const char *dir = getenv("SVX_METAL_CAPTURE");
         MTLCaptureManager *m = [MTLCaptureManager sharedCaptureManager];
         if (![m supportsDestination:MTLCaptureDestinationGPUTraceDocument]) {
-            fprintf(stderr, "winmac_metal: WINMAC_METAL_CAPTURE: no GPU trace capture here (MTL_CAPTURE_ENABLED=1 unset?)\n");
+            fprintf(stderr, "silvex_metal: SVX_METAL_CAPTURE: no GPU trace capture here (MTL_CAPTURE_ENABLED=1 unset?)\n");
             atomic_store(&cap_state, 3);
             return;
         }
@@ -2011,16 +2011,16 @@ static void cap_present(u64 seq)
         if ([m startCaptureWithDescriptor:d error:&e]) {
             cap_from = seq;
             atomic_store(&cap_state, 2);
-            fprintf(stderr, "winmac_metal: WINMAC_METAL_CAPTURE: the lamps alternate; frames %llu and %llu are captured to %s\n",
+            fprintf(stderr, "silvex_metal: SVX_METAL_CAPTURE: the lamps alternate; frames %llu and %llu are captured to %s\n",
                     (unsigned long long)seq + 1, (unsigned long long)seq + 2, d.outputURL.path.UTF8String);
         } else {
-            fprintf(stderr, "winmac_metal: WINMAC_METAL_CAPTURE: the capture did not start: %s\n", e.localizedDescription.UTF8String ?: "?");
+            fprintf(stderr, "silvex_metal: SVX_METAL_CAPTURE: the capture did not start: %s\n", e.localizedDescription.UTF8String ?: "?");
             atomic_store(&cap_state, 3);
         }
     } else if (st == 2 && seq >= cap_from + 2) {
         [[MTLCaptureManager sharedCaptureManager] stopCapture];
         atomic_store(&cap_state, 3);
-        fprintf(stderr, "winmac_metal: WINMAC_METAL_CAPTURE: the capture ended after frame %llu\n", (unsigned long long)seq);
+        fprintf(stderr, "silvex_metal: SVX_METAL_CAPTURE: the capture ended after frame %llu\n", (unsigned long long)seq);
     }
 }
 
@@ -2074,7 +2074,7 @@ static void frame_levels(id<MTLCommandBuffer> commands, id<MTLTexture> plane)
         cap_note(seq, white);
         u64 n = seq;
         lv_done++;
-        const char *dir = getenv("WINMAC_METAL_FRAME_SHOTS");
+        const char *dir = getenv("SVX_METAL_FRAME_SHOTS");
         if (dir && dir[0] == '/' && (n % 250 == 0 || lv_shot_window(time(NULL)))) {
             char path[1024];
             snprintf(path, sizeof path, "%s/levels-%llu.ppm", dir, (unsigned long long)n);
@@ -2089,7 +2089,7 @@ static void frame_levels(id<MTLCommandBuffer> commands, id<MTLTexture> plane)
         lv_white[seq % LV_LINE] = white;
         if (seq % LV_LINE == LV_LINE - 1) {
             char line[LV_LINE * 24 + 128];
-            int k = snprintf(line, sizeof line, "winmac_metal: frame levels t=%ld n=%d from=%llu m=", (long)time(NULL), LV_LINE,
+            int k = snprintf(line, sizeof line, "silvex_metal: frame levels t=%ld n=%d from=%llu m=", (long)time(NULL), LV_LINE,
                              (unsigned long long)(seq + 1 - LV_LINE));
             for (int i = 0; i < LV_LINE; i++) k += snprintf(line + k, sizeof line - k, i ? ",%u" : "%u", lv_mean[i]);
             k += snprintf(line + k, sizeof line - k, " w=");
@@ -2103,12 +2103,12 @@ static void frame_levels(id<MTLCommandBuffer> commands, id<MTLTexture> plane)
 // Set 0 to restore the original stretch-to-fill presentation.
 static BOOL picture_fit_enabled(void)
 {
-    const char *value = getenv("WINMAC_METAL_ASPECT_16_9");
+    const char *value = getenv("SVX_METAL_ASPECT_16_9");
     return !value || strcmp(value, "0") != 0;
 }
 
 // Fit the picture to the drawable keeping its own shape, so this also works in Wine's borderless fullscreen. The
-// shape is the presented texture's (`pw` x `ph`): a 16:10 or ultrawide output (WINMAC_OUTPUT=1920x1200) fills a
+// shape is the presented texture's (`pw` x `ph`): a 16:10 or ultrawide output (SVX_OUTPUT=1920x1200) fills a
 // screen of its shape instead of being squeezed into 16:9. 0 for either: 16:9.
 static MTLViewport picture_viewport(NSUInteger width, NSUInteger height, BOOL fit, NSUInteger pw, NSUInteger ph)
 {
@@ -2142,7 +2142,7 @@ static BOOL replay_request(unsigned long long frame)
     static unsigned long long wanted;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        wanted = capture_frame_number("WINMAC_FRAME_AT");
+        wanted = capture_frame_number("SVX_FRAME_AT");
     });
     return wanted && frame == wanted;
 }
@@ -2154,7 +2154,7 @@ static u64 motion_request(id<MTLTexture> depthTexture, id<MTLTexture> motionText
     static dispatch_once_t once;
     static u64 wanted;
     static BOOL taken;
-    dispatch_once(&once, ^{ wanted = capture_frame_number("WINMAC_COMPUTE_AT"); });
+    dispatch_once(&once, ^{ wanted = capture_frame_number("SVX_COMPUTE_AT"); });
     if (!wanted || taken || atomic_load(&motion_window) != wanted) return 0;
     MTLPixelFormat depth = depthTexture.pixelFormat, motion = motionTexture.pixelFormat;
     if (depth != MTLPixelFormatR32Float && depth != MTLPixelFormatDepth32Float &&
@@ -2166,8 +2166,8 @@ static u64 motion_request(id<MTLTexture> depthTexture, id<MTLTexture> motionText
 }
 
 // Discord Rich Presence over Discord's local IPC Unix socket (ported from BareMetalVI).
-// Off by default; set WINMAC_DISCORD_RPC=1 to enable.
-// Override application ID with WINMAC_DISCORD_CLIENT_ID if desired.
+// Off by default; set SVX_DISCORD_RPC=1 to enable.
+// Override application ID with SVX_DISCORD_CLIENT_ID if desired.
 static const char *DISCORD_DEFAULT_CLIENT_ID = "1582337420421111902";
 static _Atomic int discord_rpc_running = 0;
 static _Atomic int discord_rpc_stop_flag = 0;
@@ -2327,7 +2327,7 @@ static int discord_playing(void)
 static void *discord_rpc_loop(void *arg)
 {
     (void)arg;
-    const char *env_cid = getenv("WINMAC_DISCORD_CLIENT_ID");
+    const char *env_cid = getenv("SVX_DISCORD_CLIENT_ID");
     const char *client_id = (env_cid && env_cid[0]) ? env_cid : DISCORD_DEFAULT_CLIENT_ID;
     long long start_epoch = (long long)time(NULL);
     unsigned int pid = (unsigned int)getpid();
@@ -2338,7 +2338,7 @@ static void *discord_rpc_loop(void *arg)
         if (fd < 0) {
             fd = discord_connect_and_handshake(client_id);
             if (fd >= 0) {
-                fprintf(stderr, "winmac_metal: Discord RPC connected (client_id=%s)\n", client_id);
+                fprintf(stderr, "silvex_metal: Discord RPC connected (client_id=%s)\n", client_id);
             }
         }
         int playing = discord_playing();
@@ -2388,7 +2388,7 @@ static void discord_rpc_stop(void)
 
 static void discord_rpc_start(void)
 {
-    const char *v = getenv("WINMAC_DISCORD_RPC");
+    const char *v = getenv("SVX_DISCORD_RPC");
     if (!v || strcmp(v, "1") != 0) return;
     if (atomic_exchange(&discord_rpc_running, 1)) return;
     atomic_store(&discord_rpc_stop_flag, 0);
@@ -2424,7 +2424,7 @@ static void silvex_full_screen(void)
         [NSApp activateIgnoringOtherApps:YES];
         [window toggleFullScreen:nil];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            fprintf(stderr, "winmac_metal: Silvex full screen %s\n",
+            fprintf(stderr, "silvex_metal: Silvex full screen %s\n",
                     window.styleMask & NSWindowStyleMaskFullScreen ? "on" : "refused");
         });
     });
@@ -2462,7 +2462,7 @@ static void silvex_sample(u64 left, u64 done)
     previous = tick;
 }
 
-// SILVEX_TITLE: the name in the game window's title bar, in place of WinMac's own.
+// SILVEX_TITLE: the name in the game window's title bar, in place of Silvex's own.
 static void silvex_title(void)
 {
     static int left = 120;
@@ -2628,7 +2628,7 @@ static NTSTATUS present_frame(void *p)
                         fg_pace_dt = m.hold ? 0.0 : m.after[m.n];
                     }
                 } else {
-#if WINMAC_HAVE_MFX_FG
+#if SVX_HAVE_MFX_FG
                 if (@available(macOS 26.0, *)) {
                     NSUInteger in_w = snap_w, in_h = snap_h;
                     NSUInteger out_w = src.width, out_h = src.height;
@@ -2645,7 +2645,7 @@ static NTSTATUS present_frame(void *p)
                                       || (fg_motion_snap.usage & fg.motionTextureUsage) != fg.motionTextureUsage)) {
                         static dispatch_once_t m3_split_fb_once;
                         dispatch_once(&m3_split_fb_once, ^{
-                            fprintf(stderr, "winmac_metal: FG UI split fallback (m3): fg=%d src_u=0x%lx/0x%lx cur_u=0x%lx/0x%lx\n",
+                            fprintf(stderr, "silvex_metal: FG UI split fallback (m3): fg=%d src_u=0x%lx/0x%lx cur_u=0x%lx/0x%lx\n",
                                     fg != nil, (unsigned long)src.usage, (unsigned long)(fg ? fg.uiTextureUsage : 0),
                                     (unsigned long)fg_curr_color.usage, (unsigned long)(fg ? fg.colorTextureUsage : 0));
                         });
@@ -2775,7 +2775,7 @@ static NTSTATUS present_frame(void *p)
                                     static int last_risk = -1;
                                     static unsigned notices;
                                     if (risky != last_risk && notices < 24) {
-                                        fprintf(stderr, "winmac_metal: motion guard frame=%llu %s\n", a->frame,
+                                        fprintf(stderr, "silvex_metal: motion guard frame=%llu %s\n", a->frame,
                                                 risky ? "MetalFX (motion or reset)" : "projection eligible");
                                         ++notices;
                                     }
@@ -2825,7 +2825,7 @@ static NTSTATUS present_frame(void *p)
                                 } else if (!fg_was_projected) {
                                     static dispatch_once_t notice;
                                     dispatch_once(&notice, ^{
-                                        fprintf(stderr, "winmac_metal: projected interpolation active (%lux%lu to %lux%lu)\n",
+                                        fprintf(stderr, "silvex_metal: projected interpolation active (%lux%lu to %lux%lu)\n",
                                             (unsigned long)in_w, (unsigned long)in_h,
                                             (unsigned long)out_w, (unsigned long)out_h);
                                     });
@@ -2836,7 +2836,7 @@ static NTSTATUS present_frame(void *p)
                                 u64 fg_seq = ++fg_interp_count;
                                 if (fg_seq == 1) {
                                     fprintf(stderr,
-                                            "winmac_metal: %s Frame Generation active (world=%lux%lu fmt=%lu, mv/depth=%lux%lu, mv_scale=%.2f,%.2f, near=%.3f far=%.1f fov=%.1f dt=%.4f, ui_split=%d, drawable=%lux%lu)\n",
+                                            "silvex_metal: %s Frame Generation active (world=%lux%lu fmt=%lu, mv/depth=%lux%lu, mv_scale=%.2f,%.2f, near=%.3f far=%.1f fov=%.1f dt=%.4f, ui_split=%d, drawable=%lux%lu)\n",
                                             projected ? "Projected" : "MetalFX",
                                             (unsigned long)out_w, (unsigned long)out_h, (unsigned long)src.pixelFormat,
                                             (unsigned long)in_w, (unsigned long)in_h, mv_sx, mv_sy,
@@ -2846,7 +2846,7 @@ static NTSTATUS present_frame(void *p)
                                 if (mfx_split && !projected) {
                                     static dispatch_once_t m3_ui_split_once;
                                     dispatch_once(&m3_ui_split_once, ^{
-                                        fprintf(stderr, "winmac_metal: FG single-plane UI split active (m3, %lux%lu fmt=%lu)\n",
+                                        fprintf(stderr, "silvex_metal: FG single-plane UI split active (m3, %lux%lu fmt=%lu)\n",
                                                 (unsigned long)out_w, (unsigned long)out_h, (unsigned long)src.pixelFormat);
                                     });
                                 }
@@ -2863,7 +2863,7 @@ static NTSTATUS present_frame(void *p)
                                         if (error_word) atomic_fetch_add(error_word, 1);
                                         static _Atomic u64 fgsaid;
                                         if (atomic_fetch_add(&fgsaid, 1) < 4)
-                                            fprintf(stderr, "winmac_metal: fg interp command buffer failed: code %ld, %s\n",
+                                            fprintf(stderr, "silvex_metal: fg interp command buffer failed: code %ld, %s\n",
                                                     (long)done.error.code, done.error.localizedDescription.UTF8String ?: "?");
                                     } else if (gpu_word && done.status == MTLCommandBufferStatusCompleted
                                                && done.GPUEndTime > done.GPUStartTime && (done.GPUEndTime - done.GPUStartTime) < 60.0) {
@@ -2933,7 +2933,7 @@ static NTSTATUS present_frame(void *p)
                 static u64 fg_bare;
                 if (src && !fg_interp_count && ++fg_bare == 1800)
                     fg_idle(8, "1800 pictures shown and no MetalFX temporal upscale among them (frame generation "
-                               "needs the temporal upscaler: upscaler = temporal in settings.ini, WINMAC_FIDELITYFX_METALFX=temporal)");
+                               "needs the temporal upscaler: upscaler = temporal in settings.ini, SVX_FIDELITYFX_METALFX=temporal)");
             }
         }
         if ((fg_project_enabled || fg_many()) && !fg_seeded_this_frame && !fg_paced_real && !fg_bailed) {
@@ -2970,10 +2970,10 @@ static NTSTATUS present_frame(void *p)
         }
         id<MTLTexture> plane = pipeline ? present_src : nil;
         id<MTLTexture> scaled = (filter == 2 && plane) ? fx_prepare(plane, target.pixelFormat, viewport.width, viewport.height) : nil;
-#ifdef WINMAC_HAVE_FSR4
+#ifdef SVX_HAVE_FSR4
         // Counts presents: an upscale that does not follow the last one by one present starts FSR 4's history again.
         if (fsr4_requested() && atomic_fetch_add(&fsr4_presents, 1) == 1799 && !atomic_load(&fsr4_encoded))
-            fprintf(stderr, "winmac_metal: FSR 4 requested but no neural frame encoded in 1800 presents; check the temporal input path\n");
+            fprintf(stderr, "silvex_metal: FSR 4 requested but no neural frame encoded in 1800 presents; check the temporal input path\n");
 #endif
         if (scaled) {
             id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
@@ -3016,7 +3016,7 @@ static NTSTATUS present_frame(void *p)
         [encoder updateFence:fence afterStages:MTLRenderStageFragment];
         [encoder endEncoding];
         if (replay_request(a->frame)) {
-            const char *folder = getenv("WINMAC_FRAME_DIR");
+            const char *folder = getenv("SVX_FRAME_DIR");
             NSString *path = folder && *folder ? [NSString stringWithFormat:@"%s/frame-%llu.wmf1", folder, a->frame] : nil;
             BOOL linear = filter == 1 && present_linear_pipeline && !scaled;
             id<MTLTexture> current = scaled ?: plane;
@@ -3041,7 +3041,7 @@ static NTSTATUS present_frame(void *p)
             if (done.status == MTLCommandBufferStatusError) {
                 static _Atomic u64 psaid;
                 if (atomic_fetch_add(&psaid, 1) < 4)
-                    fprintf(stderr, "winmac_metal: present command buffer failed: code %ld, %s\n",
+                    fprintf(stderr, "silvex_metal: present command buffer failed: code %ld, %s\n",
                             (long)done.error.code, done.error.localizedDescription.UTF8String ?: "?");
             }
         }];
@@ -3115,10 +3115,10 @@ static int lift_readonly(u64 va, u64 len)
 // 4: wraps PE memory [va, va + len) as a shared, untracked Metal buffer with
 // no copy, and makes it resident. Both ends must be page-aligned. Called with
 // `ok` 2 the buffer is made and not made resident: call 17 does that, before
-// the first submission whose work reaches it (WINMAC_METAL_LAZY_RESIDENCY).
+// the first submission whose work reaches it (SVX_METAL_LAZY_RESIDENCY).
 struct wrap_args { u64 va, len, ok, handle, gpu; };
 enum { WRAP_RETRIES = 2 };
-// WINMAC_METAL_CPU_TIMES=1: where a wrap's time goes (lifting the Mach protections, creating the buffer, making it resident).
+// SVX_METAL_CPU_TIMES=1: where a wrap's time goes (lifting the Mach protections, creating the buffer, making it resident).
 static _Atomic u64 wrap_split_ns[3];
 static NTSTATUS wrap(void *p)
 {
@@ -3133,12 +3133,12 @@ static NTSTATUS wrap(void *p)
         id<MTLBuffer> b = [device newBufferWithBytesNoCopy:(void *)(uintptr_t)a->va length:a->len
                                                     options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked
                                                 deallocator:nil];
-        // WINMAC_METAL_WRAP_RETRY=1: Wine's write watch can set pages read-only
+        // SVX_METAL_WRAP_RETRY=1: Wine's write watch can set pages read-only
         // again on another thread between the lift and the wrap, and newBufferWithBytesNoCopy then refuses the range,
         // whose views read nothing from then on. Lift again and retry, up to WRAP_RETRIES times, while a lift changes
         // something.
         static int retry_on = -1;
-        if (retry_on < 0) { const char *e = getenv("WINMAC_METAL_WRAP_RETRY"); retry_on = e && atoi(e); }
+        if (retry_on < 0) { const char *e = getenv("SVX_METAL_WRAP_RETRY"); retry_on = e && atoi(e); }
         for (int k = 1; retry_on && !b && k <= WRAP_RETRIES; k++) {
             int lifted = lift_readonly(a->va, a->len);
             b = [device newBufferWithBytesNoCopy:(void *)(uintptr_t)a->va length:a->len
@@ -3146,7 +3146,7 @@ static NTSTATUS wrap(void *p)
                                      deallocator:nil];
             static _Atomic u64 retry_said;
             if (atomic_fetch_add(&retry_said, 1) < 16) {
-                fprintf(stderr, "winmac_metal: wrap retry %d of %d (%d read-only subregions lifted again): %s\n",
+                fprintf(stderr, "silvex_metal: wrap retry %d of %d (%d read-only subregions lifted again): %s\n",
                         k, WRAP_RETRIES, lifted, b ? "made" : "still refused");
             }
             if (!b && lifted == 0) break;
@@ -3258,7 +3258,7 @@ static NTSTATUS release_handle(void *p)
 }
 
 // The converter's C API (Apple's Metal shader converter), loaded at run time
-// from WINMAC_MSC_LIB. The shader's DXIL container carries its root
+// from SVX_MSC_LIB. The shader's DXIL container carries its root
 // signature, which the converter honours.
 typedef struct IRCompiler IRCompiler;
 typedef struct IRObject IRObject;
@@ -3307,12 +3307,12 @@ static pthread_mutex_t converter_lock = PTHREAD_MUTEX_INITIALIZER;
 // macOS 27.2, a start that handed ~3000 early pipelines to the workers had
 // ~1150 refused ("Failed to materializeAll", "unlowered function call to
 // air.sample_.v4f32") and drew a black screen; one at a time, none was refused.
-// WINMAC_MSC_SERIAL=0 lets conversions overlap again.
+// SVX_MSC_SERIAL=0 lets conversions overlap again.
 static pthread_mutex_t convert_lock = PTHREAD_MUTEX_INITIALIZER;
 static int convert_serial(void)
 {
     static int on = -1;
-    if (on < 0) { const char *e = getenv("WINMAC_MSC_SERIAL"); on = !(e && strcmp(e, "0") == 0); }
+    if (on < 0) { const char *e = getenv("SVX_MSC_SERIAL"); on = !(e && strcmp(e, "0") == 0); }
     return on;
 }
 static void convert_enter(void) { if (convert_serial()) pthread_mutex_lock(&convert_lock); }
@@ -3331,10 +3331,10 @@ static int load_converter(char *err, size_t errlen)
     pthread_mutex_lock(&converter_lock);
     int ok = ir.CompilerCreate != NULL;
     if (!ok) {
-        const char *path = getenv("WINMAC_MSC_LIB");
+        const char *path = getenv("SVX_MSC_LIB");
         void *h = path ? dlopen(path, RTLD_NOW | RTLD_LOCAL) : NULL;
         ok = h != NULL;
-        if (!h) snprintf(err, errlen, "dlopen %s: %s", path ? path : "(WINMAC_MSC_LIB unset)", dlerror());
+        if (!h) snprintf(err, errlen, "dlopen %s: %s", path ? path : "(SVX_MSC_LIB unset)", dlerror());
 #define SYM(field, name) if (ok && !(*(void **)&ir.field = dlsym(h, name))) { snprintf(err, errlen, "missing %s", name); ok = 0; }
         SYM(CompilerDestroy, "IRCompilerDestroy")
         SYM(ObjectCreateFromDXIL, "IRObjectCreateFromDXIL") SYM(CompileAndLink, "IRCompilerAllocCompileAndLink")
@@ -3369,23 +3369,23 @@ static int load_converter(char *err, size_t errlen)
     return ok;
 }
 
-// The converter's compatibility flags. Bounds check 1 (below Apple 10 unless WINMAC_METAL_BOUNDS), positions inf to NaN 2,
+// The converter's compatibility flags. Bounds check 1 (below Apple 10 unless SVX_METAL_BOUNDS), positions inf to NaN 2,
 // minimum LOD clamp 4, LOD bias 8 (below Apple 10), position invariance 16,
 // sample NaN to zero 32 (below Apple 10), D3DMetal's 0x80 and 0x100 (below
 // Apple 10), and 0x600.
-// mac: WINMAC_METAL_NATIVE_SAMPLES=1 keeps sample NaN
+// mac: SVX_METAL_NATIVE_SAMPLES=1 keeps sample NaN
 // to zero (32) on Apple 10 too (the layer then also leaves biased compute
-// samples to the converter); off until measured. WINMAC_METAL_IR_FLAGS (a
+// samples to the converter); off until measured. SVX_METAL_IR_FLAGS (a
 // number, 0x... allowed) replaces the whole set, for diagnostics. The IR cache
 // keys on the flags (ir_cache_key).
 static uint64_t ir_compat_flags(void)
 {
     static int native_samples = -1;
     if (native_samples < 0) {
-        const char *e = getenv("WINMAC_METAL_NATIVE_SAMPLES");
+        const char *e = getenv("SVX_METAL_NATIVE_SAMPLES");
         native_samples = e && strcmp(e, "1") == 0;
     }
-    const char *forced = getenv("WINMAC_METAL_IR_FLAGS");
+    const char *forced = getenv("SVX_METAL_IR_FLAGS");
     if (forced && forced[0]) return (uint64_t)strtoull(forced, NULL, 0);
     int family = gpu_family;
     uint64_t flags = 1 | 2 | 4 | 16 | 0x80 | 0x600;
@@ -3394,18 +3394,18 @@ static uint64_t ir_compat_flags(void)
     if (family < 1010) flags |= 32;
     if (!native_lod_bias_on()) flags |= 8;
     if (native_samples) flags |= 32;
-    // mac: no bounds checks on Apple 10; WINMAC_METAL_BOUNDS=1 keeps them. On a
+    // mac: no bounds checks on Apple 10; SVX_METAL_BOUNDS=1 keeps them. On a
     // 16 GB M5 with hardware rays, street walk at 960x544: GPU 64.7 to 62 ms a frame, 15.2 to 15.4-15.5 fps, the
     // tenth percentile 13.0-13.6 to 14.1-14.7; no GPU errors in six runs. Apple 7 to 9 keep them.
     static int bounds = -1;
-    if (bounds < 0) { const char *e = getenv("WINMAC_METAL_BOUNDS"); bounds = e ? strcmp(e, "0") != 0 : family < 1010; }
+    if (bounds < 0) { const char *e = getenv("SVX_METAL_BOUNDS"); bounds = e ? strcmp(e, "0") != 0 : family < 1010; }
     if (!bounds) flags &= ~(uint64_t)1;
-    // mac: WINMAC_NAN_BITS=1 leaves 0x200 (DisableNanInfOptimization) out, so the converter optimises as if no
+    // mac: SVX_NAN_BITS=1 leaves 0x200 (DisableNanInfOptimization) out, so the converter optimises as if no
     // value were a NaN or an infinity. The translation then makes its NaN tests on the bits
-    // (winmac_shader::emit::Options::nan_bits), which that optimisation cannot fold. M5 Pro, hardware rays, full
+    // (silvex_shader::emit::Options::nan_bits), which that optimisation cannot fold. M5 Pro, hardware rays, full
     // crowds: GPU the same by day, 0.5-0.7 ms less a frame by night.
     static int nan_bits = -1;
-    if (nan_bits < 0) { const char *e = getenv("WINMAC_NAN_BITS"); nan_bits = e && strcmp(e, "1") == 0; }
+    if (nan_bits < 0) { const char *e = getenv("SVX_NAN_BITS"); nan_bits = e && strcmp(e, "1") == 0; }
     if (nan_bits) flags &= ~(uint64_t)0x200;
     return flags;
 }
@@ -3414,7 +3414,7 @@ static int ir_yield_enabled(void)
 {
     static int on = -1;
     if (on < 0) {
-        const char *e = getenv("WINMAC_METAL_IR_YIELD");
+        const char *e = getenv("SVX_METAL_IR_YIELD");
         if (e && e[0]) on = strcmp(e, "0") != 0;
         else on = (gpu_family == 1009 || gpu_family == 1010);
     }
@@ -3782,7 +3782,7 @@ static void three(NSString *json, const char *name, u64 *out)
 struct pipeline_args { u64 kind, dxil, len, ok, handle, threads_x, threads_y, threads_z, convert_us, build_us; char err[256]; };
 // The blit option that moves a combined depth-stencil texture's depth plane
 // to or from a buffer (Metal refuses such a blit without one); none for any
-// other texture (WINMAC_METAL_DEPTH_PLANE_COPY).
+// other texture (SVX_METAL_DEPTH_PLANE_COPY).
 static MTLBlitOption depth_plane_option(id<MTLTexture> t)
 {
     switch (t.pixelFormat) {
@@ -3794,7 +3794,7 @@ static MTLBlitOption depth_plane_option(id<MTLTexture> t)
     }
 }
 
-// WINMAC_METAL_CONCURRENT_PIPES=<fnv,fnv,...> (the FNV-1a hashes `WINMAC_METAL_GPU_TIMES=1` logs for each
+// SVX_METAL_CONCURRENT_PIPES=<fnv,fnv,...> (the FNV-1a hashes `SVX_METAL_GPU_TIMES=1` logs for each
 // compute pipeline): runs of dispatches of these pipelines go to a concurrent encoder instead of the serial one
 // (their dispatches may overlap; the title's own barriers still apply, and the encoders stay ordered by fences).
 // Only for pipelines whose dispatches write independent cells; off by default.
@@ -3863,7 +3863,7 @@ static NTSTATUS make_pipeline(void *p)
         u64 tx = a->threads_x, ty = a->threads_y ? a->threads_y : 1, tz = a->threads_z ? a->threads_z : 1;
         u64 cthreads = tx * ty * tz;
         int mtl4_transient_fail = 0;
-#if WINMAC_HAVE_MTL4
+#if SVX_HAVE_MTL4
         if (!pipeline && mtl4_compiler_active && mtl4_compilers[ARCHIVE_KIND_COMPUTE][0]) {
             if (@available(macOS 26.0, *)) {
                 MTL4ComputePipelineDescriptor *d4 = [MTL4ComputePipelineDescriptor new];
@@ -3901,7 +3901,7 @@ static NTSTATUS make_pipeline(void *p)
                     } else {
                         static _Atomic u64 mtl4_c_fb;
                         if (atomic_fetch_add(&mtl4_c_fb, 1) < 8)
-                            fprintf(stderr, "winmac_metal: MTL4Compiler compute failed (%s); falling back to Metal 3\n",
+                            fprintf(stderr, "silvex_metal: MTL4Compiler compute failed (%s); falling back to Metal 3\n",
                                     error.localizedDescription.UTF8String ?: "?");
                         error = nil;
                     }
@@ -3963,23 +3963,23 @@ static NTSTATUS make_pipeline(void *p)
             return 0;
         }
         a->handle = hand_out(pipeline);
-        const char *conc_list = getenv("WINMAC_METAL_CONCURRENT_PIPES");
+        const char *conc_list = getenv("SVX_METAL_CONCURRENT_PIPES");
         const char *shadow = a->len == 3860 && a->threads_x == 8 && a->threads_y == 8 &&
-                             a->threads_z == 1 ? getenv("WINMAC_SHADOW_26") : NULL;
+                             a->threads_z == 1 ? getenv("SVX_SHADOW_26") : NULL;
         BOOL blur = shadow && !strcmp(shadow, "1");
-        if (blur || conc_list || getenv("WINMAC_METAL_GPU_TIMES")) {
+        if (blur || conc_list || getenv("SVX_METAL_GPU_TIMES")) {
             u64 h = 1469598103934665603ull;
             for (u64 i = 0; i < a->len; i++) h = (h ^ ((const unsigned char *)(uintptr_t)a->dxil)[i]) * 1099511628211ull;
             if (blur) shadowPrepare(device, a->handle, h);
-            if (getenv("WINMAC_METAL_GPU_TIMES"))
-                fprintf(stderr, "winmac_metal: compute pipeline %#llx dxil %llu bytes fnv %016llx\n", a->handle, a->len, h);
+            if (getenv("SVX_METAL_GPU_TIMES"))
+                fprintf(stderr, "silvex_metal: compute pipeline %#llx dxil %llu bytes fnv %016llx\n", a->handle, a->len, h);
             char hex[17];
             snprintf(hex, sizeof hex, "%016llx", h);
             if (conc_list && strcasestr(conc_list, hex) && conc_n < 64) {
                 os_unfair_lock_lock(&conc_lock);
                 conc_handles[conc_n++] = a->handle;
                 os_unfair_lock_unlock(&conc_lock);
-                fprintf(stderr, "winmac_metal: pipeline %#llx (fnv %s) dispatches concurrently (WINMAC_METAL_CONCURRENT_PIPES)\n", a->handle, hex);
+                fprintf(stderr, "silvex_metal: pipeline %#llx (fnv %s) dispatches concurrently (SVX_METAL_CONCURRENT_PIPES)\n", a->handle, hex);
             }
         }
         a->ok = 1;
@@ -4035,7 +4035,7 @@ static BOOL fg_composite_blend(const struct graphics_args *a)
     return NO;
 }
 
-#if WINMAC_HAVE_MTL4
+#if SVX_HAVE_MTL4
 API_AVAILABLE(macos(26.0))
 static void mtl4_fill_color_attachments(MTL4RenderPipelineColorAttachmentDescriptorArray *colors, const struct graphics_args *a)
 {
@@ -4072,7 +4072,7 @@ static NTSTATUS make_graphics(void *p)
         id<MTLFunction> first = a->kind == 3
             ? convert_as_ex(a->first, a->first_len, EMULATED_VERTEX, &vertex_output, 0, a->err, sizeof(a->err), NULL, &first_fn)
             : convert_as_ex(a->first, a->first_len, PLAIN, NULL, 0, a->err, sizeof(a->err), &json, &first_fn);
-        // WINMAC_WIRE_OVERLAY: the title's vertex or mesh program with the coverage fragment program.
+        // SVX_WIRE_OVERLAY: the title's vertex or mesh program with the coverage fragment program.
         if (wire) {
             if (!first || (a->kind != 1 && a->kind != 2)) {
                 if (first) SAY(a->err, "wire overlay: graphics kind %llu", a->kind);
@@ -4154,7 +4154,7 @@ static NTSTATUS make_graphics(void *p)
                         }
                     }
                 }
-#if WINMAC_HAVE_MTL4
+#if SVX_HAVE_MTL4
                 if (mtl4_compiler_active && mtl4_compilers[ARCHIVE_KIND_RENDER][0]) {
                     if (@available(macOS 26.0, *)) {
                         MTL4RenderPipelineDescriptor *d4 = [MTL4RenderPipelineDescriptor new];
@@ -4234,7 +4234,7 @@ static NTSTATUS make_graphics(void *p)
                 three(json, "num_threads", a->threads);
                 u64 mx = a->threads[0], my = a->threads[1] ? a->threads[1] : 1, mz = a->threads[2] ? a->threads[2] : 1;
                 u64 threads = mx * my * mz;
-#if WINMAC_HAVE_MTL4
+#if SVX_HAVE_MTL4
                 if (mtl4_compiler_active && mtl4_compilers[ARCHIVE_KIND_MESH][0]) {
                     if (@available(macOS 26.0, *)) {
                         MTL4MeshRenderPipelineDescriptor *d4 = [MTL4MeshRenderPipelineDescriptor new];
@@ -4323,7 +4323,7 @@ static NTSTATUS make_graphics(void *p)
                     SAY(a->err, "geometry emulation sizes: vertex output %ld, payload %ld, primitives %ld", vertex_output, payload, prims);
                     return 0;
                 }
-#if WINMAC_HAVE_MTL4
+#if SVX_HAVE_MTL4
                 if (mtl4_compiler_active && mtl4_compilers[ARCHIVE_KIND_GEOM][0]) {
                     if (@available(macOS 26.0, *)) {
                         MTL4MeshRenderPipelineDescriptor *d4 = [MTL4MeshRenderPipelineDescriptor new];
@@ -4528,12 +4528,12 @@ enum {
     K_EXPAND_RECTS_INDIRECT = 26,
     K_SPATIAL_UPSCALE = 27, // src tex, dst tex, in w, in h, out w, out h
     K_TEMPORAL_UPSCALE = 28, // color, depth, motion, exposure, reactive, dst, in w|h, out w|h, max render w|h, jitter x|y, mv scale x|y, pre-exposure|sharpness, flags, 0
-    // WINMAC_METAL_RT (crates/silvex-gpu/src/metal/rt.rs): Metal acceleration structures, built in list order.
+    // SVX_METAL_RT (crates/silvex-gpu/src/metal/rt.rs): Metal acceleration structures, built in list order.
     K_BUILD_BOTTOM = 29, // (usage bit 8: a refit in place, its scratch the refit's) structure, usage, scratch bytes, geometry count, the buffer unmapped title memory resolves to (0: none),
                          // then per geometry 13 words (rt_bottom)
     K_BUILD_TOP = 30, // structure, usage, scratch bytes, instance buffer, offset, count buffer, offset, most instances
     K_RT_VIEW = 31, // top-level structure, counts buffer (0: none), offset, width | height << 32, centre x | y, half span | top z,
-                    // low z | high z (float bits): the map of WINMAC_METAL_RT_VIEW into the view texture
+                    // low z | high z (float bits): the map of SVX_METAL_RT_VIEW into the view texture
     K_RT_DECODE = 32, // pass (0: packed indices, 1: quantised positions, 2: plain 16-bit indices, 3: plain 32-bit indices, 4: float3 positions), source buffer, offset, output buffer, offset,
                       // count (triangles, vertices), argument (corner swap, stride), most (the vertices an index may name; 0: any),
                       // the buffer unmapped title memory resolves to (0: none; from such a source every read is 0):
@@ -4543,11 +4543,11 @@ enum {
     K_RT_POSITIONS = 33, // the pool's buffer, a copy's offset in it, the bytes of its header, the geometry's first triangle
                          // in the copy, its vertices, the buffer unmapped title memory resolves to (0: none), then the
                          // geometry's 13 words as the build has them (rt_bottom): its triangles' positions into the copy
-    K_DRAIN = 42,    // WINMAC_DRAIN_BEFORE: commit the command buffer here; 1: and wait until the GPU has run it
+    K_DRAIN = 42,    // SVX_DRAIN_BEFORE: commit the command buffer here; 1: and wait until the GPU has run it
     K_RESOLVE = 43,  // ResolveSubresource: multisample texture, slice, level, single-sample texture, slice, level
     K_CLEAR_RECT = 44, // target, first slice, level, slices, type (0 float, 1 unsigned, 2 signed), x|y, w|h, v0|v1, v2|v3
-    K_WIRE_RESOLVE = 45, // WINMAC_WIRE_OVERLAY (wire-overlay.h)
-    K_RAIN_RESOLVE = 48, // WINMAC_RAIN_LAYER (wire-overlay.h)
+    K_WIRE_RESOLVE = 45, // SVX_WIRE_OVERLAY (wire-overlay.h)
+    K_RAIN_RESOLVE = 48, // SVX_RAIN_LAYER (wire-overlay.h)
     K_SMOOTH_CONES = 49, // cones-smooth.h
  // slot, src_buf, src_off, stride, max_rects, elems_len, elems...
 };
@@ -4588,7 +4588,7 @@ static id<MTLComputePipelineState> sync_depth_pipeline(u64 mode)
         for (int i = 0; i < 4; i++) {
             id<MTLFunction> f = [l newFunctionWithName:names[i]];
             made[i] = f ? [device newComputePipelineStateWithFunction:f error:&e] : nil;
-            if (!made[i]) fprintf(stderr, "winmac_metal: sync_depth[%d] failed: %s\n", i, e.localizedDescription.UTF8String ?: "?");
+            if (!made[i]) fprintf(stderr, "silvex_metal: sync_depth[%d] failed: %s\n", i, e.localizedDescription.UTF8String ?: "?");
         }
     });
     return mode < 4 ? made[mode] : nil;
@@ -4612,7 +4612,7 @@ static id<MTLBuffer> sync_depth_scratch_buf(u64 bytes, NSMutableArray * __strong
         if (!*keep) *keep = [NSMutableArray new];
         [*keep addObject:buf];
         defer_unresident(buf);
-        fprintf(stderr, "winmac_metal: the sync depth scratch buffer grows from %llu to %llu bytes; the old one is kept until this submission has run\n", cap, want);
+        fprintf(stderr, "silvex_metal: the sync depth scratch buffer grows from %llu to %llu bytes; the old one is kept until this submission has run\n", cap, want);
     }
     buf = next;
     cap = want;
@@ -4634,7 +4634,7 @@ static id<MTLBuffer> rect_expand_scratch_buf(u64 bytes, NSMutableArray * __stron
         if (!*keep) *keep = [NSMutableArray new];
         [*keep addObject:buf];
         defer_unresident(buf);
-        fprintf(stderr, "winmac_metal: the rect expand scratch buffer grows from %llu to %llu bytes; the old one is kept until this submission has run\n", cap, want);
+        fprintf(stderr, "silvex_metal: the rect expand scratch buffer grows from %llu to %llu bytes; the old one is kept until this submission has run\n", cap, want);
     }
     buf = next;
     cap = want;
@@ -4681,7 +4681,7 @@ static const char *CLEAR_UAV_SOURCE =
     "}\n";
 
 // The upscales the FidelityFX stand-in records
-// (`WINMAC_FIDELITYFX_METALFX`): a bilinear compute upscale, and Apple's MetalFX temporal and spatial scalers with a
+// (`SVX_FIDELITYFX_METALFX`): a bilinear compute upscale, and Apple's MetalFX temporal and spatial scalers with a
 // pass that copies, sharpens and packs their output into the title's target.
 static id<MTLComputePipelineState> spatial_upscale_pipeline(int dst_rgb9e5)
 {
@@ -4720,15 +4720,15 @@ static id<MTLComputePipelineState> spatial_upscale_pipeline(int dst_rgb9e5)
         for (int i = 0; i < 2; i++) {
             id<MTLFunction> f = [lib newFunctionWithName:names[i]];
             if (f) pipelines[i] = [device newComputePipelineStateWithFunction:f error:&error];
-            if (!pipelines[i]) fprintf(stderr, "winmac_metal: spatial upscaler (%s): %s\n",
+            if (!pipelines[i]) fprintf(stderr, "silvex_metal: spatial upscaler (%s): %s\n",
                 names[i].UTF8String, error.localizedDescription.UTF8String ?: "?");
         }
     });
     return pipelines[dst_rgb9e5 ? 1 : 0];
 }
 
-// WINMAC_METALFX_TEMPORAL_CLAMP=1: clamp negative and non-finite color values to zero before the
-// temporal scaler. On Apple Silicon with native f16 (WINMAC_METAL_F16_RNE=1), very dark pixels can
+// SVX_METALFX_TEMPORAL_CLAMP=1: clamp negative and non-finite color values to zero before the
+// temporal scaler. On Apple Silicon with native f16 (SVX_METAL_F16_RNE=1), very dark pixels can
 // acquire tiny negative values from rounding; the temporal scaler's history blend amplifies these
 // into green/magenta fringes at object edges in night scenes.
 static int mfx_temporal_clamp_enabled(void)
@@ -4736,7 +4736,7 @@ static int mfx_temporal_clamp_enabled(void)
     static dispatch_once_t once;
     static int enabled;
     dispatch_once(&once, ^{
-        const char *e = getenv("WINMAC_METALFX_TEMPORAL_CLAMP");
+        const char *e = getenv("SVX_METALFX_TEMPORAL_CLAMP");
         enabled = e && (!strcmp(e, "1") || !strcasecmp(e, "on") || !strcasecmp(e, "true"));
     });
     return enabled;
@@ -4763,10 +4763,10 @@ static id<MTLComputePipelineState> mfx_temporal_clamp_pipeline(void)
         if (lib) {
             id<MTLFunction> f = [lib newFunctionWithName:@"clamp"];
             if (f) pso = [device newComputePipelineStateWithFunction:f error:&error];
-            if (!pso) fprintf(stderr, "winmac_metal: temporal clamp pipeline: %s\n",
+            if (!pso) fprintf(stderr, "silvex_metal: temporal clamp pipeline: %s\n",
                 error.localizedDescription.UTF8String ?: "?");
         } else {
-            fprintf(stderr, "winmac_metal: temporal clamp library: %s\n",
+            fprintf(stderr, "silvex_metal: temporal clamp library: %s\n",
                 error.localizedDescription.UTF8String ?: "?");
         }
     });
@@ -4840,7 +4840,7 @@ static id<MTLComputePipelineState> mfx_finish_pipeline(int idx)
         for (int i = 0; i < 3; i++) {
             id<MTLFunction> f = [lib newFunctionWithName:names[i]];
             if (f) pipelines[i] = [device newComputePipelineStateWithFunction:f error:&error];
-            if (!pipelines[i]) fprintf(stderr, "winmac_metal: mfx finish (%s): %s\n",
+            if (!pipelines[i]) fprintf(stderr, "silvex_metal: mfx finish (%s): %s\n",
                 names[i].UTF8String, error.localizedDescription.UTF8String ?: "?");
         }
     });
@@ -4889,9 +4889,9 @@ static int mfx_temporal_allowed(void)
         int ok = csops(getpid(), 0, &flags, sizeof(flags)) == 0 && (flags & 0x1u) != 0;
         int expect = -1;
         if (atomic_compare_exchange_strong(&known, &expect, ok) && !ok)
-            fprintf(stderr, "winmac_metal: MetalFX temporal upscaling is off and spatial is used: this process has no valid code signature, "
+            fprintf(stderr, "silvex_metal: MetalFX temporal upscaling is off and spatial is used: this process has no valid code signature, "
                             "so the Neural Engine refuses the temporal scaler and the GPU would time out. The title still jitters its frames for temporal, "
-                            "so the image shimmers. Sign Wine's loader (codesign -f -s - target/wine-cx/lib/wine/x86_64-unix/wine), or set WINMAC_FIDELITYFX_METALFX=spatial for a steady image.\n");
+                            "so the image shimmers. Sign Wine's loader (codesign -f -s - target/wine-cx/lib/wine/x86_64-unix/wine), or set SVX_FIDELITYFX_METALFX=spatial for a steady image.\n");
         v = ok;
     }
     return v;
@@ -4980,7 +4980,7 @@ static int mfx_remembered(struct mfx_temporal_key *key)
         && key->out_w <= 8192 && key->out_h <= 8192 && key->cfg_flags < 32;
 }
 
-// WINMAC_METALFX_PREWARM: a size pair makes that scaler; 0 makes none; unset (or anything else) makes the one
+// SVX_METALFX_PREWARM: a size pair makes that scaler; 0 makes none; unset (or anything else) makes the one
 // remembered from the last start.
 static void mfx_prepare(struct mfx_temporal_key key, int remembered)
 {
@@ -5006,7 +5006,7 @@ static void mfx_prepare(struct mfx_temporal_key key, int remembered)
             prewarm_making = 0;
             pthread_cond_broadcast(&prewarm_done);
             pthread_mutex_unlock(&prewarm_lock);
-            fprintf(stderr, "winmac_metal: MetalFX temporal scaler %lux%lu -> %lux%lu %s in the background in %.0f ms%s\n",
+            fprintf(stderr, "silvex_metal: MetalFX temporal scaler %lux%lu -> %lux%lu %s in the background in %.0f ms%s\n",
                     (unsigned long)key.in_w, (unsigned long)key.in_h, (unsigned long)key.out_w, (unsigned long)key.out_h,
                     ready ? "made" : "not made", (double)(now_ns() - began) / 1e6,
                     remembered ? " (the last start's)" : "");
@@ -5016,17 +5016,17 @@ static void mfx_prepare(struct mfx_temporal_key key, int remembered)
 
 static void mfx_prewarm(void)
 {
-#ifdef WINMAC_HAVE_FSR4
-    // WINMAC_FSR4_PREPARE (on unless 0): FSR 4 for the kind of frame the last run left in fsr4-frame.key.
+#ifdef SVX_HAVE_FSR4
+    // SVX_FSR4_PREPARE (on unless 0): FSR 4 for the kind of frame the last run left in fsr4-frame.key.
     if (fsr4_requested() && archive_root) {
         id<MTLDevice> on = device;
         NSString *kind = [archive_root stringByAppendingPathComponent:@"fsr4-frame.key"];
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ winmac_fsr4_prepare(on, kind); });
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ silvex_fsr4_prepare(on, kind); });
     }
 #endif
     struct mfx_temporal_key key;
-    const char *mode = getenv("WINMAC_FIDELITYFX_METALFX");
-    const char *hint = getenv("WINMAC_METALFX_PREWARM");
+    const char *mode = getenv("SVX_FIDELITYFX_METALFX");
+    const char *hint = getenv("SVX_METALFX_PREWARM");
     if (hint && !strcmp(hint, "0")) return;
     if (!mode || strcmp(mode, "temporal") || !mfx_temporal_allowed() ||
         ![MTLFXTemporalScalerDescriptor supportsDevice:device]) return;
@@ -5042,8 +5042,8 @@ static void mfx_prewarm(void)
 // gameplay continues.
 static void mfx_next_size(struct mfx_temporal_key key)
 {
-    const char *budget = getenv("WINMAC_FRAME_BUDGET");
-    const char *hint = getenv("WINMAC_METALFX_PREWARM");
+    const char *budget = getenv("SVX_FRAME_BUDGET");
+    const char *hint = getenv("SVX_METALFX_PREWARM");
     int adaptive = budget && !strcmp(budget, "adaptive") && key.out_w == 1920 && key.out_h == 1080;
     // Launch at balanced even if the previous session ended at half size.
     if (!adaptive || key.in_w != 960 || key.in_h != 544) mfx_remember(key);
@@ -5070,7 +5070,7 @@ static id<MTLFXTemporalScaler> mfx_take_prewarmed(struct mfx_temporal_key want)
     prewarmed = nil;
     prewarm_device = nil;
     pthread_mutex_unlock(&prewarm_lock);
-    if (match) fprintf(stderr, "winmac_metal: reusing prewarmed MetalFX temporal scaler\n");
+    if (match) fprintf(stderr, "silvex_metal: reusing prewarmed MetalFX temporal scaler\n");
     return match ? ready : nil;
 }
 
@@ -5114,12 +5114,12 @@ static id<MTLTexture> ensure_mfx_exp(void)
 // A 1x1 R16Float exposure texture holding 1.0h. MetalFX's autoExposureEnabled
 // writes an all-zero black frame whenever the HDR color input contains any
 // +Inf texel; passing a constant 1.0 exposure texture avoids that blackout.
-// WINMAC_METALFX_EXPOSURE=<0.01..100> holds another value in its place: the scaler weighs bright against dark by it.
+// SVX_METALFX_EXPOSURE=<0.01..100> holds another value in its place: the scaler weighs bright against dark by it.
 // At 1 a bright sign behind moving leaves loses most of its light and what is left swings from frame to frame, which
 // the title's bloom turns into a pulsing halo; at 0.03 it keeps its light. Very bright edges get harder.
 static float mfx_held_exposure(void)
 {
-    const char *e = getenv("WINMAC_METALFX_EXPOSURE");
+    const char *e = getenv("SVX_METALFX_EXPOSURE");
     float v = e && e[0] ? strtof(e, NULL) : 1.0f;
     return v >= 0.01f && v <= 100.0f ? v : 1.0f;
 }
@@ -5138,7 +5138,7 @@ static id<MTLTexture> ensure_mfx_unit_exp(void)
         _Float16 h = (_Float16)v;
         [mfx_unit_exp replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 withBytes:&h bytesPerRow:2];
         make_resident(mfx_unit_exp);
-        if (v != 1.0f) fprintf(stderr, "winmac_metal: MetalFX exposure held at %.3g (WINMAC_METALFX_EXPOSURE)\n", v);
+        if (v != 1.0f) fprintf(stderr, "silvex_metal: MetalFX exposure held at %.3g (SVX_METALFX_EXPOSURE)\n", v);
     }
     return mfx_unit_exp;
 }
@@ -5162,7 +5162,7 @@ static id<MTLComputePipelineState> clear_uav_pipeline(u64 mode)
         for (int i = 0; i < 11; i++) {
             id<MTLFunction> f = [l newFunctionWithName:names[i]];
             made[i] = f ? [device newComputePipelineStateWithFunction:f error:&e] : nil;
-            if (!made[i]) fprintf(stderr, "winmac_metal: clear_uav[%d] failed: %s\n", i, e.localizedDescription.UTF8String ?: "?");
+            if (!made[i]) fprintf(stderr, "silvex_metal: clear_uav[%d] failed: %s\n", i, e.localizedDescription.UTF8String ?: "?");
         }
     });
     return mode < 11 ? made[mode] : nil;
@@ -5213,7 +5213,7 @@ static id<MTLRenderPipelineState> clear_rect_pipeline(MTLPixelFormat format, NSU
             state = [device newRenderPipelineStateWithDescriptor:d error:&e];
         }
         if (!state)
-            fprintf(stderr, "winmac_metal: no pipeline to clear a rectangle of format %lu, %lu samples, type %llu: %s\n",
+            fprintf(stderr, "silvex_metal: no pipeline to clear a rectangle of format %lu, %lu samples, type %llu: %s\n",
                     (unsigned long)format, (unsigned long)samples, type, e.localizedDescription.UTF8String ?: "?");
         made[used].format = format; made[used].samples = samples; made[used].type = type; made[used].state = state;
         used++;
@@ -5343,13 +5343,13 @@ static id<MTLComputePipelineState> expand_rects_pipeline(int rewrite)
         for (int i = 0; i < 2; i++) {
             id<MTLFunction> f = [l newFunctionWithName:names[i]];
             made[i] = f ? [device newComputePipelineStateWithFunction:f error:&e] : nil;
-            if (!made[i]) fprintf(stderr, "winmac_metal: expand_rects[%d] failed: %s\n", i, e.localizedDescription.UTF8String ?: "?");
+            if (!made[i]) fprintf(stderr, "silvex_metal: expand_rects[%d] failed: %s\n", i, e.localizedDescription.UTF8String ?: "?");
         }
     });
     return made[rewrite ? 1 : 0];
 }
 
-// Compute kernels for WINMAC_AMBIENT=estimate (MSL port of ambient_estimate_set.rs::SOURCE).
+// Compute kernels for SVX_AMBIENT=estimate (MSL port of ambient_estimate_set.rs::SOURCE).
 #include "ambient-source.h"
 
 #include "ambient-smooth.h"
@@ -5368,44 +5368,44 @@ static id<MTLComputePipelineState> ambient_pipeline(u64 pass)
         // from the title's images stays in the running mean and lights nothing.
         MTLCompileOptions *co = [MTLCompileOptions new];
         co.mathMode = MTLMathModeSafe;
-        const char *recip = getenv("WINMAC_METAL_AMBIENT_RECIP");
-        const char *shade = getenv("WINMAC_METAL_AMBIENT_SHADE");
+        const char *recip = getenv("SVX_METAL_AMBIENT_RECIP");
+        const char *shade = getenv("SVX_METAL_AMBIENT_SHADE");
         BOOL useRecip = recip && !strcmp(recip, "1");
         BOOL useShade = shade && !strcmp(shade, "1");
-        const char *unroll = getenv("WINMAC_METAL_AMBIENT_UNROLL");
+        const char *unroll = getenv("SVX_METAL_AMBIENT_UNROLL");
         BOOL useUnroll = unroll && !strcmp(unroll, "1");
-        const char *ao = getenv("WINMAC_METAL_AMBIENT_UNROLL_AO");
+        const char *ao = getenv("SVX_METAL_AMBIENT_UNROLL_AO");
         ambient_unroll_ao = ao && !strcmp(ao, "1");
         co.preprocessorMacros = @{@"AMBIENT_RECIP": @(useRecip ? 1 : 0), @"AMBIENT_SHADE": @(useShade ? 1 : 0),
                                   @"AMBIENT_UNROLL_AO": @(ambient_unroll_ao),
                                   @"AMBIENT_UNROLL": @(useUnroll ? 1 : 0)};
         if (useUnroll)
-            fprintf(stderr, "winmac_metal: ambient gather unroll count 6 (WINMAC_METAL_AMBIENT_UNROLL=1)\n");
+            fprintf(stderr, "silvex_metal: ambient gather unroll count 6 (SVX_METAL_AMBIENT_UNROLL=1)\n");
         if (useShade)
-            fprintf(stderr, "winmac_metal: ambient shading uses reciprocals (WINMAC_METAL_AMBIENT_SHADE=1)\n");
+            fprintf(stderr, "silvex_metal: ambient shading uses reciprocals (SVX_METAL_AMBIENT_SHADE=1)\n");
         if (useRecip) {
-            fprintf(stderr, "winmac_metal: ambient gather uses reciprocals (WINMAC_METAL_AMBIENT_RECIP=1)\n");
+            fprintf(stderr, "silvex_metal: ambient gather uses reciprocals (SVX_METAL_AMBIENT_RECIP=1)\n");
         }
         id<MTLLibrary> l = [device newLibraryWithSource:[NSString stringWithUTF8String:AMBIENT_SOURCE] options:co error:&e];
-        if (!l) fprintf(stderr, "winmac_metal: ambient library failed: %s\n", e.localizedDescription.UTF8String ?: "?");
+        if (!l) fprintf(stderr, "silvex_metal: ambient library failed: %s\n", e.localizedDescription.UTF8String ?: "?");
         static NSString *names[8] = {@"ambient_keep", @"ambient_mean", @"ambient_place", @"ambient_gather", @"ambient_raise", @"ambient_air", @"ambient_hold", @"ambient_hold_f"};
         for (int i = 0; i < 8; i++) {
             id<MTLFunction> f = [l newFunctionWithName:names[i]];
             made[i] = f ? [device newComputePipelineStateWithFunction:f error:&e] : nil;
-            if (!made[i]) fprintf(stderr, "winmac_metal: ambient[%d] failed: %s\n", i, e.localizedDescription.UTF8String ?: "?");
+            if (!made[i]) fprintf(stderr, "silvex_metal: ambient[%d] failed: %s\n", i, e.localizedDescription.UTF8String ?: "?");
         }
         ambient_smooth_make(co);
-        const char *large = getenv("WINMAC_METAL_AMBIENT_LARGE_GROUPS");
+        const char *large = getenv("SVX_METAL_AMBIENT_LARGE_GROUPS");
         if (large && !strcmp(large, "1") && made[4]) {
             ambient_large_groups = made[4].maxTotalThreadsPerThreadgroup >= 1024;
-            fprintf(stderr, "winmac_metal: ambient shading groups %s (pipeline limit %lu)\n",
+            fprintf(stderr, "silvex_metal: ambient shading groups %s (pipeline limit %lu)\n",
                     ambient_large_groups ? "32x32" : "8x8", (unsigned long)made[4].maxTotalThreadsPerThreadgroup);
         }
-        const char *reuse = getenv("WINMAC_METAL_AMBIENT_DEPTH_CACHE");
+        const char *reuse = getenv("SVX_METAL_AMBIENT_DEPTH_CACHE");
         if (reuse && !strcmp(reuse, "1") && made[3] && made[4]) {
             NSMutableDictionary *macros = [co.preprocessorMacros mutableCopy];
             macros[@"AMBIENT_DEPTH_CACHE"] = @1;
-            const char *occlusion = getenv("WINMAC_METAL_AMBIENT_OCCLUSION_UNROLL");
+            const char *occlusion = getenv("SVX_METAL_AMBIENT_OCCLUSION_UNROLL");
             BOOL unrollOcclusion = occlusion ? !strcmp(occlusion, "1") : [device.name isEqualToString:@"Apple M2 Pro"];
             macros[@"AMBIENT_OCCLUSION_UNROLL"] = @(useShade && unrollOcclusion && !ambient_unroll_ao);
             co.preprocessorMacros = macros;
@@ -5415,7 +5415,7 @@ static id<MTLComputePipelineState> ambient_pipeline(u64 pass)
             if (gather && raise) {
                 cached_gather = [device newComputePipelineStateWithFunction:gather error:&e];
                 cached_raise = [device newComputePipelineStateWithFunction:raise error:&e];
-                const char *wide = getenv("WINMAC_METAL_AMBIENT_CACHED_GROUPS");
+                const char *wide = getenv("SVX_METAL_AMBIENT_CACHED_GROUPS");
                 if (cached_raise && wide && !strcmp(wide, "1")) {
                     MTLSize limit = device.maxThreadsPerThreadgroup;
                     BOOL supported = limit.width >= 16 && limit.height >= 48 && cached_raise.maxTotalThreadsPerThreadgroup >= 768;
@@ -5428,7 +5428,7 @@ static id<MTLComputePipelineState> ambient_pipeline(u64 pass)
                 }
             }
             if (!ambient_depth)
-                fprintf(stderr, "winmac_metal: ambient depth cache unavailable, using original pipelines\n");
+                fprintf(stderr, "silvex_metal: ambient depth cache unavailable, using original pipelines\n");
         }
     });
     return pass < 8 ? made[pass] : nil;
@@ -5440,17 +5440,17 @@ static id<MTLComputePipelineState> clamp_batch_pipeline(void)
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         NSError *e = nil;
-        // WINMAC_METAL_MESH_N00=1: a mesh record whose first
+        // SVX_METAL_MESH_N00=1: a mesh record whose first
         // count is not zero runs as (n, 1, 1). The title writes such records as (n, 0, 0), which the clamp of the other two
         // counts to at most 1 left at no groups at all: the sand next to the camera drew black. (0, y, z) stays empty.
         MTLCompileOptions *co = nil;
-        const char *n00 = getenv("WINMAC_METAL_MESH_N00");
-        const char *fast = getenv("WINMAC_METAL_SINGLE_CLAMP");
+        const char *n00 = getenv("SVX_METAL_MESH_N00");
+        const char *fast = getenv("SVX_METAL_SINGLE_CLAMP");
         NSMutableDictionary *macros = [NSMutableDictionary dictionary];
         if (fast && !strcmp(fast, "1")) macros[@"FAST_SINGLE_RECORD"] = @1;
         if (n00 && atoi(n00)) {
             macros[@"MESH_N00"] = @1;
-            fprintf(stderr, "winmac_metal: mesh records (n, 0, 0) run as (n, 1, 1) (WINMAC_METAL_MESH_N00)\n");
+            fprintf(stderr, "silvex_metal: mesh records (n, 0, 0) run as (n, 1, 1) (SVX_METAL_MESH_N00)\n");
         }
         if (macros.count) {
             co = [MTLCompileOptions new];
@@ -5459,7 +5459,7 @@ static id<MTLComputePipelineState> clamp_batch_pipeline(void)
         id<MTLLibrary> l = [device newLibraryWithSource:[NSString stringWithUTF8String:CLAMP_SOURCE] options:co error:&e];
         id<MTLFunction> f = [l newFunctionWithName:@"clamp_batch"];
         made = f ? [device newComputePipelineStateWithFunction:f error:&e] : nil;
-        if (!made) fprintf(stderr, "winmac_metal: indirect clamp did not build: %s\n", e.localizedDescription.UTF8String ?: "?");
+        if (!made) fprintf(stderr, "silvex_metal: indirect clamp did not build: %s\n", e.localizedDescription.UTF8String ?: "?");
     });
     return made;
 }
@@ -5529,7 +5529,7 @@ static const MTLRenderStages ALL_RENDER = MTLRenderStageVertex | MTLRenderStageF
 
 // Report the first few command buffers that caused GPU errors (not the victims
 // of an earlier fault, code 1).
-// WINMAC_METAL_ERROR_ENCODERS=1 (a diagnostic, off unless set): command buffers keep each encoder's state for a
+// SVX_METAL_ERROR_ENCODERS=1 (a diagnostic, off unless set): command buffers keep each encoder's state for a
 // failed one's error, encoders are labelled with a letter (C compute, D the structure inputs' decode passes, B blit,
 // R render, A structure builds), the stream word that began them and that command's kind, and a failed command
 // buffer's line is followed by its encoders that faulted or were affected, with what the bridge noted for them
@@ -5537,7 +5537,7 @@ static const MTLRenderStages ALL_RENDER = MTLRenderStageVertex | MTLRenderStageF
 static int error_encoders(void)
 {
     static int on = -1;
-    if (on < 0) { const char *v = getenv("WINMAC_METAL_ERROR_ENCODERS"); on = v && v[0] && strcmp(v, "0") != 0; }
+    if (on < 0) { const char *v = getenv("SVX_METAL_ERROR_ENCODERS"); on = v && v[0] && strcmp(v, "0") != 0; }
     return on;
 }
 static void report_error(id<MTLCommandBuffer> done, u64 serial, NSDictionary<NSString *, NSString *> *notes)
@@ -5550,7 +5550,7 @@ static void report_error(id<MTLCommandBuffer> done, u64 serial, NSDictionary<NSS
         return;
     }
     say_memory("a GPU error");
-    fprintf(stderr, "winmac_metal: command buffer %llu failed: code %ld, %s\n", serial, (long)e.code,
+    fprintf(stderr, "silvex_metal: command buffer %llu failed: code %ld, %s\n", serial, (long)e.code,
             e.localizedDescription.UTF8String ?: "?");
     if (!error_encoders() || e.code == 1) return;
     NSArray<id<MTLCommandBufferEncoderInfo>> *infos = e.userInfo[MTLCommandBufferEncoderInfoErrorKey];
@@ -5560,14 +5560,14 @@ static void report_error(id<MTLCommandBuffer> done, u64 serial, NSDictionary<NSS
         if ((u64)st < 5) states[st]++;
         if (st != MTLCommandEncoderErrorStateFaulted && st != MTLCommandEncoderErrorStateAffected) continue;
         NSString *note = notes[info.label];
-        fprintf(stderr, "winmac_metal: command buffer %llu: encoder %s %s%s%s\n", serial, info.label.UTF8String ?: "(no label)",
+        fprintf(stderr, "silvex_metal: command buffer %llu: encoder %s %s%s%s\n", serial, info.label.UTF8String ?: "(no label)",
                 st == MTLCommandEncoderErrorStateFaulted ? "FAULTED" : "affected", note ? ": " : "", note ? note.UTF8String : "");
     }
-    fprintf(stderr, "winmac_metal: command buffer %llu: %lu encoders: %llu unknown, %llu completed, %llu affected, %llu pending, %llu faulted\n",
+    fprintf(stderr, "silvex_metal: command buffer %llu: %lu encoders: %llu unknown, %llu completed, %llu affected, %llu pending, %llu faulted\n",
             serial, (unsigned long)infos.count, states[0], states[1], states[2], states[3], states[4]);
 }
 
-// WINMAC_METAL_RT: Metal acceleration structures beside the console's (crates/silvex-gpu/src/metal/rt.rs). Unlike
+// SVX_METAL_RT: Metal acceleration structures beside the console's (crates/silvex-gpu/src/metal/rt.rs). Unlike
 // D3D12 structures, which live at card addresses, a Metal structure is an object, built here from stream commands in
 // the order the title's list has them.
 //
@@ -5595,7 +5595,7 @@ static MTLPrimitiveAccelerationStructureDescriptor *rt_bottom(const u64 *g, u64 
             if (!(usage & 0x200) && (gone || vshort || ishort)) {
                 u64 k = atomic_fetch_add(&rt_emptied, 1);
                 if (k < 20 || k % 1000 == 0)
-                    fprintf(stderr, "winmac_metal: a structure build's geometry is built with no triangle (%llu so far): %s (%llu triangles; "
+                    fprintf(stderr, "silvex_metal: a structure build's geometry is built with no triangle (%llu so far): %s (%llu triangles; "
                             "vertices: %llu bytes from %llu of %lu; indices: %llu bytes from %llu of %lu)\n", k + 1,
                             gone ? "its title memory is no longer mapped" : vshort ? "its vertex buffer is shorter than the build reads"
                             : "its index buffer is shorter than the build reads", triangles, g[11], g[1], (unsigned long)vb.length,
@@ -5646,7 +5646,7 @@ static MTLIndirectInstanceAccelerationStructureDescriptor *rt_top(u64 instances,
 // bytes); a submission that needs more than RT_SCRATCH_MOST ends its encoder (a fence) and starts at 0 again.
 #define RT_SCRATCH_MOST (64ull << 20)
 
-// WINMAC_METAL_RT_VIEW: a map of a top level. One ray a texel straight down (-z) from `top`, over a square
+// SVX_METAL_RT_VIEW: a map of a top level. One ray a texel straight down (-z) from `top`, over a square
 // of `span` to each side of the centre; a hit's colour is its instance's (a hash of the user ID) made brighter with
 // its height between `low` and `high`, a miss is dark. `counts` gets the rays that hit and the sum of the hit
 // instances' user IDs, for the test that compares them with a ray-triangle loop on the CPU.
@@ -5698,10 +5698,10 @@ static id<MTLComputePipelineState> rt_view_pipeline(void)
     dispatch_once(&once, ^{
         NSError *e = nil;
         id<MTLLibrary> l = [device newLibraryWithSource:[NSString stringWithUTF8String:RT_VIEW_SOURCE] options:nil error:&e];
-        if (!l) fprintf(stderr, "winmac_metal: the structure view's library failed: %s\n", e.localizedDescription.UTF8String ?: "?");
+        if (!l) fprintf(stderr, "silvex_metal: the structure view's library failed: %s\n", e.localizedDescription.UTF8String ?: "?");
         id<MTLFunction> f = [l newFunctionWithName:@"rt_view"];
         made = f ? [device newComputePipelineStateWithFunction:f error:&e] : nil;
-        if (!made) fprintf(stderr, "winmac_metal: the structure view's pipeline failed: %s\n", e.localizedDescription.UTF8String ?: "?");
+        if (!made) fprintf(stderr, "silvex_metal: the structure view's pipeline failed: %s\n", e.localizedDescription.UTF8String ?: "?");
         rt_view_counts = [device newBufferWithLength:16 options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked];
         if (rt_view_counts) make_resident(rt_view_counts);
     });
@@ -5753,13 +5753,13 @@ static int rt_overlap_on(void)
     static int enabled;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        const char *v = getenv("WINMAC_METAL_RT_OVERLAP");
+        const char *v = getenv("SVX_METAL_RT_OVERLAP");
         enabled = !v || strcmp(v, "0") != 0;
     });
     return enabled;
 }
 
-// WINMAC_METAL_RT_DECODE: the console's two input formats no Metal build takes, decoded by a compute pass ahead of the
+// SVX_METAL_RT_DECODE: the console's two input formats no Metal build takes, decoded by a compute pass ahead of the
 // build (K_RT_DECODE). The kernels are the HLSL passes DECODE and POSITIONS of a D3D12 builder in Metal shading
 // language, thread for thread and store for store. Added here: a read past the source's `limit` words gives
 // 0 (the source is title memory, and a block number or a count out of a damaged buffer must not read past its wrap),
@@ -5893,7 +5893,7 @@ static const char *const RT_DECODE_SOURCE =
     "        out[3u * v + 2u] = uz;\n"
     "    }\n"
     "}\n";
-#define WINMAC_HAVE_RT_DIAG 1
+#define SVX_HAVE_RT_DIAG 1
 static id<MTLBuffer> rt_diag_buffer(void)
 {
     static dispatch_once_t once;
@@ -5915,18 +5915,18 @@ static id<MTLComputePipelineState> rt_decode_pipeline(u64 pass)
         MTLCompileOptions *opts = [MTLCompileOptions new];
         opts.mathMode = MTLMathModeSafe;
         id<MTLLibrary> l = [device newLibraryWithSource:[NSString stringWithUTF8String:RT_DECODE_SOURCE] options:opts error:&e];
-        if (!l) fprintf(stderr, "winmac_metal: the structure inputs' decode library failed: %s\n", e.localizedDescription.UTF8String ?: "?");
+        if (!l) fprintf(stderr, "silvex_metal: the structure inputs' decode library failed: %s\n", e.localizedDescription.UTF8String ?: "?");
         static const char *const names[5] = { "rt_indices", "rt_positions", "rt_plain_indices16", "rt_plain_indices32", "rt_float3_positions" };
         for (int i = 0; i < 5; i++) {
             id<MTLFunction> f = [l newFunctionWithName:[NSString stringWithUTF8String:names[i]]];
             made[i] = f ? [device newComputePipelineStateWithFunction:f error:&e] : nil;
-            if (!made[i]) fprintf(stderr, "winmac_metal: the decode pipeline %s failed: %s\n", names[i], e.localizedDescription.UTF8String ?: "?");
+            if (!made[i]) fprintf(stderr, "silvex_metal: the decode pipeline %s failed: %s\n", names[i], e.localizedDescription.UTF8String ?: "?");
         }
     });
     return pass < 5 ? made[pass] : nil;
 }
 
-// WINMAC_METAL_RT_POSITIONS_MB: a bottom level's copy of its triangles' positions for the replacements that read the
+// SVX_METAL_RT_POSITIONS_MB: a bottom level's copy of its triangles' positions for the replacements that read the
 // hit triangle's vertices (K_RT_POSITIONS; crates/silvex-gpu/src/metal/rt.rs, the positions' pool). The kernel is
 // the HLSL pass TRIANGLES of a D3D12 builder in Metal shading language: a thread a triangle (the HLSL pass's
 // threads step over them), 36 bytes each at `area` + 36 (`first` + t) of the copy: its three vertices' float3 in the
@@ -6008,7 +6008,7 @@ static id<MTLComputePipelineState> rt_positions_pipeline(void)
         id<MTLLibrary> l = [device newLibraryWithSource:[NSString stringWithUTF8String:RT_POSITIONS_SOURCE] options:opts error:&e];
         id<MTLFunction> f = [l newFunctionWithName:@"rt_positions"];
         made = f ? [device newComputePipelineStateWithFunction:f error:&e] : nil;
-        if (!made) fprintf(stderr, "winmac_metal: the triangles' positions pipeline failed: %s\n", e.localizedDescription.UTF8String ?: "?");
+        if (!made) fprintf(stderr, "silvex_metal: the triangles' positions pipeline failed: %s\n", e.localizedDescription.UTF8String ?: "?");
     });
     return made;
 }
@@ -6019,7 +6019,7 @@ static id<MTLComputePipelineState> rt_positions_pipeline(void)
 struct submit_args { u64 stream, words, ok, serial, bad; };
 struct wait_args { u64 serial, timeout_ms, done; };
 static id<MTLCounterSet> gt_set;
-// WINMAC_METAL_GPU_TIMES=1: GPU timestamps at the start and end of every
+// SVX_METAL_GPU_TIMES=1: GPU timestamps at the start and end of every
 // compute and render encoder, summed per kind and printed every 5 s with the
 // five longest encoders (their dispatch or draw count, the first dispatch's
 // groups and threads, a pass's size). For finding what the GPU time is spent
@@ -6032,7 +6032,7 @@ static int gt_env_level(void)
 {
     static int lvl = -1;
     if (lvl < 0) {
-        const char *e = getenv("WINMAC_METAL_GPU_TIMES");
+        const char *e = getenv("SVX_METAL_GPU_TIMES");
         lvl = (e && e[0]) ? atoi(e) : 0;
         if (lvl < 0) lvl = 0;
     }
@@ -6047,7 +6047,7 @@ static int gt_enabled(void)
             for (id<MTLCounterSet> cs in device.counterSets)
                 if ([cs.name isEqualToString:MTLCommonCounterSetTimestamp]) { gt_set = cs; on = 1; }
         }
-        fprintf(stderr, "winmac_metal: GPU timestamps per encoder %s\n", on ? "on" : "off (WINMAC_METAL_GPU_TIMES unset or not supported)");
+        fprintf(stderr, "silvex_metal: GPU timestamps per encoder %s\n", on ? "on" : "off (SVX_METAL_GPU_TIMES unset or not supported)");
     }
     return on;
 }
@@ -6087,12 +6087,12 @@ static void gt_account_timestamps(const uint64_t *t, const struct gt_rec *rec, i
         ns_per_tick = gt.ns_per_tick;
     }
     if (ns_per_tick > 0) {
-        // WINMAC_METAL_GPU_TIMES=4: every encoder of a submission with its start and length on the GPU's clock, in
+        // SVX_METAL_GPU_TIMES=4: every encoder of a submission with its start and length on the GPU's clock, in
         // the order encoded, and what was encoded untimed ahead of it, for four submissions of 60 encoders or more
         // (the 300th, 600th, 900th and 1,200th). For seeing whose time an interval is: the encoders run one after
         // another, each starting where the one ahead ended.
         { static int line_on = -1; static unsigned seen;
-          if (line_on < 0) { const char *e = getenv("WINMAC_METAL_GPU_TIMES"); line_on = e && atoi(e) == 4; }
+          if (line_on < 0) { const char *e = getenv("SVX_METAL_GPU_TIMES"); line_on = e && atoi(e) == 4; }
           if (line_on && n >= 60) {
               unsigned k = ++seen;
               if (k == 300 || k == 600 || k == 900 || k == 1200) {
@@ -6100,18 +6100,18 @@ static void gt_account_timestamps(const uint64_t *t, const struct gt_rec *rec, i
                   double sum = 0, hi = 0;
                   for (int j = 0; j < n; j++) { uint64_t a = t[2 * j], b = t[2 * j + 1]; if (!a || a == ~0ull || b == ~0ull || b < a) continue;
                       sum += (double)(b - a); if (a < base) base = a; if ((double)b > hi) hi = (double)b; }
-                  fprintf(stderr, "winmac_metal: timeline %u: %d encoders in the submission, their times add up to %.2f ms, first start to last end %.2f ms\n",
+                  fprintf(stderr, "silvex_metal: timeline %u: %d encoders in the submission, their times add up to %.2f ms, first start to last end %.2f ms\n",
                           k, n, sum * ns_per_tick / 1e6, (hi - (double)base) * ns_per_tick / 1e6);
                   for (int j = 0; j < n; j++) {
                       uint64_t a = t[2 * j], b = t[2 * j + 1];
                       if (rec[j].pre_copies || rec[j].pre_fills || rec[j].pre_tex)
-                          fprintf(stderr, "winmac_metal:     untimed ahead of %d: %u buffer copies, %u fills (%.2f MiB together), %u texture copies\n",
+                          fprintf(stderr, "silvex_metal:     untimed ahead of %d: %u buffer copies, %u fills (%.2f MiB together), %u texture copies\n",
                                   j, rec[j].pre_copies, rec[j].pre_fills, (double)rec[j].pre_bytes / 1048576.0, rec[j].pre_tex);
-                      if (!a || a == ~0ull || b == ~0ull) { fprintf(stderr, "winmac_metal:   %d: no sample\n", j); continue; }
+                      if (!a || a == ~0ull || b == ~0ull) { fprintf(stderr, "silvex_metal:   %d: no sample\n", j); continue; }
                       double at = ((double)a - (double)base) * ns_per_tick / 1e3, len = ((double)b - (double)a) * ns_per_tick / 1e3;
-                      if (rec[j].kind == 0) fprintf(stderr, "winmac_metal:   %d: compute start %.0f us, %.0f us long, %u dispatches, first %ux%ux%u of %ux%ux%u, pipeline %#llx\n",
+                      if (rec[j].kind == 0) fprintf(stderr, "silvex_metal:   %d: compute start %.0f us, %.0f us long, %u dispatches, first %ux%ux%u of %ux%ux%u, pipeline %#llx\n",
                                                     j, at, len, rec[j].calls, rec[j].gx, rec[j].gy, rec[j].gz, rec[j].tx, rec[j].ty, rec[j].tz, rec[j].pipe);
-                      else fprintf(stderr, "winmac_metal:   %d: render %ux%u start %.0f us, %.0f us long, %u draws\n", j, rec[j].w, rec[j].h, at, len, rec[j].calls);
+                      else fprintf(stderr, "silvex_metal:   %d: render %ux%u start %.0f us, %.0f us long, %u draws\n", j, rec[j].w, rec[j].h, at, len, rec[j].calls);
                   }
               }
           } }
@@ -6150,31 +6150,31 @@ static void gt_account_timestamps(const uint64_t *t, const struct gt_rec *rec, i
     u64 now = now_ns();
     if (now - gt.last_ns > 5000000000ull) {
         if (gt.last_ns) {
-            fprintf(stderr, "winmac_metal: gpu times (5 s, %llu submits): compute %.0f ms in %llu encoders (%llu dispatches), render %.0f ms in %llu passes (%llu draws)\n",
+            fprintf(stderr, "silvex_metal: gpu times (5 s, %llu submits): compute %.0f ms in %llu encoders (%llu dispatches), render %.0f ms in %llu passes (%llu draws)\n",
                     gt.submits, gt.ms[0], gt.enc[0], gt.calls[0], gt.ms[1], gt.enc[1], gt.calls[1]);
             for (int j = 0; j < 5; j++) {
                 const struct gt_rec *r = &gt.top[j];
                 if (gt.top_ms[j] <= 0) continue;
-                if (r->kind == 0) fprintf(stderr, "winmac_metal:   %6.2f ms compute, %u dispatches, first %ux%ux%u groups of %ux%ux%u, first pipeline %#llx\n", gt.top_ms[j], r->calls, r->gx, r->gy, r->gz, r->tx, r->ty, r->tz, r->pipe);
-                else fprintf(stderr, "winmac_metal:   %6.2f ms render %ux%u, %u draws\n", gt.top_ms[j], r->w, r->h, r->calls);
+                if (r->kind == 0) fprintf(stderr, "silvex_metal:   %6.2f ms compute, %u dispatches, first %ux%ux%u groups of %ux%ux%u, first pipeline %#llx\n", gt.top_ms[j], r->calls, r->gx, r->gy, r->gz, r->tx, r->ty, r->tz, r->pipe);
+                else fprintf(stderr, "silvex_metal:   %6.2f ms render %ux%u, %u draws\n", gt.top_ms[j], r->w, r->h, r->calls);
             }
         }
         if (gt.last_ns) {
-            char line[400]; int n = snprintf(line, sizeof line, "winmac_metal: render passes by size (5 s):");
+            char line[400]; int n = snprintf(line, sizeof line, "silvex_metal: render passes by size (5 s):");
             for (int j = 0; j < 12; j++) if (gt.sz[j].passes && n < (int)sizeof line - 70)
                 n += snprintf(line + n, sizeof line - n, " %ux%u %llu passes %llu draws %.0f ms;", gt.sz[j].w, gt.sz[j].h, gt.sz[j].passes, gt.sz[j].draws, gt.sz[j].ms);
             fprintf(stderr, "%s\n", line);
         }
         if (gt.last_ns) {
             // The forty first pipelines whose encoders took most, for telling which programs the compute time is
-            // (WINMAC_METAL_GPU_TIMES_ROWS=<n>: that many, and tenths of a millisecond, for a program far down).
+            // (SVX_METAL_GPU_TIMES_ROWS=<n>: that many, and tenths of a millisecond, for a program far down).
             static int gt_rows = 0;
-            if (!gt_rows) { const char *v = getenv("WINMAC_METAL_GPU_TIMES_ROWS"); gt_rows = v && atoi(v) > 0 ? atoi(v) : 40; }
+            if (!gt_rows) { const char *v = getenv("SVX_METAL_GPU_TIMES_ROWS"); gt_rows = v && atoi(v) > 0 ? atoi(v) : 40; }
             for (int shown = 0; shown < gt_rows; shown++) {
                 int best = -1;
                 for (int j = 0; j < 2048; j++) if (gt.pp[j].pipe && (best < 0 || gt.pp[j].ms > gt.pp[best].ms)) best = j;
                 if (best < 0 || gt.pp[best].ms <= 0) break;
-                fprintf(stderr, "winmac_metal:   by pipeline %#llx: %.*f ms in %llu encoders (%llu with other pipelines too), %llu dispatches, first %ux%ux%u groups of %ux%ux%u\n",
+                fprintf(stderr, "silvex_metal:   by pipeline %#llx: %.*f ms in %llu encoders (%llu with other pipelines too), %llu dispatches, first %ux%ux%u groups of %ux%ux%u\n",
                         gt.pp[best].pipe, gt_rows == 40 ? 0 : 1, gt.pp[best].ms, gt.pp[best].enc, gt.pp[best].mixed, gt.pp[best].calls,
                         gt.pp[best].gx, gt.pp[best].gy, gt.pp[best].gz, gt.pp[best].tx, gt.pp[best].ty, gt.pp[best].tz);
                 gt.pp[best].ms = 0;
@@ -6199,7 +6199,7 @@ static int bindings_enabled(void)
     static dispatch_once_t once;
     static int enabled;
     dispatch_once(&once, ^{
-        const char *setting = getenv("WINMAC_BIND_REUSE");
+        const char *setting = getenv("SVX_BIND_REUSE");
         enabled = setting && !strcmp(setting, "1");
     });
     return enabled;
@@ -6255,7 +6255,7 @@ static NTSTATUS submit(void *p)
         }
         fg_ui_note_stream(w, a->words);
         id<MTLCommandBuffer> commands = nil;
-        // WINMAC_METAL_ERROR_ENCODERS: the encoders' states kept for an error, and what is noted for a labelled one.
+        // SVX_METAL_ERROR_ENCODERS: the encoders' states kept for an error, and what is noted for a labelled one.
         NSMutableDictionary<NSString *, NSMutableString *> *enc_notes = nil;
         NSMutableString *enc_note = nil;
         struct rt_write_run rt_run = {0};
@@ -6290,7 +6290,7 @@ static NTSTATUS submit(void *p)
         id<MTLComputeCommandEncoder> compute = nil;
         id<MTLBlitCommandEncoder> blit = nil;
         id<MTLRenderCommandEncoder> render = nil;
-        // WINMAC_METAL_RT: the encoder of a run of structure builds, ended with the run (END_ACCEL), and their scratch.
+        // SVX_METAL_RT: the encoder of a run of structure builds, ended with the run (END_ACCEL), and their scratch.
         id<MTLAccelerationStructureCommandEncoder> accel = nil;
         id<MTLBuffer> rt_scratch = nil;
         u64 rt_scratch_used = 0;
@@ -6323,7 +6323,7 @@ static NTSTATUS submit(void *p)
         // Serial compute encoders match D3DMetal (`[commands computeCommandEncoder]`)
         // and prevent races when a title dispatches back-to-back compute passes
         // on the same UAV without an intervening UAV barrier.
-        // `WINMAC_METAL_SERIAL_COMPUTE` (unset is 1 here):
+        // `SVX_METAL_SERIAL_COMPUTE` (unset is 1 here):
         // - `1`: `MTLDispatchTypeSerial`, each dispatch after the one before it.
         // - `pipeline` (2): concurrent encoders, and a memory barrier of the bridge's own wherever the
         //   compute pipeline changes, so dispatches of one pipeline overlap and passes stay ordered.
@@ -6332,19 +6332,19 @@ static NTSTATUS submit(void *p)
         // - `0`: concurrent encoders ordered by the title's barriers alone.
         static int serial_compute = -1;
         if (serial_compute < 0) {
-            const char *v = getenv("WINMAC_METAL_SERIAL_COMPUTE");
+            const char *v = getenv("SVX_METAL_SERIAL_COMPUTE");
             if (!v || !v[0]) serial_compute = 1;
             else if (strcmp(v, "pipeline") == 0) serial_compute = 2;
             else if (strcmp(v, "direct") == 0) serial_compute = 3;
             else if (strcmp(v, "0") == 0) serial_compute = 0;
             else serial_compute = 1;
             if (serial_compute != 1)
-                fprintf(stderr, "winmac_metal: compute encoders are concurrent (WINMAC_METAL_SERIAL_COMPUTE=%s): %s\n", v,
+                fprintf(stderr, "silvex_metal: compute encoders are concurrent (SVX_METAL_SERIAL_COMPUTE=%s): %s\n", v,
                         serial_compute == 2 ? "a barrier at every change of pipeline"
                         : serial_compute == 3 ? "a barrier where a direct dispatch changes the pipeline"
                         : "The title's barriers alone");
         }
-        // WINMAC_METAL_DIRECT_INDIRECT_COMPUTE (unset is 0 here): an indirect compute
+        // SVX_METAL_DIRECT_INDIRECT_COMPUTE (unset is 0 here): an indirect compute
         // dispatch of one record and no count buffer runs from the title's own arguments, with no clamp dispatch
         // ahead of it and no encoder ended for one. `1`: always. `2`: the encoder is ended first (a fence) where
         // work of this encoder may have written the arguments: after a barrier, or where the pipeline changes.
@@ -6355,10 +6355,10 @@ static NTSTATUS submit(void *p)
         // The clamp it leaves out caps a record's groups; a title's record of garbage is the GPU's to run.
         static int direct_ind_c = -1;
         if (direct_ind_c < 0) {
-            const char *v = getenv("WINMAC_METAL_DIRECT_INDIRECT_COMPUTE");
+            const char *v = getenv("SVX_METAL_DIRECT_INDIRECT_COMPUTE");
             direct_ind_c = (v && v[0]) ? atoi(v) : 0;
             if (direct_ind_c > 0)
-                fprintf(stderr, "winmac_metal: single uncounted indirect dispatches run from the title's arguments (WINMAC_METAL_DIRECT_INDIRECT_COMPUTE=%d)\n", direct_ind_c);
+                fprintf(stderr, "silvex_metal: single uncounted indirect dispatches run from the title's arguments (SVX_METAL_DIRECT_INDIRECT_COMPUTE=%d)\n", direct_ind_c);
         }
         u64 previous_indirect_buffer = 0;
         int compute_wrote_since_enc = 0, ind_c_saw_barrier = 0;
@@ -6411,7 +6411,7 @@ static NTSTATUS submit(void *p)
             ENC_LABEL(blit, 'B') \
             [blit waitForFence:fence]; }
 #define END_ACCEL if (accel) { [accel updateFence:fence]; [accel endEncoding]; accel = nil; gt_cur = NULL; }
-// (WINMAC_METAL_GPU_TIMES: a structure encoder is timed as a compute encoder is, under the pipeline number GT_ACCEL;
+// (SVX_METAL_GPU_TIMES: a structure encoder is timed as a compute encoder is, under the pipeline number GT_ACCEL;
 // the bridge's own kernels under GT_DECODE + pass, GT_POSITIONS and GT_VIEW: GT_OWN marks an encoder for one.)
 #define GT_ACCEL 0xACCE10ull
 #define GT_DECODE 0xDEC0D0ull
@@ -6420,7 +6420,7 @@ static NTSTATUS submit(void *p)
 // Name each ambient pass separately so its time is not charged to the preceding title program.
 #define GT_AMBIENT 0xA8B100ull
 #define GT_OWN(tag) { static int gt_split = -1; \
-            if (gt_split < 0) { const char *e = getenv("WINMAC_METAL_GPU_TIMES"); gt_split = e && atoi(e) >= 2; } \
+            if (gt_split < 0) { const char *e = getenv("SVX_METAL_GPU_TIMES"); gt_split = e && atoi(e) >= 2; } \
             if (gt_split && compute && gt_cur && gt_cur->last_pipe != (tag)) { END_COMPUTE } }
 #define GT_OWNED(tag) if (gt_cur && compute) { if (gt_cur->calls++ == 0) { gt_cur->pipe = (tag); gt_cur->pipes = 1; } \
             else if (gt_cur->last_pipe != (tag)) gt_cur->pipes++; \
@@ -6440,7 +6440,7 @@ static NTSTATUS submit(void *p)
             } \
             ENC_NOTED(accel, 'A') \
             [accel waitForFence:fence]; }
-        // WINMAC_METAL_GPU_TIMES at 2 or more: bottom builds, bottom refits and top builds are timed apart
+        // SVX_METAL_GPU_TIMES at 2 or more: bottom builds, bottom refits and top builds are timed apart
         // (pipeline numbers GT_ACCEL, +1 and +2), each kind in an encoder of its own.
 #define GT_ACCEL_KIND(tag) if (accel && gt_cur && gt_env_level() >= 2 && gt_cur->pipe != (tag)) { END_ACCEL } \
             ACCEL \
@@ -6720,11 +6720,11 @@ static NTSTATUS submit(void *p)
                     if (off == ~0ull) break;
                     if (profile_cpu) atomic_fetch_add(direct ? &ind_direct : &ind_clamped, 1);
                     // An indirect dispatch is counted for the GPU times as a dispatch is (its groups are the GPU's to know:
-                    // shown as 0x0x0), and with WINMAC_METAL_GPU_TIMES at 2 or more its program has an encoder of its own.
+                    // shown as 0x0x0), and with SVX_METAL_GPU_TIMES at 2 or more its program has an encoder of its own.
                     // Uncounted, its time went to whichever dispatch came next in its encoder: an indirect dispatch of 3
                     // to 4.6 ms a frame was read as CS_SortRayTiles', which takes 12 us.
                     { static int gt_split = -1;
-                      if (gt_split < 0) { const char *e = getenv("WINMAC_METAL_GPU_TIMES"); gt_split = e && atoi(e) >= 2; }
+                      if (gt_split < 0) { const char *e = getenv("SVX_METAL_GPU_TIMES"); gt_split = e && atoi(e) >= 2; }
                       if (gt_split && compute && gt_cur && gt_cur->calls > 0 && gt_cur->last_pipe != o[8]) { END_COMPUTE COMPUTE } }
                     if (gt_cur) {
                         if (gt_cur->calls == 0) {
@@ -6813,10 +6813,10 @@ static NTSTATUS submit(void *p)
                 if (profile_cpu) atomic_fetch_add(&disp_n, 1);
                 FP_COUNT(o[0]);
                 want_conc = serial_compute == 1 && conc_n && conc_pipe(o[0]);
-                // WINMAC_METAL_CONCURRENT_RUN=<n>: a run of n or more dispatches (with barriers between, which are kept) that
+                // SVX_METAL_CONCURRENT_RUN=<n>: a run of n or more dispatches (with barriers between, which are kept) that
                 // would start a compute encoder goes to a concurrent one; shorter runs stay serial.
                 static int run_min = -1;
-                if (run_min < 0) { const char *e = getenv("WINMAC_METAL_CONCURRENT_RUN"); run_min = e ? atoi(e) : 0; }
+                if (run_min < 0) { const char *e = getenv("SVX_METAL_CONCURRENT_RUN"); run_min = e ? atoi(e) : 0; }
                 if (run_min > 0 && serial_compute == 1 && !want_conc) {
                     if (compute) want_conc = compute_conc;
                     else {
@@ -6830,11 +6830,11 @@ static NTSTATUS submit(void *p)
                         want_conc = nd >= run_min;
                     }
                 }
-                // WINMAC_METAL_GPU_TIMES=2: an encoder ends where the pipeline changes, so that each timed encoder is
+                // SVX_METAL_GPU_TIMES=2: an encoder ends where the pipeline changes, so that each timed encoder is
                 // one program's (the Apple GPU has no timestamps at dispatch boundaries). More encoders, each with
                 // its fence: the frame is slower with it and the sums are an upper bound, but they name the program.
                 { static int gt_split = -1;
-                  if (gt_split < 0) { const char *e = getenv("WINMAC_METAL_GPU_TIMES"); gt_split = e && atoi(e) >= 2; }
+                  if (gt_split < 0) { const char *e = getenv("SVX_METAL_GPU_TIMES"); gt_split = e && atoi(e) >= 2; }
                   if (gt_split && compute && gt_cur && gt_cur->calls > 0 && gt_cur->last_pipe != o[0]) { END_COMPUTE } }
                 COMPUTE
                 want_conc = 0;
@@ -6879,10 +6879,10 @@ static NTSTATUS submit(void *p)
                 // already synchronized via `waitForFence:`).
                 if (compute && compute_dirty) {
                     // A serial encoder already runs each dispatch after the one before it, memory effects included,
-                    // so WINMAC_METAL_SERIAL_NO_BARRIER=1 leaves the extra memory barrier out there (a concurrent
-                    // encoder, for WINMAC_METAL_CONCURRENT_PIPES, keeps it).
+                    // so SVX_METAL_SERIAL_NO_BARRIER=1 leaves the extra memory barrier out there (a concurrent
+                    // encoder, for SVX_METAL_CONCURRENT_PIPES, keeps it).
                     static int no_bar = -1;
-                    if (no_bar < 0) { const char *e = getenv("WINMAC_METAL_SERIAL_NO_BARRIER"); no_bar = e && strcmp(e, "0") != 0; }
+                    if (no_bar < 0) { const char *e = getenv("SVX_METAL_SERIAL_NO_BARRIER"); no_bar = e && strcmp(e, "0") != 0; }
                     if (no_bar && serial_compute == 1 && !compute_conc) {
                         if (profile_cpu) atomic_fetch_add(&bar_skipped, 1);
                         compute_dirty = 0;
@@ -6898,7 +6898,7 @@ static NTSTATUS submit(void *p)
                     // Defer until another draw stays in this render pass; END_RENDER supersedes it.
                     render_need_barrier = 1;
 #else
-                    WINMAC_ARM64_SPLIT_RENDER_PASS();
+                    SVX_ARM64_SPLIT_RENDER_PASS();
                     if (!ok) break;
 #endif
                 }
@@ -6985,21 +6985,21 @@ static NTSTATUS submit(void *p)
                     env_init = 1;
                     // Mode 2 repairs invalid vectors but keeps valid road and vehicle
                     // motion separate at depth edges. Camera handling stays unchanged.
-                    const char *pm = getenv("WINMAC_METALFX_FG_PRESERVE");
+                    const char *pm = getenv("SVX_METALFX_FG_PRESERVE");
                     env_preserve_motion = pm && strcmp(pm, "1") == 0;
                     if (env_preserve_motion)
-                        fprintf(stderr, "winmac_metal: FG clean-up will preserve valid motion vectors\n");
-                    const char *s = getenv("WINMAC_METALFX_SHARPNESS");
+                        fprintf(stderr, "silvex_metal: FG clean-up will preserve valid motion vectors\n");
+                    const char *s = getenv("SVX_METALFX_SHARPNESS");
                     if (s && s[0]) env_sharp = strtof(s, NULL);
-                    const char *ae = getenv("WINMAC_METALFX_AUTO_EXPOSURE");
+                    const char *ae = getenv("SVX_METALFX_AUTO_EXPOSURE");
                     if (ae && strcmp(ae, "1") == 0) env_auto_exp = 1;
-                    const char *js = getenv("WINMAC_METALFX_JITTER_SIGN");
+                    const char *js = getenv("SVX_METALFX_JITTER_SIGN");
                     if (js && js[0]) {
                         if (strcmp(js, "-1") == 0 || strcmp(js, "--") == 0) { env_j_sign_x = -1.0f; env_j_sign_y = -1.0f; }
                         else if (strcmp(js, "+-") == 0) { env_j_sign_x = 1.0f; env_j_sign_y = -1.0f; }
                         else if (strcmp(js, "-+") == 0) { env_j_sign_x = -1.0f; env_j_sign_y = 1.0f; }
                     }
-                    const char *ms = getenv("WINMAC_METALFX_MV_SIGN");
+                    const char *ms = getenv("SVX_METALFX_MV_SIGN");
                     if (ms && ms[0]) {
                         if (strcmp(ms, "-1") == 0 || strcmp(ms, "--") == 0) { env_mv_sign_x = -1.0f; env_mv_sign_y = -1.0f; }
                         else if (strcmp(ms, "+-") == 0) { env_mv_sign_x = 1.0f; env_mv_sign_y = -1.0f; }
@@ -7056,12 +7056,12 @@ static NTSTATUS submit(void *p)
                             mfx_temporal_k = want;
                             just_created = 1;
                             mfx_next_size(want);
-                            fprintf(stderr, "winmac_metal: MetalFX temporal scaler created %lux%lu -> %lux%lu (cfmt=%lu dfmt=%lu mfmt=%lu rfmt=%lu auto_exp=%d dyn=%d)\n",
+                            fprintf(stderr, "silvex_metal: MetalFX temporal scaler created %lux%lu -> %lux%lu (cfmt=%lu dfmt=%lu mfmt=%lu rfmt=%lu auto_exp=%d dyn=%d)\n",
                                     (unsigned long)want.in_w, (unsigned long)want.in_h, (unsigned long)want.out_w, (unsigned long)want.out_h,
                                     (unsigned long)want.color_fmt, (unsigned long)want.depth_fmt, (unsigned long)want.motion_fmt,
                                     (unsigned long)want.reactive_fmt, auto_exp, dyn_res);
                         } else {
-                            fprintf(stderr, "winmac_metal: MetalFX temporal scaler unsupported for cfmt=%lu dfmt=%lu mfmt=%lu %lux%lu->%lux%lu; falling back\n",
+                            fprintf(stderr, "silvex_metal: MetalFX temporal scaler unsupported for cfmt=%lu dfmt=%lu mfmt=%lu %lux%lu->%lux%lu; falling back\n",
                                     (unsigned long)want.color_fmt, (unsigned long)want.depth_fmt, (unsigned long)want.motion_fmt,
                                     (unsigned long)want.in_w, (unsigned long)want.in_h, (unsigned long)want.out_w, (unsigned long)want.out_h);
                         }
@@ -7081,7 +7081,7 @@ static NTSTATUS submit(void *p)
                             && (!use_reactive || (reactive_tex.usage & req_reactive) == req_reactive);
                         if (!cb_retain) cb_retain = [NSMutableArray new];
                         MTLTextureUsage out_usage = mfx_temporal.outputTextureUsage;
-#ifdef WINMAC_HAVE_FSR4
+#ifdef SVX_HAVE_FSR4
                         int try_fsr4 = fsr4_requested() && !atomic_load(&fsr4_failed);
                         if (try_fsr4) out_usage |= MTLTextureUsageShaderWrite;
 #endif
@@ -7111,7 +7111,7 @@ static NTSTATUS submit(void *p)
                                 }
                             }
                             // Clamp negative and non-finite color values before the temporal scaler
-                            // (WINMAC_METALFX_TEMPORAL_CLAMP=1) using a cached resident private texture.
+                            // (SVX_METALFX_TEMPORAL_CLAMP=1) using a cached resident private texture.
                             id<MTLTexture> temporal_color = color_view;
                             if (mfx_temporal_clamp_enabled()
                                 && color_view.pixelFormat == MTLPixelFormatRGBA16Float
@@ -7160,15 +7160,15 @@ static NTSTATUS submit(void *p)
                             // from the title's unretained multi-pass command buffers.
                             id<MTLCommandBuffer> mfx_cb = [queue commandBuffer];
                             int encoded_fsr4 = 0;
-#ifdef WINMAC_HAVE_FSR4
+#ifdef SVX_HAVE_FSR4
                             static u64 previous;
                             static int previous_fsr4;
                             u64 current = atomic_load(&fsr4_presents);
                             if (try_fsr4) {
-                                if (!previous_fsr4 || current != previous + 1) winmac_fsr4_invalidate();
-                                encoded_fsr4 = winmac_fsr4_encode(mfx_cb, mfx_temporal, uflags);
+                                if (!previous_fsr4 || current != previous + 1) silvex_fsr4_invalidate();
+                                encoded_fsr4 = silvex_fsr4_encode(mfx_cb, mfx_temporal, uflags);
                                 if (encoded_fsr4 && atomic_fetch_add(&fsr4_encoded, 1) == 0)
-                                    fprintf(stderr, "winmac_metal: first FSR 4 frame encoded %ux%u -> %ux%u\n", in_w, in_h, out_w, out_h);
+                                    fprintf(stderr, "silvex_metal: first FSR 4 frame encoded %ux%u -> %ux%u\n", in_w, in_h, out_w, out_h);
                             }
                             // Back on MetalFX after FSR 4 frames: its history is from before them.
                             if (!encoded_fsr4 && previous_fsr4) mfx_temporal.reset = YES;
@@ -7182,14 +7182,14 @@ static NTSTATUS submit(void *p)
                             [mfx_cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
                                 atomic_fetch_sub(&cb_inflight, 1);
                                 if (done.status == MTLCommandBufferStatusError) {
-#ifdef WINMAC_HAVE_FSR4
+#ifdef SVX_HAVE_FSR4
                                     if (encoded_fsr4) atomic_store(&fsr4_failed, 1);
 #endif
                                     if (error_word) atomic_fetch_add(error_word, 1);
                                     static _Atomic u64 mfx_err_said;
                                     if (atomic_fetch_add(&mfx_err_said, 1) < 8) {
                                         say_memory(encoded_fsr4 ? "an FSR 4 GPU error" : "a MetalFX temporal GPU error");
-                                        fprintf(stderr, "winmac_metal: %s command buffer failed: code %ld, %s\n", encoded_fsr4 ? "FSR 4" : "MetalFX temporal",
+                                        fprintf(stderr, "silvex_metal: %s command buffer failed: code %ld, %s\n", encoded_fsr4 ? "FSR 4" : "MetalFX temporal",
                                                 (long)done.error.code, done.error.localizedDescription.UTF8String ?: "?");
                                     }
                                 } else if (gpu_word && done.status == MTLCommandBufferStatusCompleted
@@ -7222,7 +7222,7 @@ static NTSTATUS submit(void *p)
                 mfx_fg_init();
                 // Snapshot active-rect depth (as R32Float) and sanitized motion vectors
                 // in a single compute pass for live MetalFX Frame Interpolation
-                // (`WINMAC_METALFX_FG=1`) before later passes can reuse or clear those
+                // (`SVX_METALFX_FG=1`) before later passes can reuse or clear those
                 // transient textures. Crop to active `in_w x in_h` so dynamic resolution
                 // stays aligned with `colorTexture`, zeroing non-finite / out-of-bounds
                 // sentinel MVs (e.g. -10000.0). Keep the largest viewport snapshot per frame.
@@ -7264,7 +7264,7 @@ static NTSTATUS submit(void *p)
                                 NSDictionary *motionCapture = nil;
                                 u64 frame = motion_request(depth_tex, motion_tex);
                                 if (frame) {
-                                    const char *folder = getenv("WINMAC_FRAME_DIR");
+                                    const char *folder = getenv("SVX_FRAME_DIR");
                                     NSString *path = folder && *folder ? [NSString stringWithFormat:@"%s/frame-%llu-motion.wmf2", folder, frame] : nil;
                                     END_COMPUTE END_BLIT END_RENDER
                                     motionCapture = v2Begin(path, frame, depth_is_r32f ? v2Motion : v2MotionDepth,
@@ -7372,7 +7372,7 @@ static NTSTATUS submit(void *p)
                                     static _Atomic u64 mfx_sp_err_said;
                                     if (atomic_fetch_add(&mfx_sp_err_said, 1) < 8) {
                                         say_memory("a MetalFX spatial GPU error");
-                                        fprintf(stderr, "winmac_metal: MetalFX spatial command buffer failed: code %ld, %s\n",
+                                        fprintf(stderr, "silvex_metal: MetalFX spatial command buffer failed: code %ld, %s\n",
                                                 (long)done.error.code, done.error.localizedDescription.UTF8String ?: "?");
                                     }
                                 } else if (gpu_word && done.status == MTLCommandBufferStatusCompleted
@@ -7480,13 +7480,13 @@ static NTSTATUS submit(void *p)
                         }
                     }
                 }
-                // WINMAC_METAL_GPU_TIMES=3: what the first passes on targets 3000 texels wide or more are made of.
+                // SVX_METAL_GPU_TIMES=3: what the first passes on targets 3000 texels wide or more are made of.
                 { static int big = -1; static _Atomic int said;
-                  if (big < 0) { const char *e = getenv("WINMAC_METAL_GPU_TIMES"); big = e && atoi(e) >= 3; }
+                  if (big < 0) { const char *e = getenv("SVX_METAL_GPU_TIMES"); big = e && atoi(e) >= 3; }
                   if (big) {
                       __unsafe_unretained id<MTLTexture> t0 = o[0] ? OBJ(o[0]) : (o[40] ? OBJ(o[40]) : nil);
                       if (t0 && t0.width >= 3000 && atomic_fetch_add(&said, 1) < 24) {
-                          char line[600]; int n = snprintf(line, sizeof line, "winmac_metal: big pass %lux%lu:", (unsigned long)t0.width, (unsigned long)t0.height);
+                          char line[600]; int n = snprintf(line, sizeof line, "silvex_metal: big pass %lux%lu:", (unsigned long)t0.width, (unsigned long)t0.height);
                           for (int q = 0; q < 8; q++) if (o[5 * q]) { __unsafe_unretained id<MTLTexture> t = OBJ(o[5 * q]);
                               n += snprintf(line + n, sizeof line - n, " c%d fmt %lu %lux%lu mips %lu samples %lu act %llx;", q, (unsigned long)t.pixelFormat, (unsigned long)t.width, (unsigned long)t.height, (unsigned long)t.mipmapLevelCount, (unsigned long)t.sampleCount, o[5 * q + 2]); }
                           if (o[40]) { __unsafe_unretained id<MTLTexture> t = OBJ(o[40]); n += snprintf(line + n, sizeof line - n, " depth fmt %lu %lux%lu act %llx;", (unsigned long)t.pixelFormat, (unsigned long)t.width, (unsigned long)t.height, o[42]); }
@@ -8295,7 +8295,7 @@ static NTSTATUS submit(void *p)
                             threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
                     // Flush both buffer and texture scopes so typed Buffer<T>/RWBuffer<T>
                     // (MTLTextureTypeTextureBuffer) views do not read stale texture-cache
-                    // lines under concurrent compute (`WINMAC_METAL_SERIAL_COMPUTE=0`).
+                    // lines under concurrent compute (`SVX_METAL_SERIAL_COMPUTE=0`).
                     [compute memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
                     compute_dirty = 0;
                 } else if (mode <= 10) {
@@ -8393,10 +8393,10 @@ static NTSTATUS submit(void *p)
                 // A source that is no longer mapped is read as zeros: indices 0 0 0, positions at one point.
                 u64 dlimit = (o[8] && o[1] == o[8]) ? 0 : (dsrc.length - dat) / 4;
                 if (!dlimit) { u64 k = atomic_fetch_add(&rt_emptied, 1);
-                    if (k < 20 || k % 1000 == 0) fprintf(stderr, "winmac_metal: a decode pass's title memory is no longer mapped: decoded as zeros (%llu so far)\n", k + 1); }
+                    if (k < 20 || k % 1000 == 0) fprintf(stderr, "silvex_metal: a decode pass's title memory is no longer mapped: decoded as zeros (%llu so far)\n", k + 1); }
                 struct rt_decode_args da = { (uint32_t)o[5], (uint32_t)o[6], (uint32_t)(o[2] & 15),
                                              (uint32_t)(dlimit > 0x3fffffffull ? 0x3fffffffull : dlimit), (uint32_t)o[7] };
-                // WINMAC_METAL_ERROR_ENCODERS: a call's decode passes get an encoder of their own, noted.
+                // SVX_METAL_ERROR_ENCODERS: a call's decode passes get an encoder of their own, noted.
                 if (enc_notes && compute && !enc_is_decode) { END_COMPUTE }
                 GT_OWN(GT_DECODE + o[0])
                 COMPUTE
@@ -8559,16 +8559,16 @@ static NTSTATUS submit(void *p)
             else if (gt_copy[q].kind == 1) { tl_ner++; tl_ndraw += gt_copy[q].calls; }
         }
         static int cb_log = -1;
-        if (cb_log < 0) cb_log = commit_lines_on() && getenv("WINMAC_METAL_COMMIT_LOG") != NULL;
+        if (cb_log < 0) cb_log = commit_lines_on() && getenv("SVX_METAL_COMMIT_LOG") != NULL;
         double cb_log_at = cb_log ? tl_now() : 0;
         NSMutableArray<id<MTLAllocation>> *sub_defer_unres = defer_unresident_take();
         [commands addCompletedHandler:^(id<MTLCommandBuffer> done) {
             defer_unresident_drain(sub_defer_unres);
             atomic_fetch_sub(&cb_inflight, 1); atomic_store(&cb_last_done_ns, now_ns());
-            // WINMAC_METAL_COMMIT_LOG=1: each submission's times (handed over, kernel start and end, GPU start and end,
+            // SVX_METAL_COMMIT_LOG=1: each submission's times (handed over, kernel start and end, GPU start and end,
             // this handler), in ms of the clock the commits' lines end with.
             if (cb_log_at > 0)
-                fprintf(stderr, "winmac_metal: cb %llu %.2f %.2f %.2f %.2f %.2f %.2f\n", serial, cb_log_at * 1e3, done.kernelStartTime * 1e3,
+                fprintf(stderr, "silvex_metal: cb %llu %.2f %.2f %.2f %.2f %.2f %.2f\n", serial, cb_log_at * 1e3, done.kernelStartTime * 1e3,
                         done.kernelEndTime * 1e3, done.GPUStartTime * 1e3, done.GPUEndTime * 1e3, tl_now() * 1e3);
             // Keep pooled scratch and TLAB buffers alive until the GPU finishes.
             (void)scratch;
@@ -8590,7 +8590,7 @@ static NTSTATUS submit(void *p)
                 double hdl = tl_now();
                 os_unfair_lock_lock(&tl_lock);
                 tl_ring[tl_head++ % 64] = (struct tl_ev){ serial, tl_commit, done.GPUStartTime, done.GPUEndTime, hdl, tl_nec, tl_nd, tl_ner, tl_ndraw };
-                if (tl_slow && tl_head >= 40 && hdl - tl_slow_at > 0.12) { fprintf(stderr, "winmac_metal: timeline SLOW FRAME (a present more than 45 ms after the one before)\n"); tl_dump(); tl_slow = 0; tl_last_dump = hdl; }
+                if (tl_slow && tl_head >= 40 && hdl - tl_slow_at > 0.12) { fprintf(stderr, "silvex_metal: timeline SLOW FRAME (a present more than 45 ms after the one before)\n"); tl_dump(); tl_slow = 0; tl_last_dump = hdl; }
                 else if (hdl - tl_last_dump > 60.0) { if (tl_last_dump > 0 && tl_head >= 40) tl_dump(); tl_last_dump = hdl; }
                 os_unfair_lock_unlock(&tl_lock);
             }
@@ -8621,14 +8621,14 @@ static NTSTATUS wait_serial(void *p)
         // the completion thread loop at full speed (millions of calls a second, one core busy), so wait for
         // the word, sleeping in between, within the same timeout.
         static int early = -1;
-        if (early < 0) { const char *e = getenv("WINMAC_METAL_COMPLETION_EARLY"); early = !(e && strcmp(e, "0") == 0); }
+        if (early < 0) { const char *e = getenv("SVX_METAL_COMPLETION_EARLY"); early = !(e && strcmp(e, "0") == 0); }
         if (completion_word && early && event.signaledValue >= a->serial) {
             // The event is the last thing in the buffer, signalled once its commands have run: the work up to
             // the signalled serial is done, so the word can move now instead of when the completed handler
             // gets to run (it sets it too, never lower). Saves the handler's delay on every fence the title waits for.
             u64 sig = event.signaledValue, seen = atomic_load(completion_word);
             while (seen < sig && !atomic_compare_exchange_weak(completion_word, &seen, sig)) {}
-        } else if (completion_word && getenv("WINMAC_METAL_COMPLETION_SPIN") == NULL) {
+        } else if (completion_word && getenv("SVX_METAL_COMPLETION_SPIN") == NULL) {
             u64 limit = t0 + a->timeout_ms * 1000000ull;
             while (atomic_load(completion_word) < a->serial && now_ns() < limit) usleep(30);
         }
@@ -8643,11 +8643,11 @@ static NTSTATUS wait_serial(void *p)
 #include "tex-census.h"
 // Smaller texture heaps fragment less: a heap goes back to the system once its
 // last texture dies, so 16 MiB heaps empty out far more often than 64 MiB ones.
-// WINMAC_METAL_TEX_HEAP_MB overrides (default 16).
+// SVX_METAL_TEX_HEAP_MB overrides (default 16).
 static NSUInteger tex_heap_bytes(void)
 {
     static NSUInteger v;
-    if (!v) { const char *e = getenv("WINMAC_METAL_TEX_HEAP_MB"); int mb = e ? atoi(e) : 16; v = (NSUInteger)(mb < 4 ? 4 : mb > 64 ? 64 : mb) << 20; }
+    if (!v) { const char *e = getenv("SVX_METAL_TEX_HEAP_MB"); int mb = e ? atoi(e) : 16; v = (NSUInteger)(mb < 4 ? 4 : mb > 64 ? 64 : mb) << 20; }
     return v;
 }
 static const NSUInteger RT_HEAP_BYTES = 64ull << 20;
@@ -8655,7 +8655,7 @@ static const NSUInteger TEX_HEAP_MAX_ALLOC = 64ull << 20;
 
 #include "heap-prune.h"
 
-// WINMAC_METAL_TEX_HEAP_CACHE (default off; "1" enables): 512-slot 2-way cache
+// SVX_METAL_TEX_HEAP_CACHE (default off; "1" enables): 512-slot 2-way cache
 // of per-heap `maxAvailableSizeWithAlignment:` upper bounds, invalidated by
 // `tex_heap_free_gen` when any heap-backed texture is released or pruned, plus
 // unlocked new-heap creation.
@@ -8663,7 +8663,7 @@ static int tex_heap_cache_on(void)
 {
     static int v = -1;
     if (v < 0) {
-        const char *e = getenv("WINMAC_METAL_TEX_HEAP_CACHE");
+        const char *e = getenv("SVX_METAL_TEX_HEAP_CACHE");
         v = (e && strcmp(e, "1") == 0) ? 1 : 0;
     }
     return v;
@@ -8806,7 +8806,7 @@ static id<MTLTexture> alloc_private_texture(MTLTextureDescriptor *d)
     return t;
 }
 
-// 20: the device's memory, asked once a frame by the governor (WINMAC_METAL_GOVERNOR=1, winmac-gpu
+// 20: the device's memory, asked once a frame by the governor (SVX_METAL_GOVERNOR=1, silvex-gpu
 // metal/governor.rs): what is allocated now and the working set macOS recommends. `target` (in) is what the caller
 // aims to stay under, 0 for none: above it the empty heaps of every pool are given back here and at every release.
 // With `detail` set the pools' sizes and what is used of them are counted too (a walk of every heap: the caller
@@ -8847,7 +8847,7 @@ static NTSTATUS memory(void *p)
     return 0;
 }
 
-// 21: the title's alias pool as a placement heap (WINMAC_METAL_ALIAS_SHARE=1, winmac-gpu metal/poolheap.rs). By `op`:
+// 21: the title's alias pool as a placement heap (SVX_METAL_ALIAS_SHARE=1, silvex-gpu metal/poolheap.rs). By `op`:
 // 0: the size and alignment a private texture of the description takes in a heap (`size`, `align` out; size 0: not
 //    one a heap can hold);
 // 1: a private placement heap of `size` bytes, made resident (`handle` out), given back when its handle and the
@@ -8863,7 +8863,7 @@ static int format_supports_shader_atomic(MTLPixelFormat fmt)
         return 1;
     case MTLPixelFormatRG32Uint:
     case MTLPixelFormatRG32Sint:
-        return winmac_family(device) >= 1009;
+        return silvex_family(device) >= 1009;
     default:
         return 0;
     }
@@ -8967,7 +8967,7 @@ static NTSTATUS make_texture(void *p)
         if (!t && (d.usage & kAtomic)) {
             static _Atomic uint32_t atomic_fb_warn = 0;
             if (atomic_fetch_add(&atomic_fb_warn, 1) < 8) {
-                fprintf(stderr, "winmac_metal: make_texture rejected ShaderAtomic fmt=%lu type=%lu %lux%lu; retrying without\n",
+                fprintf(stderr, "silvex_metal: make_texture rejected ShaderAtomic fmt=%lu type=%lu %lux%lu; retrying without\n",
                         (unsigned long)d.pixelFormat, (unsigned long)d.textureType,
                         (unsigned long)d.width, (unsigned long)d.height);
             }
@@ -9018,7 +9018,7 @@ static NTSTATUS make_sampler(void *p)
         if (!(lod_max >= lod_min)) lod_max = lod_min;
         d.lodMinClamp = lod_min;
         d.lodMaxClamp = lod_max;
-#if WINMAC_HAVE_MTL4
+#if SVX_HAVE_MTL4
         if (native_lod_bias_on() && a->lod_bias) {
             if (@available(macOS 26.0, *)) {
                 float lb = 0.0f;
@@ -9126,13 +9126,13 @@ static NTSTATUS make_buffer_view(void *p)
 // Shared buffer heap pool for PhysicalHeap sections, staging chunks, and
 // shadow slabs <= 32 MiB (64 KiB aligned). Smaller buffer heaps fragment
 // less and empty out sooner when pager steps or idle staging chunks are
-// released. WINMAC_METAL_BUF_HEAP_MB overrides (default 256, clamped 32..256).
+// released. SVX_METAL_BUF_HEAP_MB overrides (default 256, clamped 32..256).
 static const NSUInteger BUF_HEAP_MAX_ALLOC = 32ull << 20;
 static NSUInteger buf_heap_bytes(void)
 {
     static NSUInteger v;
     if (!v) {
-        const char *e = getenv("WINMAC_METAL_BUF_HEAP_MB");
+        const char *e = getenv("SVX_METAL_BUF_HEAP_MB");
         int mb = e ? atoi(e) : 256;
         if (mb <= 0) mb = 256;
         v = (NSUInteger)(mb < 32 ? 32 : mb > 256 ? 256 : mb) << 20;
@@ -9142,7 +9142,7 @@ static NSUInteger buf_heap_bytes(void)
 
 // 16: allocates a shared, untracked Metal buffer of `len` bytes (zeroed) for
 // backing a physical-page section, made resident (directly or via its heap).
-// With `ok` 2 on the way in (WINMAC_METAL_ALIAS_LAZY, as call 4 has it for wraps): a buffer of its own, in no
+// With `ok` 2 on the way in (SVX_METAL_ALIAS_LAZY, as call 4 has it for wraps): a buffer of its own, in no
 // heap and not resident, so that a page of it nothing writes does not exist; call 17 makes it resident.
 // With ok=3 the GPU writes all consumed bytes before use. Older bridges
 // treat this as an ordinary resident buffer and still clear it.
@@ -9159,7 +9159,7 @@ static NTSTATUS make_buffer(void *p)
         id<MTLBuffer> b = nil;
         int pooled = 0;
         // Suballocate 64 KiB-multiple sections up to 32 MiB from shared heaps
-        // (256 MiB default, configurable via WINMAC_METAL_BUF_HEAP_MB); verify
+        // (256 MiB default, configurable via SVX_METAL_BUF_HEAP_MB); verify
         // 16 KiB page alignment required by mach_vm_remap.
         if (!deferred && a->len <= BUF_HEAP_MAX_ALLOC && (a->len & 0xffffull) == 0) {
             NSUInteger heap_bytes = buf_heap_bytes();
@@ -9218,7 +9218,7 @@ static NTSTATUS make_buffer(void *p)
     return 0;
 }
 
-// WINMAC_METAL_CPU_TIMES=1: the time every call into this library takes on the calling thread, summed per
+// SVX_METAL_CPU_TIMES=1: the time every call into this library takes on the calling thread, summed per
 // entry and printed every 5 s with the call counts (threads overlap, so the sums can pass the wall time).
 // For finding where a frame's CPU time goes when the GPU time does not explain it; off by default.
 #define CT_N 19
@@ -9232,7 +9232,7 @@ static void ct_note(int i, u64 ns)
     u64 now = now_ns(), last = atomic_load(&ct_last);
     if (!last) { atomic_compare_exchange_strong(&ct_last, &last, now); return; }
     if (now - last < 5000000000ull || !atomic_compare_exchange_strong(&ct_last, &last, now)) return;
-    char line[4096]; int n = snprintf(line, sizeof line, "winmac_metal: cpu in calls (5 s):");
+    char line[4096]; int n = snprintf(line, sizeof line, "silvex_metal: cpu in calls (5 s):");
     for (int k = 0; k < CT_N; k++) {
         u64 t = atomic_exchange(&ct_ns[k], 0), c = atomic_exchange(&ct_calls[k], 0);
         if (c && k != 8 && n < (int)sizeof line - 60) n += snprintf(line + n, sizeof line - n, " %s %llu ms/%llu", ct_names[k], t / 1000000, c);
@@ -9262,17 +9262,17 @@ static void ct_note(int i, u64 ns)
              atomic_exchange(&gap_late_ns, 0) / 1000000, atomic_exchange(&scratch_skips, 0), atomic_exchange(&scratch_saved, 0) / 1024);
     fprintf(stderr, "%s\n", line);
 }
-// WINMAC_METAL_COMMIT_LOG=1 (with WINMAC_METAL_HITCH_MS): a line for each call of 5 ms or more but the wait for a
+// SVX_METAL_COMMIT_LOG=1 (with SVX_METAL_HITCH_MS): a line for each call of 5 ms or more but the wait for a
 // serial (its number, ms, when it ended in the commits' clock, its thread), to set beside the long commits.
 static int call_log_on(void)
 {
     static int on = -1;
-    if (on < 0) on = commit_lines_on() && getenv("WINMAC_METAL_COMMIT_LOG") != NULL;
+    if (on < 0) on = commit_lines_on() && getenv("SVX_METAL_COMMIT_LOG") != NULL;
     return on;
 }
 #define CT(i, fn) static NTSTATUS fn##_ct(void *p) { int lg = call_log_on(); if (!ct_on() && !lg && !(i == 5 && pace_on())) return fn(p); u64 t = now_ns(); NTSTATUS r = fn(p); \
     u64 d = now_ns() - t; if (ct_on()) ct_note(i, d); if (i == 5 && pace_on()) pace_note(&pace_release, d); \
-    if (lg && i != 8 && d >= 5000000ull) fprintf(stderr, "winmac_metal: call %d %.2f %.2f %u\n", i, d / 1e6, tl_now() * 1e3, pthread_mach_thread_np(pthread_self())); \
+    if (lg && i != 8 && d >= 5000000ull) fprintf(stderr, "silvex_metal: call %d %.2f %.2f %u\n", i, d / 1e6, tl_now() * 1e3, pthread_mach_thread_np(pthread_self())); \
     return r; }
 CT(0, init) CT(1, nop) CT(2, make_layer) CT(3, present) CT(4, wrap) CT(5, release_handle) CT(6, make_pipeline) CT(7, submit) CT(8, wait_serial)
 CT(9, make_texture) CT(10, make_sampler) CT(11, texture_region) CT(12, make_graphics) CT(13, make_depth) CT(14, make_view) CT(15, make_buffer_view)
@@ -9330,7 +9330,7 @@ static NTSTATUS set_thread_qos(void *p)
     return 0;
 }
 
-// 22: Metal acceleration structures (WINMAC_METAL_RT, crates/silvex-gpu/src/metal/rt.rs). Original Mac work.
+// 22: Metal acceleration structures (SVX_METAL_RT, crates/silvex-gpu/src/metal/rt.rs). Original Mac work.
 //   op 0: the sizes of `count` descriptions at `descs` (struct rt_desc each: a bottom level's `count` geometries of
 //         RT_GEOMETRY_WORDS words at `geometries`, or a top level of at most `count` indirect instances): the
 //         structure's bytes, its build's scratch and a refit's scratch. `ok` 0 on a device with no ray tracing.
@@ -9370,7 +9370,7 @@ static NTSTATUS structure(void *p)
 
 // 23: the mouse look's input since the last call (`install_mouse_monitor_main`): relative
 // motion and scroll summed, buttons held or pressed since (bit 0 left, 1 right, 2 middle), whether the cursor is
-// captured; and the click's trackpad pressure (WINMAC_TRACKPAD_PRESSURE): its last pressure 0..1 and stage, and
+// captured; and the click's trackpad pressure (SVX_TRACKPAD_PRESSURE): its last pressure 0..1 and stage, and
 // `pressure_seen` 1 once this click had a pressure event, `pressure_capable` 1 when its mouse down came from a pressure
 // device. `ok` 0 until the window's monitor is in.
 struct poll_mouse_args { double dx, dy, scroll_y, pressure; u64 buttons, captured, stage, pressure_seen, pressure_capable, ok; };
@@ -9470,10 +9470,10 @@ __attribute__((visibility("default"))) const void *__wine_unix_call_funcs[] = {
     memory_writable,
 };
 OBJC
-/usr/bin/clang -include "$out/winmac-family.h" -arch "$clang_arch" "$@" -O2 -g -fobjc-arc -fvisibility=hidden \
+/usr/bin/clang -include "$out/silvex-family.h" -arch "$clang_arch" "$@" -O2 -g -fobjc-arc -fvisibility=hidden \
     -iquote "$(dirname "$0")/../metal/frame-replay" \
     -iquote "$(dirname "$0")/../metal/bridge" \
-    -Wall -Wno-unused-function -dynamiclib -install_name @rpath/winmac_metal.so -o "$so_tmp" \
+    -Wall -Wno-unused-function -dynamiclib -install_name @rpath/silvex_metal.so -o "$so_tmp" \
     -I"$bridge" "$controller" $usb_flags -framework CoreAudio -framework GameController -framework CoreHaptics \
     -I"$(dirname "$0")/../.." -x objective-c "$bridge_src" -framework Metal -framework MetalFX -framework QuartzCore -framework Foundation -framework AppKit
 codesign -s "${WINE_SIGNING_IDENTITY:--}" -f "$so_tmp" 2>/dev/null || codesign -s - -f "$so_tmp" 2>/dev/null
@@ -9481,10 +9481,10 @@ nm -gU "$so_tmp" | grep -q ___wine_unix_call_funcs || { echo "$so: no __wine_uni
 mv -f "$so_tmp" "$so"
 
 if [ "$clang_arch" = x86_64 ]; then
-    /usr/bin/clang -include "$out/winmac-family.h" -arch arm64 -mmacosx-version-min=15.0 -O2 -g -fobjc-arc -fvisibility=hidden \
+    /usr/bin/clang -include "$out/silvex-family.h" -arch arm64 -mmacosx-version-min=15.0 -O2 -g -fobjc-arc -fvisibility=hidden \
         -iquote "$(dirname "$0")/../metal/frame-replay" \
         -iquote "$(dirname "$0")/../metal/bridge" \
-        -Wall -Wno-unused-function -dynamiclib -install_name @rpath/winmac_metal.dylib -o "$dylib" \
+        -Wall -Wno-unused-function -dynamiclib -install_name @rpath/silvex_metal.dylib -o "$dylib" \
         -I"$bridge" "$controller" $usb_flags -framework CoreAudio -framework GameController -framework CoreHaptics \
         -I"$(dirname "$0")/../.." -x objective-c "$bridge_src" -framework Metal -framework MetalFX -framework QuartzCore -framework Foundation -framework AppKit
     codesign -s - -f "$dylib" 2>/dev/null
@@ -9496,7 +9496,7 @@ fi
 
 "$cc" -O2 -shared -o "$dll_tmp" -x c - <<'C'
 /* The PE side of the Metal bridge: nothing but a module for Wine to bind
-   winmac_metal.so to. WinMac finds the library's calls through ntdll. */
+   silvex_metal.so to. Silvex finds the library's calls through ntdll. */
 #include <windows.h>
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved)
 {

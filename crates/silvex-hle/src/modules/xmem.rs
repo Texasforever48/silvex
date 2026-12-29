@@ -53,7 +53,7 @@ pub(crate) fn on_wine() -> bool {
 /// `MapViewOfFile3` / `UnmapViewOfFile2` churn.
 static DIRECT_RESERVATIONS: RwLock<BTreeMap<usize, usize>> = RwLock::new(BTreeMap::new());
 
-/// mac (`WINMAC_PAGER_ARENA`): whether `at` lies in a reservation committed
+/// mac (`SVX_PAGER_ARENA`): whether `at` lies in a reservation committed
 /// whole for Metal buffers' pages to be shown in.
 pub fn is_direct_reservation(at: usize) -> bool {
     in_direct_reservation(at, 1)
@@ -149,15 +149,15 @@ pub extern "system" fn XMemVirtualAlloc(
     }
     let mut kind = kind & !(PAGES_2M | PAGES_64K_BIT);
     // mac: the write-combined heap is committed as the title
-    // allocates from it (`winmac_gpu::wcdemand`), where its allocator's
+    // allocates from it (`silvex_gpu::wcdemand`), where its allocator's
     // entry is hooked; only reserved here.
-    let on_demand = base.is_null() && winmac_gpu::wcdemand::on_demand(asked_kind, flags, asked);
+    let on_demand = base.is_null() && silvex_gpu::wcdemand::on_demand(asked_kind, flags, asked);
     if on_demand {
         kind &= !MEM_COMMIT;
     }
     let mut direct_metal = false;
     if placeholder {
-        if base.is_null() && winmac_gpu::metal_physical_heaps() {
+        if base.is_null() && silvex_gpu::metal_physical_heaps() {
             // Direct-mapped Metal physical reservation: one committed region in
             // Wine, remapped per slice via `mach_vm_remap` with no wineserver views.
             kind |= MEM_RESERVE | MEM_COMMIT;
@@ -175,11 +175,11 @@ pub extern "system" fn XMemVirtualAlloc(
     if constrained {
         kind |= MEM_RESERVE;
         // The GPU side copies only the pages the title wrote since its last
-        // copy (`winmac_gpu`, decision 0007); placeholders cannot be
+        // copy (`silvex_gpu`, decision 0007); placeholders cannot be
         // watched (their physical-page views are copied whole). Nor is
         // anything under Rosetta, where Wine's watch faults on first writes
-        // Rosetta cannot resume (`winmac_gpu::fault_tracking`).
-        if !placeholder && kind & MEM_RESERVE_PLACEHOLDER == 0 && winmac_gpu::fault_tracking() {
+        // Rosetta cannot resume (`silvex_gpu::fault_tracking`).
+        if !placeholder && kind & MEM_RESERVE_PLACEHOLDER == 0 && silvex_gpu::fault_tracking() {
             kind |= MEM_WRITE_WATCH;
         }
     }
@@ -200,11 +200,11 @@ pub extern "system" fn XMemVirtualAlloc(
             constrained.into(),
         )
     };
-    // Zero-copy buffers (`WINMAC_ALIAS_BUFFERS`): what of a commit at a
+    // Zero-copy buffers (`SVX_ALIAS_BUFFERS`): what of a commit at a
     // given address was not committed before it.
-    let aliasing = winmac_gpu::alias_buffers();
+    let aliasing = silvex_gpu::alias_buffers();
     let before = (aliasing && !base.is_null() && kind & MEM_COMMIT != 0)
-        .then(|| winmac_gpu::alias_uncommitted(base as usize, size));
+        .then(|| silvex_gpu::alias_uncommitted(base as usize, size));
     let mut at = allocate(&mut parameter, kind, protect);
     // If Wine refused a direct committed reservation (e.g. commit limit), fall
     // back seamlessly to a regular placeholder reservation.
@@ -238,13 +238,13 @@ pub extern "system" fn XMemVirtualAlloc(
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .insert(at as usize, (at as usize).saturating_add(size));
-        winmac_gpu::metal_physical_reserved(at as usize, size);
+        silvex_gpu::metal_physical_reserved(at as usize, size);
     }
     if !at.is_null() && !placeholder && kind & MEM_COMMIT != 0 && kind & MEM_RESERVE_PLACEHOLDER == 0 {
-        winmac_gpu::title_memory_committed(at as usize, size);
+        silvex_gpu::title_memory_committed(at as usize, size);
     }
     if on_demand && !at.is_null() {
-        winmac_gpu::wcdemand::reserved(at as usize, size, protect);
+        silvex_gpu::wcdemand::reserved(at as usize, size, protect);
     }
     if !at.is_null() && aliasing {
         let eligible = kind & MEM_COMMIT != 0
@@ -253,19 +253,19 @@ pub extern "system" fn XMemVirtualAlloc(
             && (at as usize).is_multiple_of(PAGE)
             && size >= PAGE
             && size.is_multiple_of(PAGE);
-        winmac_gpu::alias_committed(at as usize, size, base.is_null(), eligible, before.as_deref());
+        silvex_gpu::alias_committed(at as usize, size, base.is_null(), eligible, before.as_deref());
     }
     // mac: stage 2's counts (`notes/alias-physical-design.md`, I0;
-    // `WINMAC_ALIAS_PHYSICAL` set): the reservations physical pages are
+    // `SVX_ALIAS_PHYSICAL` set): the reservations physical pages are
     // mapped into, and their sizes.
-    if placeholder && !at.is_null() && winmac_gpu::physical_counts() {
-        winmac_gpu::physical_reserved(at as usize, size);
+    if placeholder && !at.is_null() && silvex_gpu::physical_counts() {
+        silvex_gpu::physical_reserved(at as usize, size);
         // mac: stage 2's GPU side (`=gpu`): the reservation's pieces.
-        if winmac_gpu::physical_gpu_mode() {
-            winmac_gpu::alias_physical_reserved(at as usize, size);
+        if silvex_gpu::physical_gpu_mode() {
+            silvex_gpu::alias_physical_reserved(at as usize, size);
         }
     }
-    // The native Metal bridge (`WINMAC_METAL=1`): a buffer over each
+    // The native Metal bridge (`SVX_METAL=1`): a buffer over each
     // read-write commit of whole pages (docs/metal/DECISIONS.md D9).
     if !at.is_null()
         && kind & MEM_COMMIT != 0
@@ -274,9 +274,9 @@ pub extern "system" fn XMemVirtualAlloc(
         && (at as usize).is_multiple_of(PAGE)
         && size >= PAGE
         && size.is_multiple_of(PAGE)
-        && winmac_gpu::native_metal_on()
+        && silvex_gpu::native_metal_on()
     {
-        winmac_gpu::native_private_committed(at as usize, size);
+        silvex_gpu::native_private_committed(at as usize, size);
     }
     if base.is_null() {
         tracing::debug!(
@@ -288,13 +288,13 @@ pub extern "system" fn XMemVirtualAlloc(
         );
     }
     // mac: the alias pool's reservation, and what another reservation takes of its addresses
-    // (`winmac_gpu::metal::poolheap`).
+    // (`silvex_gpu::metal::poolheap`).
     if !at.is_null() {
-        winmac_gpu::alias_pool_reservation(at as usize, size, asked_kind, flags, asked, !base.is_null());
+        silvex_gpu::alias_pool_reservation(at as usize, size, asked_kind, flags, asked, !base.is_null());
     }
-    // mac: `WINMAC_MEMORY_KINDS` (one load without it).
-    if !at.is_null() && winmac_gpu::memory_kinds() {
-        winmac_gpu::memory_kind_region(at as usize, size, asked, flags);
+    // mac: `SVX_MEMORY_KINDS` (one load without it).
+    if !at.is_null() && silvex_gpu::memory_kinds() {
+        silvex_gpu::memory_kind_region(at as usize, size, asked, flags);
     }
     at
 }
@@ -459,11 +459,11 @@ pub extern "system" fn XMemFreeDefault(address: *mut c_void, attributes: u64) {
     // whole reservation, or a header-prefixed block.
     unsafe {
         if attributes & ALLOC_32BIT != 0 {
-            if winmac_gpu::alias_buffers() {
-                winmac_gpu::unalias_region(address as usize);
+            if silvex_gpu::alias_buffers() {
+                silvex_gpu::unalias_region(address as usize);
             }
-            winmac_gpu::native_private_released(address as usize);
-            winmac_gpu::metal_memory_unmapping(address as usize, 0);
+            silvex_gpu::native_private_released(address as usize);
+            silvex_gpu::metal_memory_unmapping(address as usize, 0);
             VirtualFree(address, 0, MEM_RELEASE);
             return;
         }
@@ -487,12 +487,12 @@ pub extern "system" fn XMemIsToolsMemAvailable() -> BOOL {
 // mapping is a view of consecutive slices in place of a host placeholder.
 
 const PAGE: usize = 64 << 10;
-/// Whether the Wine address-space hints are on (`WINMAC_WINE_ADDR=1`, off by
+/// Whether the Wine address-space hints are on (`SVX_WINE_ADDR=1`, off by
 /// default until measured): the 2.75 GiB low-address slack and own section
 /// views above 2 TiB, for an unpatched Wine.
 pub(crate) fn wine_addr_hints() -> bool {
     static ON: LazyLock<bool> = LazyLock::new(|| {
-        on_wine() && std::env::var_os("WINMAC_WINE_ADDR").is_some_and(|v| v == "1")
+        on_wine() && std::env::var_os("SVX_WINE_ADDR").is_some_and(|v| v == "1")
     });
     *ON
 }
@@ -555,12 +555,12 @@ struct Section {
     /// Optional shared CPU/GPU backing. The file still supplies Wine's
     /// placeholder-view metadata.
     ///
-    /// mac: in every build, with `WINMAC_ALIAS_PHYSICAL=cpu`
-    /// (`winmac_gpu::physical_heap`); every title view of the section's
+    /// mac: in every build, with `SVX_ALIAS_PHYSICAL=cpu`
+    /// (`silvex_gpu::physical_heap`); every title view of the section's
     /// pages is remapped onto it ([`map`]), and [`Section::whole`] is it.
-    shared: Option<winmac_gpu::PhysicalHeap>,
-    /// Optional shared Metal backing (`WINMAC_GPU=metal`).
-    metal: Option<winmac_gpu::MetalPhysicalHeap>,
+    shared: Option<silvex_gpu::PhysicalHeap>,
+    /// Optional shared Metal backing (`SVX_GPU=metal`).
+    metal: Option<silvex_gpu::MetalPhysicalHeap>,
     /// Our own view of the whole section, mapped the first time a
     /// DirectStorage request writes its pages and kept while the section
     /// lives (0: it could not be mapped). A view per request cost a map
@@ -598,11 +598,11 @@ impl Drop for Section {
     fn drop(&mut self) {
         use windows_sys::Win32::System::Memory::UnmapViewOfFile;
         // mac: stage 2's counts.
-        if winmac_gpu::physical_counts() {
-            winmac_gpu::physical_section(self.size, -1);
+        if silvex_gpu::physical_counts() {
+            silvex_gpu::physical_section(self.size, -1);
         }
         // Before the whole view goes: the native Metal buffer over it.
-        winmac_gpu::native_section_dropped(self as *const Section as usize);
+        silvex_gpu::native_section_dropped(self as *const Section as usize);
         if let Some(&at) = self.whole.get()
             && at != 0
         {
@@ -636,7 +636,7 @@ struct Physical {
     /// Where each slice (section, page index) is mapped: the addresses of
     /// its page in every view showing it (the GPU side's change tracking
     /// follows writes through one view to the others,
-    /// `winmac_gpu::title_memory_aliased`).
+    /// `silvex_gpu::title_memory_aliased`).
     shown: HashMap<(usize, usize), Vec<usize>>,
     /// Once numbers are given again: the free ones from [`FIRST_PAGE`] to
     /// [`PAGE_LIMIT`], as runs (start to end, apart and not touching),
@@ -760,7 +760,7 @@ impl Slice {
 /// Every address of a title view showing a page that title memory at
 /// `[at, at + len)` shows, except the page's own address: pushed to `out`
 /// as (page address, other address). Tests read `shown` back with it; the
-/// GPU side's change tracking (`winmac_gpu::watch`) marks writes there too.
+/// GPU side's change tracking (`silvex_gpu::watch`) marks writes there too.
 #[cfg(test)]
 fn aliases(at: usize, len: usize, out: &mut Vec<(usize, usize)>) {
     let physical = physical();
@@ -819,9 +819,9 @@ fn report_written(shown: &[usize]) {
         REPORTED.with(|r| r.borrow_mut().push(page));
     }
     // All of them in one call (with
-    // `WINMAC_WATCH_STRIPES` in one hold of the guard lock; without it each
+    // `SVX_WATCH_STRIPES` in one hold of the guard lock; without it each
     // is a write that ends at once, as before).
-    winmac_gpu::title_memory_written_pages(shown);
+    silvex_gpu::title_memory_written_pages(shown);
 }
 
 #[cfg(test)]
@@ -832,7 +832,7 @@ thread_local! {
 
 static PHYSICAL: LazyLock<RwLock<Physical>> = LazyLock::new(|| {
     // mac: the alias pool's layout asks what pages are mapped where ([`mapped_pages`]).
-    winmac_gpu::alias_pool_pages_from(mapped_pages);
+    silvex_gpu::alias_pool_pages_from(mapped_pages);
     RwLock::new(Physical {
         // Page numbers are opaque to titles; 0 stays unused.
         next_page: FIRST_PAGE,
@@ -841,11 +841,11 @@ static PHYSICAL: LazyLock<RwLock<Physical>> = LazyLock::new(|| {
 });
 
 /// For the alias pool's layout on
-/// the GPU (`winmac_gpu::metal::poolheap`): each 64 KiB page of `[from,
+/// the GPU (`silvex_gpu::metal::poolheap`): each 64 KiB page of `[from,
 /// to)` a view shows now, as its address and the physical page it shows,
 /// named by its section and its place there. `false`, with nothing listed,
 /// while a mapping call holds the table: the askers hold locks of
-/// `winmac_gpu`'s and do not wait for one.
+/// `silvex_gpu`'s and do not wait for one.
 fn mapped_pages(from: usize, to: usize, out: &mut Vec<(usize, [usize; 2])>) -> bool {
     let physical = match PHYSICAL.try_read() {
         Ok(physical) => physical,
@@ -873,15 +873,15 @@ fn physical() -> RwLockWriteGuard<'static, Physical> {
     PHYSICAL.write().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `WINMAC_XMEM_RW=1`: DirectStorage's page-destination lookups ([`runs`], [`shown_at`]) share the page table's lock where
+/// `SVX_XMEM_RW=1`: DirectStorage's page-destination lookups ([`runs`], [`shown_at`]) share the page table's lock where
 /// they change nothing, instead of every worker taking it exclusively (with 15 workers and the title's own mapping calls
 /// they waited up to 1.8 workers' worth of time for it in the 150-190 s streaming burst). Off by default.
 fn shared_lookups() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WINMAC_XMEM_RW").is_some_and(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var_os("SVX_XMEM_RW").is_some_and(|v| v != "0"))
 }
 
-/// The page table for reading: shared with `WINMAC_XMEM_RW=1`, else the exclusive guard.
+/// The page table for reading: shared with `SVX_XMEM_RW=1`, else the exclusive guard.
 enum PhysicalRead {
     Shared(RwLockReadGuard<'static, Physical>),
     Exclusive(RwLockWriteGuard<'static, Physical>),
@@ -919,15 +919,15 @@ pub extern "system" fn XMemAllocatePhysicalPages(
     let Some(size) = n.checked_mul(PAGE).filter(|&s| s > 0) else {
         return 0;
     };
-    if winmac_gpu::metal_physical_heaps() {
-        // mac (`WINMAC_METAL_ALIAS_LAZY`): the alias pool's pages as small sections, each a buffer that is not
-        // resident until something uses it (`winmac_gpu::metal::poolheap`).
-        let lazy = winmac_gpu::alias_pool_lazy_section(n);
-        let most = if lazy { winmac_gpu::ALIAS_POOL_LAZY_PAGES } else { n };
+    if silvex_gpu::metal_physical_heaps() {
+        // mac (`SVX_METAL_ALIAS_LAZY`): the alias pool's pages as small sections, each a buffer that is not
+        // resident until something uses it (`silvex_gpu::metal::poolheap`).
+        let lazy = silvex_gpu::alias_pool_lazy_section(n);
+        let most = if lazy { silvex_gpu::ALIAS_POOL_LAZY_PAGES } else { n };
         let Some(sections) = allocate_sections(n, most, |pages| {
             let size = pages * PAGE;
             let metal_heap =
-                if lazy { winmac_gpu::MetalPhysicalHeap::new_lazy(size)? } else { winmac_gpu::MetalPhysicalHeap::new(size)? };
+                if lazy { silvex_gpu::MetalPhysicalHeap::new_lazy(size)? } else { silvex_gpu::MetalPhysicalHeap::new(size)? };
             // SAFETY: plain section creation; file supplies Wine's placeholder metadata.
             let handle = unsafe {
                 CreateFileMappingW(
@@ -1016,20 +1016,20 @@ pub extern "system" fn XMemAllocatePhysicalPages(
     let section = Arc::new(Section {
         handle,
         size,
-        shared: winmac_gpu::physical_heap(size),
+        shared: silvex_gpu::physical_heap(size),
         metal: None,
         whole: OnceLock::new(),
     });
     // mac: stage 2's counts.
-    if winmac_gpu::physical_counts() {
-        winmac_gpu::physical_section(size, 1);
+    if silvex_gpu::physical_counts() {
+        silvex_gpu::physical_section(size, 1);
     }
-    // The native Metal bridge (`WINMAC_METAL=1`, docs/metal/): one buffer
+    // The native Metal bridge (`SVX_METAL=1`, docs/metal/): one buffer
     // over our view of the whole section, which title views resolve to.
-    if winmac_gpu::native_metal_on()
+    if silvex_gpu::native_metal_on()
         && let Some(whole) = section.whole()
     {
-        winmac_gpu::native_section_made(Arc::as_ptr(&section) as usize, whole, size);
+        silvex_gpu::native_section_made(Arc::as_ptr(&section) as usize, whole, size);
     }
     let mut physical = physical();
     let Some(first) = physical.take(n) else {
@@ -1055,7 +1055,7 @@ pub extern "system" fn XMemAllocatePhysicalPages(
 
 /// Splits a physical-page allocation across multiple Metal heaps if a single
 /// allocation exceeds Metal's maximum buffer length. `most`: the pages one
-/// section holds at most (mac, `WINMAC_METAL_ALIAS_LAZY`: the alias pool's
+/// section holds at most (mac, `SVX_METAL_ALIAS_LAZY`: the alias pool's
 /// allocation is made of small sections).
 fn allocate_sections<T>(n: usize, most: usize, mut make: impl FnMut(usize) -> Option<T>) -> Option<Vec<(usize, T)>> {
     let mut left = n;
@@ -1213,7 +1213,7 @@ fn runs(pages: &[usize], offset: usize, len: usize) -> Option<Vec<(Slice, usize)
     };
     if wait_serial != 0 {
         let waiting = std::time::Instant::now();
-        winmac_gpu::metal_wait_serial(wait_serial);
+        silvex_gpu::metal_wait_serial(wait_serial);
         DEST_NS[1].fetch_add(waiting.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
         DEST_N[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
@@ -1317,8 +1317,8 @@ pub extern "system" fn XMemMapPhysicalPages(
     pages: *const usize,
 ) -> *mut c_void {
     let base = address as usize;
-    // mac: stage 2's counts (`WINMAC_ALIAS_PHYSICAL` set), else nothing.
-    let counting = winmac_gpu::physical_counts();
+    // mac: stage 2's counts (`SVX_ALIAS_PHYSICAL` set), else nothing.
+    let counting = silvex_gpu::physical_counts();
     let mut physical = physical();
     if pages.is_null() && empty_clear(&physical, base, n) {
         return address;
@@ -1333,7 +1333,7 @@ pub extern "system" fn XMemMapPhysicalPages(
                 .is_some_and(|slice| shows(&physical, at, slice))
         }) {
             if counting {
-                winmac_gpu::physical_pages_changed([0, 0, 0, n]);
+                silvex_gpu::physical_pages_changed([0, 0, 0, n]);
             }
             return address;
         }
@@ -1344,37 +1344,37 @@ pub extern "system" fn XMemMapPhysicalPages(
             return [
                 0,
                 0,
-                winmac_gpu::physical_mapped_in(&physical.views, base, n),
+                silvex_gpu::physical_mapped_in(&physical.views, base, n),
                 0,
             ];
         }
         // SAFETY: the title passes `n` page numbers.
         let pages = unsafe { std::slice::from_raw_parts(pages, n) };
         let to = |k: usize| physical.pages.get(&pages[k]).map(|s| s.key(0));
-        winmac_gpu::physical_tally_call(&physical.views, Slice::key, base, n, to)
+        silvex_gpu::physical_tally_call(&physical.views, Slice::key, base, n, to)
     });
     let direct_overwrite = !pages.is_null()
         && in_direct_reservation(base, n * PAGE)
         && unsafe { std::slice::from_raw_parts(pages, n) }
             .iter()
             .all(|p| physical.pages.get(p).is_some_and(|s| s.section.metal.is_some()));
-    // `WINMAC_WATCH_STRIPES`: over a direct Metal
+    // `SVX_WATCH_STRIPES`: over a direct Metal
     // reservation the views' remap and alias notices are kept and given once
     // for the whole range when it is mapped (or given up).
     let mut batched_aliased: Option<Vec<(usize, Vec<usize>)>> =
-        (direct_overwrite && winmac_gpu::remaps_together()).then(Vec::new);
+        (direct_overwrite && silvex_gpu::remaps_together()).then(Vec::new);
     let notify_batch = |aliased: Option<&[(usize, Vec<usize>)]>| {
         if let Some(aliased) = aliased {
-            winmac_gpu::title_memory_remapped(base, n * PAGE);
+            silvex_gpu::title_memory_remapped(base, n * PAGE);
             if !aliased.is_empty() {
-                winmac_gpu::title_memory_aliased_many(aliased);
+                silvex_gpu::title_memory_aliased_many(aliased);
             }
         }
     };
     unmap(&mut physical, base, n * PAGE, !direct_overwrite, !direct_overwrite);
     if pages.is_null() {
         if let Some(tally) = tally {
-            winmac_gpu::physical_pages_changed(tally);
+            silvex_gpu::physical_pages_changed(tally);
         }
         return address;
     }
@@ -1386,7 +1386,7 @@ pub extern "system" fn XMemMapPhysicalPages(
             tracing::warn!(page = pages[i], "XMemMapPhysicalPages: unknown page");
             if batched_aliased.is_some() {
                 // SAFETY: caller owns direct reservation `[base + i*PAGE, base + n*PAGE)`.
-                unsafe { winmac_gpu::metal_detach_view(base + i * PAGE, (n - i) * PAGE) };
+                unsafe { silvex_gpu::metal_detach_view(base + i * PAGE, (n - i) * PAGE) };
                 notify_batch(batched_aliased.as_deref());
             }
             return std::ptr::null_mut();
@@ -1404,7 +1404,7 @@ pub extern "system" fn XMemMapPhysicalPages(
         if !map_with_batch(&mut physical, base + i * PAGE, run * PAGE, first, batched_aliased.as_mut()) {
             if direct_overwrite {
                 // SAFETY: caller owns direct reservation `[base + i*PAGE, base + n*PAGE)`.
-                unsafe { winmac_gpu::metal_detach_view(base + i * PAGE, (n - i) * PAGE) };
+                unsafe { silvex_gpu::metal_detach_view(base + i * PAGE, (n - i) * PAGE) };
                 notify_batch(batched_aliased.as_deref());
             }
             return std::ptr::null_mut();
@@ -1413,7 +1413,7 @@ pub extern "system" fn XMemMapPhysicalPages(
     }
     notify_batch(batched_aliased.as_deref());
     if let Some(tally) = tally {
-        winmac_gpu::physical_pages_changed(tally);
+        silvex_gpu::physical_pages_changed(tally);
     }
     address
 }
@@ -1449,13 +1449,13 @@ pub extern "system" fn XMemMapPhysicalPagesScatter(
 
 /// Maps the physical pages shown at `[from, from + len)` at `to` as well,
 /// in place of what `to` shows; `from` 0 unmaps. The GPU's page-mapping
-/// copies (`winmac_gpu`, queue `CopyPageMappingsBatchX`): the title
+/// copies (`silvex_gpu`, queue `CopyPageMappingsBatchX`): the title
 /// maps pages into a pool view, then has the GPU map them into its tiled
 /// heap. Page by page; false if a source page is not mapped physical memory.
 pub fn map_alias(to: u64, from: u64, len: u64) -> bool {
     let (to, from, len) = (to as usize, from as usize, len as usize);
-    // mac: stage 2's counts (`WINMAC_ALIAS_PHYSICAL` set), else nothing.
-    let counting = winmac_gpu::physical_counts();
+    // mac: stage 2's counts (`SVX_ALIAS_PHYSICAL` set), else nothing.
+    let counting = silvex_gpu::physical_counts();
     let mut physical = physical();
     if from != 0
         && (0..len).step_by(PAGE).all(|k| {
@@ -1463,7 +1463,7 @@ pub fn map_alias(to: u64, from: u64, len: u64) -> bool {
         })
     {
         if counting {
-            winmac_gpu::physical_pages_changed([0, 0, 0, len.div_ceil(PAGE)]);
+            silvex_gpu::physical_pages_changed([0, 0, 0, len.div_ceil(PAGE)]);
         }
         return true;
     }
@@ -1474,12 +1474,12 @@ pub fn map_alias(to: u64, from: u64, len: u64) -> bool {
             return [
                 0,
                 0,
-                winmac_gpu::physical_mapped_in(&physical.views, to, n),
+                silvex_gpu::physical_mapped_in(&physical.views, to, n),
                 0,
             ];
         }
         let source = |k: usize| key_at(&physical, from + k * PAGE);
-        winmac_gpu::physical_tally_call(&physical.views, Slice::key, to, n, source)
+        silvex_gpu::physical_tally_call(&physical.views, Slice::key, to, n, source)
     });
     let mut source_runs: Vec<(usize, Slice)> = Vec::new();
     let mut direct_overwrite = false;
@@ -1513,14 +1513,14 @@ pub fn map_alias(to: u64, from: u64, len: u64) -> bool {
     }
     unmap(&mut physical, to, len, !direct_overwrite, !direct_overwrite);
     if from != 0 {
-        // `WINMAC_WATCH_STRIPES`, as in `XMemMapPhysicalPages`.
+        // `SVX_WATCH_STRIPES`, as in `XMemMapPhysicalPages`.
         let mut batched_aliased: Option<Vec<(usize, Vec<usize>)>> =
-            (direct_overwrite && winmac_gpu::remaps_together()).then(Vec::new);
+            (direct_overwrite && silvex_gpu::remaps_together()).then(Vec::new);
         let notify_batch = |aliased: Option<&[(usize, Vec<usize>)]>| {
             if let Some(aliased) = aliased {
-                winmac_gpu::title_memory_remapped(to, len);
+                silvex_gpu::title_memory_remapped(to, len);
                 if !aliased.is_empty() {
-                    winmac_gpu::title_memory_aliased_many(aliased);
+                    silvex_gpu::title_memory_aliased_many(aliased);
                 }
             }
         };
@@ -1529,7 +1529,7 @@ pub fn map_alias(to: u64, from: u64, len: u64) -> bool {
             if !map_with_batch(&mut physical, to + off, run_len, slice, batched_aliased.as_mut()) {
                 if direct_overwrite {
                     // SAFETY: caller owns direct reservation `[to + off, to + len)`.
-                    unsafe { winmac_gpu::metal_detach_view(to + off, len - off) };
+                    unsafe { silvex_gpu::metal_detach_view(to + off, len - off) };
                     notify_batch(batched_aliased.as_deref());
                 }
                 return false;
@@ -1542,7 +1542,7 @@ pub fn map_alias(to: u64, from: u64, len: u64) -> bool {
         }
     }
     if let Some(tally) = tally {
-        winmac_gpu::physical_pages_changed(tally);
+        silvex_gpu::physical_pages_changed(tally);
     }
     true
 }
@@ -1606,7 +1606,7 @@ fn map_with_batch(
         }
     }
     if wait_serial != 0 {
-        winmac_gpu::metal_wait_serial(wait_serial);
+        silvex_gpu::metal_wait_serial(wait_serial);
     }
     // Direct-mapped Metal physical reservation: remap the shared MTLBuffer
     // slice directly into the committed VA range with zero wineserver IPC.
@@ -1682,10 +1682,10 @@ fn map_with_batch(
     }
     // New contents, read-write: the GPU side's copies no longer guard it.
     if batched_aliased.is_none() {
-        winmac_gpu::title_memory_remapped(base, len);
+        silvex_gpu::title_memory_remapped(base, len);
     }
     // mac: stage 2's counts of pages at two or more addresses, if kept.
-    let (counting, mut twice) = (winmac_gpu::physical_counts(), [0; 2]);
+    let (counting, mut twice) = (silvex_gpu::physical_counts(), [0; 2]);
     let mut aliased: Vec<(usize, Vec<usize>)> = Vec::new();
     for k in 0..len / PAGE {
         let shown = physical.shown.entry(slice.key(k)).or_default();
@@ -1698,22 +1698,22 @@ fn map_with_batch(
         }
         shown.push(base + k * PAGE);
         if counting {
-            let [d, e] = winmac_gpu::physical_shown_delta(shown.len() - 1, shown.len());
+            let [d, e] = silvex_gpu::physical_shown_delta(shown.len() - 1, shown.len());
             twice = [twice[0] + d, twice[1] + e];
         }
     }
     // Pages shown elsewhere already: guarded here too if they are there
     // (the view's pages in one call).
     if !aliased.is_empty() {
-        winmac_gpu::title_memory_aliased_many(&aliased);
+        silvex_gpu::title_memory_aliased_many(&aliased);
     }
     if counting {
-        winmac_gpu::physical_shown_changed(twice);
+        silvex_gpu::physical_shown_changed(twice);
     }
-    // mac: `WINMAC_PHYSICAL_RUNS` counts what refreshes copy from runs of a section's pages.
+    // mac: `SVX_PHYSICAL_RUNS` counts what refreshes copy from runs of a section's pages.
     if let Some(metal) = &slice.section.metal {
         let (handle, offset, gpu) = metal.slice(slice.index * PAGE);
-        winmac_gpu::physical_mapped_metal(
+        silvex_gpu::physical_mapped_metal(
             base,
             len,
             handle,
@@ -1723,16 +1723,16 @@ fn map_with_batch(
             slice.index,
         );
     } else {
-        winmac_gpu::physical_mapped(base, len, Arc::as_ptr(&slice.section) as usize, slice.index);
+        silvex_gpu::physical_mapped(base, len, Arc::as_ptr(&slice.section) as usize, slice.index);
     }
     // mac: stage 2's GPU side (`=gpu`): the tiles the view's pages are.
-    if winmac_gpu::physical_gpu_mode() {
+    if silvex_gpu::physical_gpu_mode() {
         let heap = slice
             .section
             .shared
             .as_ref()
-            .and_then(winmac_gpu::PhysicalHeap::id);
-        winmac_gpu::alias_physical_mapped(base, len, heap, slice.index as u32);
+            .and_then(silvex_gpu::PhysicalHeap::id);
+        silvex_gpu::alias_physical_mapped(base, len, heap, slice.index as u32);
     }
     physical.views.insert(base, (len, slice));
     true
@@ -1740,12 +1740,12 @@ fn map_with_batch(
 
 /// mac: points the title view `[base, base + len)`, just mapped from page
 /// `index` of a heap-backed section, at the heap's pages
-/// (`WINMAC_ALIAS_PHYSICAL=cpu`), with one retry.
+/// (`SVX_ALIAS_PHYSICAL=cpu`), with one retry.
 /// There is no safe fallback when both fail: the view left on the section's
 /// file would show other bytes than the heap does at the pages' other
 /// addresses and to DirectStorage. So the title's map fails, as the
 /// heap's does; the first failure also goes to `crashes.log`.
-fn view_on_heap(shared: &winmac_gpu::PhysicalHeap, base: usize, index: usize, len: usize) -> bool {
+fn view_on_heap(shared: &silvex_gpu::PhysicalHeap, base: usize, index: usize, len: usize) -> bool {
     #[cfg(test)]
     let refused = || tests::REFUSE_REMAPS.with(|n| n.replace(n.get().saturating_sub(1)) > 0);
     #[cfg(not(test))]
@@ -1757,11 +1757,11 @@ fn view_on_heap(shared: &winmac_gpu::PhysicalHeap, base: usize, index: usize, le
         return true;
     }
     let again = remap();
-    winmac_gpu::physical_view_remap_retried(!again);
+    silvex_gpu::physical_view_remap_retried(!again);
     if !again {
         static FAILED: AtomicUsize = AtomicUsize::new(0);
         let text = format!(
-            "Silvex: WINMAC_ALIAS_PHYSICAL: remapping a title view of physical pages onto its section's heap failed \
+            "Silvex: SVX_ALIAS_PHYSICAL: remapping a title view of physical pages onto its section's heap failed \
              twice (at {base:#x}, {len} bytes from page {index}); the title's XMemMapPhysicalPages or page-mapping \
              copy fails there, since a view left on the section's file would hold other bytes than the heap at the \
              pages' other addresses."
@@ -1773,7 +1773,7 @@ fn view_on_heap(shared: &winmac_gpu::PhysicalHeap, base: usize, index: usize, le
             tracing::error!("{text}");
         }
         if n == 0 {
-            winmac_loader::log_crash(&text);
+            silvex_loader::log_crash(&text);
         }
     }
     again
@@ -1797,7 +1797,7 @@ fn commit(base: usize, len: usize) -> bool {
 /// gets; otherwise as a warning.
 fn commit_refused(len: usize, what: &str, error: std::io::Error) {
     if error.raw_os_error() == Some(ERROR_COMMITMENT_LIMIT as i32) {
-        winmac_loader::log_crash(&commit_limit_message(
+        silvex_loader::log_crash(&commit_limit_message(
             len,
             what,
             &error,
@@ -1812,7 +1812,7 @@ fn commit_refused(len: usize, what: &str, error: std::io::Error) {
 /// APU heap memory. There is no Windows error code to give: `std::alloc`
 /// allocates with `HeapAlloc`, which does not set one when it fails.
 pub(crate) fn report_allocator_refusal(len_bytes: usize) {
-    winmac_loader::log_crash(&allocator_refusal_message(
+    silvex_loader::log_crash(&allocator_refusal_message(
         len_bytes,
         system_commit().as_ref(),
     ));
@@ -1874,7 +1874,7 @@ fn refusal_message(
 /// Returns `[base, base + len)` to placeholders; views reaching past it
 /// are mapped again outside it.
 ///
-/// `WINMAC_WATCH_STRIPES`: the remap notices of
+/// `SVX_WATCH_STRIPES`: the remap notices of
 /// views in a direct Metal reservation are joined into runs and given after
 /// the views are taken out; with `notify_remap` false not at all (the caller
 /// gives one for the whole range once it has mapped it again).
@@ -1898,20 +1898,20 @@ fn unmap(physical: &mut Physical, base: usize, len: usize, detach: bool, notify_
         .into_iter()
         .chain(physical.views.range(base + 1..end).map(|(at, _)| *at))
         .collect();
-    // `WINMAC_METAL_UNMAP_BATCH`: the Metal views'
+    // `SVX_METAL_UNMAP_BATCH`: the Metal views'
     // wraps are released together, in one hold of the wraps' locks, ahead
     // of the views' own bookkeeping; each then waits for the one serial.
     let views: Vec<(usize, usize, Slice)> =
         hit.into_iter().filter_map(|at| physical.views.remove(&at).map(|(size, slice)| (at, size, slice))).collect();
-    let batch = winmac_gpu::metal_unmap_batch();
+    let batch = silvex_gpu::metal_unmap_batch();
     let batch_wait_serial = if batch {
         let metal_ranges: Vec<(usize, usize)> =
             views.iter().filter(|(_, _, slice)| slice.section.metal.is_some()).map(|&(at, size, _)| (at, size)).collect();
-        winmac_gpu::metal_memory_unmapping_physical_batch(&metal_ranges)
+        silvex_gpu::metal_memory_unmapping_physical_batch(&metal_ranges)
     } else {
         None
     };
-    let together = winmac_gpu::remaps_together();
+    let together = silvex_gpu::remaps_together();
     let mut direct_remapped: Vec<(usize, usize)> = Vec::new();
     for (at, size, slice) in views {
         if let Some(metal) = &slice.section.metal
@@ -1920,9 +1920,9 @@ fn unmap(physical: &mut Physical, base: usize, len: usize, detach: bool, notify_
             let lo = at.max(base);
             let hi = (at + size).min(end);
             let wait_serial =
-                if batch { batch_wait_serial } else { winmac_gpu::metal_memory_unmapping_physical(at, size) };
-            winmac_gpu::physical_unmapped(at);
-            let (counting, mut twice) = (winmac_gpu::physical_counts(), [0; 2]);
+                if batch { batch_wait_serial } else { silvex_gpu::metal_memory_unmapping_physical(at, size) };
+            silvex_gpu::physical_unmapped(at);
+            let (counting, mut twice) = (silvex_gpu::physical_counts(), [0; 2]);
             for page in (lo..hi).step_by(PAGE) {
                 let k = (page - at) / PAGE;
                 let key = slice.key(k);
@@ -1937,7 +1937,7 @@ fn unmap(physical: &mut Physical, base: usize, len: usize, detach: bool, notify_
                     let before = addresses.len();
                     addresses.retain(|&a| a != page);
                     if counting {
-                        let [d, e] = winmac_gpu::physical_shown_delta(before, addresses.len());
+                        let [d, e] = silvex_gpu::physical_shown_delta(before, addresses.len());
                         twice = [twice[0] + d, twice[1] + e];
                     }
                     if addresses.is_empty() {
@@ -1946,10 +1946,10 @@ fn unmap(physical: &mut Physical, base: usize, len: usize, detach: bool, notify_
                 }
             }
             if counting {
-                winmac_gpu::physical_shown_changed(twice);
+                silvex_gpu::physical_shown_changed(twice);
             }
             if !together {
-                winmac_gpu::title_memory_remapped(lo, hi - lo);
+                silvex_gpu::title_memory_remapped(lo, hi - lo);
             } else if notify_remap && hi > lo {
                 match direct_remapped.last_mut() {
                     Some((_, last_hi)) if *last_hi == lo => *last_hi = hi,
@@ -1958,13 +1958,13 @@ fn unmap(physical: &mut Physical, base: usize, len: usize, detach: bool, notify_
             }
             if detach {
                 // SAFETY: `[lo, hi)` is inside a direct Metal reservation owned by the title.
-                unsafe { winmac_gpu::metal_detach_view(lo, hi - lo) };
+                unsafe { silvex_gpu::metal_detach_view(lo, hi - lo) };
             }
             // Untouched remnants stay mapped in hardware; restore their metadata only.
             if at < lo {
                 let left_len = lo - at;
                 let (handle, offset, gpu) = metal.slice(slice.index * PAGE);
-                winmac_gpu::physical_mapped_metal(
+                silvex_gpu::physical_mapped_metal(
                     at,
                     left_len,
                     handle,
@@ -1979,7 +1979,7 @@ fn unmap(physical: &mut Physical, base: usize, len: usize, detach: bool, notify_
                 let right_len = at + size - hi;
                 let right_index = slice.index + (hi - at) / PAGE;
                 let (handle, offset, gpu) = metal.slice(right_index * PAGE);
-                winmac_gpu::physical_mapped_metal(
+                silvex_gpu::physical_mapped_metal(
                     hi,
                     right_len,
                     handle,
@@ -2002,18 +2002,18 @@ fn unmap(physical: &mut Physical, base: usize, len: usize, detach: bool, notify_
             continue;
         }
         let wait_serial = if slice.section.metal.is_some() {
-            if batch { batch_wait_serial } else { winmac_gpu::metal_memory_unmapping_physical(at, size) }
+            if batch { batch_wait_serial } else { silvex_gpu::metal_memory_unmapping_physical(at, size) }
         } else {
-            winmac_gpu::metal_memory_unmapping(at, size);
+            silvex_gpu::metal_memory_unmapping(at, size);
             None
         };
-        winmac_gpu::physical_unmapped(at);
+        silvex_gpu::physical_unmapped(at);
         // mac: stage 2's GPU side (`=gpu`); the remnants are mapped again below.
-        if winmac_gpu::physical_gpu_mode() {
-            winmac_gpu::alias_physical_unmapped(at, size);
+        if silvex_gpu::physical_gpu_mode() {
+            silvex_gpu::alias_physical_unmapped(at, size);
         }
         // mac: stage 2's counts of pages at two or more addresses, if kept.
-        let (counting, mut twice) = (winmac_gpu::physical_counts(), [0; 2]);
+        let (counting, mut twice) = (silvex_gpu::physical_counts(), [0; 2]);
         for k in 0..size / PAGE {
             let key = slice.key(k);
             let page = at + k * PAGE;
@@ -2031,7 +2031,7 @@ fn unmap(physical: &mut Physical, base: usize, len: usize, detach: bool, notify_
                 let before = addresses.len();
                 addresses.retain(|&a| a != page);
                 if counting {
-                    let [d, e] = winmac_gpu::physical_shown_delta(before, addresses.len());
+                    let [d, e] = silvex_gpu::physical_shown_delta(before, addresses.len());
                     twice = [twice[0] + d, twice[1] + e];
                 }
                 if addresses.is_empty() {
@@ -2040,9 +2040,9 @@ fn unmap(physical: &mut Physical, base: usize, len: usize, detach: bool, notify_
             }
         }
         if counting {
-            winmac_gpu::physical_shown_changed(twice);
+            silvex_gpu::physical_shown_changed(twice);
         }
-        winmac_gpu::title_memory_remapped(at, size);
+        silvex_gpu::title_memory_remapped(at, size);
         // SAFETY: a view we mapped; it becomes a placeholder again.
         unsafe {
             UnmapViewOfFile2(
@@ -2062,7 +2062,7 @@ fn unmap(physical: &mut Physical, base: usize, len: usize, detach: bool, notify_
         }
     }
     for (lo, hi) in direct_remapped {
-        winmac_gpu::title_memory_remapped(lo, hi - lo);
+        silvex_gpu::title_memory_remapped(lo, hi - lo);
     }
 }
 
@@ -2100,7 +2100,7 @@ pub extern "system" fn XMemGetWorkingSetStatistics(_which: u32, out: *mut Workin
     };
     // SAFETY: our own process and a sized structure.
     unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) };
-    let (gpu_optimal, standard) = winmac_gpu::console::current().title_memory();
+    let (gpu_optimal, standard) = silvex_gpu::console::current().title_memory();
     let stats = WorkingSet {
         title_limit: gpu_optimal + standard - TRANSFERRED.load(Ordering::Relaxed),
         title_used: counters.PagefileUsage,
@@ -2123,7 +2123,7 @@ pub extern "system" fn XMemTransferMemory(kind: u32, size: usize) -> BOOL {
     let Some(size) = size.checked_next_multiple_of(2 * MIB) else {
         return 0;
     };
-    let standard = winmac_gpu::console::current().title_memory().1;
+    let standard = silvex_gpu::console::current().title_memory().1;
     let moved = kind == TITLE_TO_SYSTEM
         && TRANSFERRED
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |t| {
@@ -2151,11 +2151,11 @@ extern "system" fn title_virtual_free(address: *mut c_void, size: usize, kind: u
             if let Some(res_len) = res_len {
                 unmap(&mut physical(), address as usize, res_len, false, true);
                 let _ = take_direct_reservation(address as usize);
-                winmac_gpu::metal_physical_released(address as usize);
+                silvex_gpu::metal_physical_released(address as usize);
             }
         }
         let len = if kind & MEM_RELEASE != 0 { 0 } else { size };
-        winmac_gpu::metal_memory_unmapping(address as usize, len);
+        silvex_gpu::metal_memory_unmapping(address as usize, len);
     }
     // SAFETY: the title's own arguments.
     unsafe { VirtualFree(address, size, kind) }
@@ -2198,7 +2198,7 @@ pub(crate) fn module() -> HleModule {
 #[cfg(test)]
 mod tests {
     /// An allocation is split into sections of at most `most` pages (the alias pool's with
-    /// `WINMAC_METAL_ALIAS_LAZY`), halved where one cannot be made, and all or nothing.
+    /// `SVX_METAL_ALIAS_LAZY`), halved where one cannot be made, and all or nothing.
     #[test]
     fn an_allocation_is_made_of_sections_of_at_most_so_many_pages() {
         let sizes = |n, most| allocate_sections(n, most, Some).map(|s| s.iter().map(|x| x.0).collect::<Vec<_>>());
@@ -2403,8 +2403,8 @@ mod tests {
                 &mut granularity,
             )
         };
-        // Not under Rosetta (`winmac_gpu::fault_tracking`).
-        assert_eq!(watched == 0, winmac_gpu::fault_tracking());
+        // Not under Rosetta (`silvex_gpu::fault_tracking`).
+        assert_eq!(watched == 0, silvex_gpu::fault_tracking());
         // SAFETY: our own reservation.
         assert_ne!(unsafe { VirtualFree(p, 0, MEM_RELEASE) }, 0);
         assert_eq!(query(p).flags, 0);
@@ -2430,7 +2430,7 @@ mod tests {
         assert!(before.title_used > 0);
         assert_eq!(XMemTransferMemory(0, 128 * MIB - 1), 1);
         assert_eq!(XMemTransferMemory(2, MIB), 0, "no tools memory");
-        let standard = winmac_gpu::console::current().title_memory().1;
+        let standard = silvex_gpu::console::current().title_memory().1;
         assert_eq!(XMemTransferMemory(0, standard), 0, "over budget");
         let mut after = WorkingSet::default();
         XMemGetWorkingSetStatistics(0x2000_0001, &mut after);
@@ -2473,13 +2473,13 @@ mod tests {
         pub(super) static REFUSE_REMAPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
 
-    /// mac: whether this test process runs with `WINMAC_ALIAS_PHYSICAL=cpu`
-    /// (with `WINMAC_ALIAS_BUFFERS=1` and `WINMAC_COPY_ORDER=split`, which
+    /// mac: whether this test process runs with `SVX_ALIAS_PHYSICAL=cpu`
+    /// (with `SVX_ALIAS_BUFFERS=1` and `SVX_COPY_ORDER=split`, which
     /// it needs): then its sections must be heap-backed, or the switch did
-    /// not take. The values whose sections get heaps (winmac-gpu's
+    /// not take. The values whose sections get heaps (silvex-gpu's
     /// `AliasPhysical::heaps`).
     fn forced_heap() -> bool {
-        std::env::var("WINMAC_ALIAS_PHYSICAL").is_ok_and(|v| {
+        std::env::var("SVX_ALIAS_PHYSICAL").is_ok_and(|v| {
             matches!(
                 v.trim(),
                 "cpu" | "gpu" | "gpu-tiles" | "gpu-single" | "verify" | "verify-tiles"
@@ -2487,7 +2487,7 @@ mod tests {
             )
         })
             || cfg!(feature = "diagnostics")
-                && std::env::var("WINMAC_PHYSICAL_TILES").as_deref() == Ok("1")
+                && std::env::var("SVX_PHYSICAL_TILES").as_deref() == Ok("1")
     }
 
     /// The heap behind `page`, if its section has one: its CPU address and
@@ -2499,7 +2499,7 @@ mod tests {
         Some((heap.cpu_address(), slice.index * PAGE))
     }
 
-    /// mac: with `WINMAC_ALIAS_PHYSICAL=cpu` a page is one RAM at every
+    /// mac: with `SVX_ALIAS_PHYSICAL=cpu` a page is one RAM at every
     /// title address and in its heap: written at one, through DirectStorage's
     /// writes or the heap, it reads the same everywhere, also after a view is
     /// unmapped and mapped again elsewhere. (Without the switch the file's
@@ -2581,12 +2581,12 @@ mod tests {
 
     /// mac: a view the heap's remap refuses once is remapped at the second
     /// try; refused twice, the title's map fails and leaves a placeholder,
-    /// with no view of the file there (`WINMAC_ALIAS_PHYSICAL=cpu` only).
+    /// with no view of the file there (`SVX_ALIAS_PHYSICAL=cpu` only).
     #[test]
     fn a_view_the_heap_cannot_take_fails_the_map() {
         let pages = allocate(2);
         if heap_of(pages[0]).is_none() {
-            eprintln!("not heap-backed (WINMAC_ALIAS_PHYSICAL unset): nothing to check");
+            eprintln!("not heap-backed (SVX_ALIAS_PHYSICAL unset): nothing to check");
             assert_eq!(XMemFreePhysicalPages(2, pages.as_ptr()), 1);
             return;
         }
@@ -2654,7 +2654,7 @@ mod tests {
         assert_eq!(maps(), before);
         // The GPU's page-mapping copy, made twice: the second maps nothing.
         // Direct Metal reservations coalesce consecutive slices into one map call.
-        let alias_maps = if winmac_gpu::metal_physical_heaps() { 1 } else { 2 };
+        let alias_maps = if silvex_gpu::metal_physical_heaps() { 1 } else { 2 };
         assert!(map_alias(b as u64, a as u64, 2 * PAGE as u64));
         assert_eq!(maps(), before + alias_maps);
         assert!(map_alias(b as u64, a as u64, 2 * PAGE as u64));
@@ -2711,14 +2711,14 @@ mod tests {
         let mut n = 3;
         assert_eq!(XMemAllocatePhysicalPages(0, &mut n, pages.as_mut_ptr()), 1);
         assert_eq!(n, 3);
-        // mac: forced on (`WINMAC_ALIAS_PHYSICAL=cpu`), the test runs on a
+        // mac: forced on (`SVX_ALIAS_PHYSICAL=cpu`), the test runs on a
         // heap-backed section.
         if forced_heap() {
             let physical = physical();
             assert!(
                 physical.pages[&pages[0]].section.shared.is_some(),
-                "the test must use heap-backed physical pages (WINMAC_ALIAS_PHYSICAL=cpu needs \
-                 WINMAC_ALIAS_BUFFERS=1 and WINMAC_COPY_ORDER=split, under Rosetta)"
+                "the test must use heap-backed physical pages (SVX_ALIAS_PHYSICAL=cpu needs \
+                 SVX_ALIAS_BUFFERS=1 and SVX_COPY_ORDER=split, under Rosetta)"
             );
         }
         // Packed into 21 bits as `number >> 4`, as the title keeps them.
@@ -2762,7 +2762,7 @@ mod tests {
         assert!(others(a).is_empty());
         // Writes into pages (DirectStorage's) show through their views: at
         // both addresses of the page (mac: through the heap with
-        // `WINMAC_ALIAS_PHYSICAL=cpu`, whose `whole()` it is).
+        // `SVX_ALIAS_PHYSICAL=cpu`, whose `whole()` it is).
         assert!(write_physical(&pages[2..], 1, &[9]));
         // SAFETY: mapped read-write.
         assert_eq!(unsafe { at(b, 1).cast::<u8>().add(1).read() }, 9);
@@ -2809,15 +2809,15 @@ mod tests {
         assert_eq!(XMemIsToolsMemAvailable(), 0);
     }
 
-    /// mac: with `WINMAC_ALIAS_PHYSICAL=gpu` (and its prerequisites, under
+    /// mac: with `SVX_ALIAS_PHYSICAL=gpu` (and its prerequisites, under
     /// Wine on Rosetta), xmem's reservations, maps, page-mapping copies and
     /// unmaps reach the reservations' pieces: after a flush each title
     /// address's tile shows its page's heap tile, an unmapped one the sink,
     /// and an unmap's remnants keep theirs.
     #[test]
     fn maps_reach_the_reservations_pieces() {
-        if !winmac_gpu::physical_gpu_mode() {
-            eprintln!("WINMAC_ALIAS_PHYSICAL=gpu unset: nothing to check");
+        if !silvex_gpu::physical_gpu_mode() {
+            eprintln!("SVX_ALIAS_PHYSICAL=gpu unset: nothing to check");
             return;
         }
         let pages = allocate(3);
@@ -2825,7 +2825,7 @@ mod tests {
             .section
             .shared
             .as_ref()
-            .and_then(winmac_gpu::PhysicalHeap::id);
+            .and_then(silvex_gpu::PhysicalHeap::id);
         let id = id.expect("a heap of the pieces' (the GPU side on)");
         let index = |p: usize| physical().pages[&p].index as u32;
         let reserve = || {
@@ -2843,20 +2843,20 @@ mod tests {
         assert_eq!(XMemMapPhysicalPages(a, 3, pages.as_ptr()), a);
         // The GPU's page-mapping copy: page 2 at `b` too.
         assert!(map_alias(b as u64, at(a, 2) as u64, PAGE as u64));
-        assert!(winmac_gpu::alias_physical_flush_now());
+        assert!(silvex_gpu::alias_physical_flush_now());
         for k in 0..3 {
             assert_eq!(
-                winmac_gpu::alias_physical_tile_at(at(a, k)),
+                silvex_gpu::alias_physical_tile_at(at(a, k)),
                 Some((id, index(pages[k]))),
                 "page {k}"
             );
         }
         assert_eq!(
-            winmac_gpu::alias_physical_tile_at(at(b, 0)),
+            silvex_gpu::alias_physical_tile_at(at(b, 0)),
             Some((id, index(pages[2])))
         );
         assert_eq!(
-            winmac_gpu::alias_physical_tile_at(at(b, 1)),
+            silvex_gpu::alias_physical_tile_at(at(b, 1)),
             None,
             "never mapped"
         );
@@ -2866,23 +2866,23 @@ mod tests {
             XMemMapPhysicalPages(at(a, 1) as *mut c_void, 1, std::ptr::null()),
             at(a, 1) as *mut c_void
         );
-        assert!(winmac_gpu::alias_physical_flush_now());
-        assert_eq!(winmac_gpu::alias_physical_tile_at(at(a, 1)), None);
+        assert!(silvex_gpu::alias_physical_flush_now());
+        assert_eq!(silvex_gpu::alias_physical_tile_at(at(a, 1)), None);
         assert_eq!(
-            winmac_gpu::alias_physical_tile_at(at(a, 0)),
+            silvex_gpu::alias_physical_tile_at(at(a, 0)),
             Some((id, index(pages[0])))
         );
         assert_eq!(
-            winmac_gpu::alias_physical_tile_at(at(a, 2)),
+            silvex_gpu::alias_physical_tile_at(at(a, 2)),
             Some((id, index(pages[2])))
         );
         // Swapped pages over mapped ones: nulled, then mapped (unmap then map).
         let swapped = [pages[2], pages[1], pages[0]];
         assert_eq!(XMemMapPhysicalPages(a, 3, swapped.as_ptr()), a);
-        assert!(winmac_gpu::alias_physical_flush_now());
+        assert!(silvex_gpu::alias_physical_flush_now());
         for k in 0..3 {
             assert_eq!(
-                winmac_gpu::alias_physical_tile_at(at(a, k)),
+                silvex_gpu::alias_physical_tile_at(at(a, k)),
                 Some((id, index(swapped[k]))),
                 "swapped {k}"
             );
@@ -2890,7 +2890,7 @@ mod tests {
         for p in [a, b] {
             assert_eq!(XMemMapPhysicalPages(p, 3, std::ptr::null()), p);
         }
-        assert!(winmac_gpu::alias_physical_flush_now());
+        assert!(silvex_gpu::alias_physical_flush_now());
         assert_eq!(XMemFreePhysicalPages(3, pages.as_ptr()), 1);
     }
 
@@ -2916,7 +2916,7 @@ mod tests {
         let to = [k[2], k[1], k[0]];
         let tally = |from: usize, n: usize, to: &[(usize, usize)]| {
             let physical = physical();
-            winmac_gpu::physical_tally_call(&physical.views, Slice::key, from, n, |i| {
+            silvex_gpu::physical_tally_call(&physical.views, Slice::key, from, n, |i| {
                 to.get(i).copied()
             })
         };
@@ -2928,7 +2928,7 @@ mod tests {
         );
         assert_eq!(tally(a as usize, 5, &[]), [0, 0, 3, 0]);
         let mapped =
-            |from: usize, n: usize| winmac_gpu::physical_mapped_in(&physical().views, from, n);
+            |from: usize, n: usize| silvex_gpu::physical_mapped_in(&physical().views, from, n);
         assert_eq!(mapped(a as usize, 5), 3);
         assert_eq!(mapped(at(3) as usize, 1), 0, "the hole");
         assert_eq!(mapped(a as usize, 0), 0);
@@ -3161,7 +3161,7 @@ const FOUR_GIB: usize = 1 << 32;
 /// reserved at startup, past [`low_guards::SLACK`] (or
 /// [`low_guards::WINE_SLACK`] under Wine) left for the host, and a 32-bit
 /// request that finds no room releases guards and tries again.
-/// `WINMAC_LOW_GUARDS=0` (`false`, `off`) disables these guards.
+/// `SVX_LOW_GUARDS=0` (`false`, `off`) disables these guards.
 pub mod low_guards {
     use std::sync::Mutex;
 
@@ -3193,7 +3193,7 @@ pub mod low_guards {
         GUARDS.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Whether `WINMAC_LOW_GUARDS` leaves low-address guards enabled.
+    /// Whether `SVX_LOW_GUARDS` leaves low-address guards enabled.
     fn enabled_from(value: Option<&str>) -> bool {
         !value.is_some_and(|v| {
             let v = v.trim();
@@ -3259,8 +3259,8 @@ pub mod low_guards {
     /// [`WINE_SLACK`] under Wine). Call once, before the host allocates much
     /// (the GPU device, the caches).
     pub fn install() {
-        if !enabled_from(std::env::var("WINMAC_LOW_GUARDS").ok().as_deref()) {
-            tracing::info!("space below 4 GiB left unguarded (WINMAC_LOW_GUARDS)");
+        if !enabled_from(std::env::var("SVX_LOW_GUARDS").ok().as_deref()) {
+            tracing::info!("space below 4 GiB left unguarded (SVX_LOW_GUARDS)");
             return;
         }
         let mut guards = guards();

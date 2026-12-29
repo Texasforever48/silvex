@@ -4,7 +4,7 @@
 //! The additional brake shape follows a labelled capture from the same sources. Only named L2 effects can
 //! sustain a brake stop, and only for the vehicle token observed with them.
 
-use winmac_gpu::dualsense::BrakeHint;
+use silvex_gpu::dualsense::BrakeHint;
 
 const HEAVY: [u8; 10] = [0, 0, 0, 2, 3, 5, 5, 3, 2, 2];
 const BRAKE: [u8; 10] = [0, 0, 0, 0, 0, 0, 2, 3, 2, 2];
@@ -129,8 +129,8 @@ pub(super) use title::{install, installed};
 mod title {
     use super::{Changes, OFF, effects};
     use std::sync::{Mutex, OnceLock, PoisonError};
-    use winmac_gpu::dualsense;
-    use winmac_loader::LoadedImage;
+    use silvex_gpu::dualsense;
+    use silvex_loader::LoadedImage;
 
     type Apply = unsafe extern "system" fn(*mut u8, *const u8) -> u8;
     type Kind = unsafe extern "system" fn(*const u8) -> i32;
@@ -251,7 +251,7 @@ mod title {
             brakes,
             early: brakes
                 && expanded
-                && std::env::var("WINMAC_DUALSENSE_EARLY_BRAKE").as_deref() == Ok("1"),
+                && std::env::var("SVX_DUALSENSE_EARLY_BRAKE").as_deref() == Ok("1"),
         };
         let early = hook.early;
         // SAFETY: validated data slot, no running title and identical callback ABI.
@@ -305,7 +305,7 @@ mod tests {
     // payloads. No trace or title data is needed in the repository.
     #[test]
     fn vehicle_brake_replay() {
-        let trace = match std::env::var_os("WINMAC_TEST_DRIVE_LOG") {
+        let trace = match std::env::var_os("SVX_TEST_DRIVE_LOG") {
             Some(file) => std::fs::read_to_string(file).unwrap(),
             None => [LIGHT, BRAKE, HEAVY, [0; 10]].into_iter()
                 .zip([false, true, true, false])

@@ -1,11 +1,11 @@
 //! Ray passes left out while nothing builds the ray-tracing structures
-//! (`WINMAC_RAY_SKIP`; mac: off by default here, see below). Plain std, so its tests run everywhere.
+//! (`SVX_RAY_SKIP`; mac: off by default here, see below). Plain std, so its tests run everywhere.
 //!
 //! The title traces its reflections and the rays of its screen probes
 //! against structures that its builder (`XboxBvhBuilder.dll`) makes every
 //! frame. This line holds the builder back in every frame where it cannot
 //! run whole (`crate::pipeline::held_back`), and always
-//! with `WINMAC_HALVES_LOCAL=1` or `WINMAC_HALVES_SHARED_LDS=1`. Then the
+//! with `SVX_HALVES_LOCAL=1` or `SVX_HALVES_SHARED_LDS=1`. Then the
 //! traces run against structures that were never built, and two kinds of
 //! programs work on what they find:
 //!
@@ -48,7 +48,7 @@
 //!   resolves instead of a material's shading of a false hit.
 //! - The activation: its ray choice feeds the rest of the probe chain,
 //!   which ends in the screen probes' temporal resolve. With
-//!   `WINMAC_AMBIENT=1` the light image that program writes is replaced
+//!   `SVX_AMBIENT=1` the light image that program writes is replaced
 //!   whole, so that light should not change; the program's other images
 //!   (it writes several) may. Without the stand-in, the title's own
 //!   indirect light changes to whatever the probes hold without new rays.
@@ -64,16 +64,16 @@
 //!
 //! Unset or empty: `activate` and `shadow`, the two whose reads of a
 //! structure that was never built the picture cannot keep. Every frame is
-//! one where the builder is held back by default (`WINMAC_BVH_BUILDER=1`
+//! one where the builder is held back by default (`SVX_BVH_BUILDER=1`
 //! is what lets it run), so this is the default that needs
 //! no workaround; in a frame where the builder runs nothing is left out,
 //! whichever way the switch is set.
 //!
-//! `WINMAC_RAY_SKIP=0` or `off`: nothing is left out, the behaviour before
+//! `SVX_RAY_SKIP=0` or `off`: nothing is left out, the behaviour before
 //! this default (the passes run against unbuilt structures, so the noise
 //! above comes back).
 //!
-//! `WINMAC_RAY_SKIP=1` (or `on`, `all`): the resolves and the activation
+//! `SVX_RAY_SKIP=1` (or `on`, `all`): the resolves and the activation
 //! (the shadow rays stay on unless they are named);
 //! `resolve`, `activate` or `shadow`: exactly those parts, in place of the
 //! default, and parts combine with commas (`resolve,activate,shadow` is all
@@ -83,7 +83,7 @@
 //! switch is off.
 //!
 //! mac: on this line unset or empty leaves nothing out ([`on_here`]: off
-//! until a game run across a cut shows it). `WINMAC_RAY_SKIP=activate,shadow`
+//! until a game run across a cut shows it). `SVX_RAY_SKIP=activate,shadow`
 //! is the general default ([`DEFAULT`]); `0`, `off` and every named value
 //! mean what they say above.
 
@@ -105,7 +105,7 @@ pub(crate) const SHADOW: u8 = 4;
 /// The parts, in the order the counts below keep them.
 const PARTS: [u8; 3] = [RESOLVE, ACTIVATE, SHADOW];
 
-/// The parts left out when `WINMAC_RAY_SKIP` is unset or empty: the screen
+/// The parts left out when `SVX_RAY_SKIP` is unset or empty: the screen
 /// probes' activation and the shadow rays, the two whose work on a
 /// structure that was never built the picture cannot keep.
 /// Nothing is left out in a frame where the builder runs, whatever this is.
@@ -120,7 +120,7 @@ const NAMES: [(u8, &[u8]); 4] = [
     (SHADOW, b"CS_TraceShadowRays"),
 ];
 
-/// The parts `value` of `WINMAC_RAY_SKIP` turns on, and whether it was
+/// The parts `value` of `SVX_RAY_SKIP` turns on, and whether it was
 /// understood (a value that is not understood turns nothing on).
 fn parts(value: Option<&str>) -> (u8, bool) {
     let value = value.map(str::trim).unwrap_or_default();
@@ -140,7 +140,7 @@ fn parts(value: Option<&str>) -> (u8, bool) {
     (parts, true)
 }
 
-/// The parts that are on, read once (side A of `WINMAC_AB`, `crate::ab`).
+/// The parts that are on, read once (side A of `SVX_AB`, `crate::ab`).
 ///
 /// Unset or empty is [`DEFAULT`] (`activate` and `shadow`), so that a run
 /// on a host without hardware ray tracing needs no workaround; `0` or `off`
@@ -149,24 +149,24 @@ fn parts(value: Option<&str>) -> (u8, bool) {
 pub(crate) fn on() -> u8 {
     static ON: OnceLock<u8> = OnceLock::new();
     *ON.get_or_init(|| {
-        let value = std::env::var("WINMAC_RAY_SKIP").ok();
+        let value = std::env::var("SVX_RAY_SKIP").ok();
         let (on, understood) = on_here(value.as_deref());
         if !understood {
             tracing::warn!(
                 value = value.as_deref().unwrap_or_default(),
-                "WINMAC_RAY_SKIP takes 0, 1, resolve, activate or shadow: nothing is left out"
+                "SVX_RAY_SKIP takes 0, 1, resolve, activate or shadow: nothing is left out"
             );
         }
         on
     })
 }
 
-/// mac: the parts left out on `WINMAC_AB` side `b` (`crate::ab`), the
+/// mac: the parts left out on `SVX_AB` side `b` (`crate::ab`), the
 /// recording list's: side B leaves nothing out where A leaves something,
 /// else both, or `=<value>` by the rule.
 pub(crate) fn parts_at(b: bool) -> u8 {
     crate::ab::value_at(
-        "WINMAC_RAY_SKIP",
+        "SVX_RAY_SKIP",
         b,
         on(),
         |&a| if a != 0 { 0 } else { RESOLVE | ACTIVATE },
@@ -177,10 +177,10 @@ pub(crate) fn parts_at(b: bool) -> u8 {
 /// The parts either side leaves out: the programs and pipelines of those
 /// are known (as [`on`] alone without a toggle of this switch).
 fn learnt() -> u8 {
-    on() | if crate::ab::names("WINMAC_RAY_SKIP") { parts_at(true) } else { 0 }
+    on() | if crate::ab::names("SVX_RAY_SKIP") { parts_at(true) } else { 0 }
 }
 
-/// What `value` of `WINMAC_RAY_SKIP` leaves out, and whether it was
+/// What `value` of `SVX_RAY_SKIP` leaves out, and whether it was
 /// understood: unset or empty is [`DEFAULT`], any other value is its own
 /// ([`parts`]).
 fn effective(value: Option<&str>) -> (u8, bool) {
@@ -221,7 +221,7 @@ fn what(parts: u8) -> Option<String> {
 fn start_line(parts: u8) -> Option<String> {
     what(parts).map(|what| {
         format!(
-            "WINMAC_RAY_SKIP: in frames where the BVH builder is held back, dispatches of {what} \
+            "SVX_RAY_SKIP: in frames where the BVH builder is held back, dispatches of {what} \
              are left out (their pipelines are still made)"
         )
     })
@@ -232,16 +232,16 @@ fn start_line(parts: u8) -> Option<String> {
 fn default_line(parts: u8) -> Option<String> {
     what(parts).map(|what| {
         format!(
-            "WINMAC_RAY_SKIP: by default, in frames where the BVH builder is held back, \
+            "SVX_RAY_SKIP: by default, in frames where the BVH builder is held back, \
              dispatches of {what} are left out (their pipelines are still made); \
-             WINMAC_RAY_SKIP=0 runs them"
+             SVX_RAY_SKIP=0 runs them"
         )
     })
 }
 
 /// Says what is left out, once, when the host device is ready.
 pub(crate) fn announce() {
-    let value = std::env::var("WINMAC_RAY_SKIP").ok();
+    let value = std::env::var("SVX_RAY_SKIP").ok();
     let named = !value
         .as_deref()
         .map(str::trim)
@@ -289,7 +289,7 @@ pub(crate) fn note_program(stage: &str, hash: &str, container: &[u8]) {
         if kind & part != 0 && KNOWN[i].fetch_add(1, Ordering::Relaxed) == 0 {
             tracing::info!(
                 hash,
-                "the first program WINMAC_RAY_SKIP leaves out while the BVH builder is held back: {}",
+                "the first program SVX_RAY_SKIP leaves out while the BVH builder is held back: {}",
                 name(part)
             );
         }
@@ -335,9 +335,9 @@ pub(crate) fn program_name(container: &[u8]) -> Option<String> {
     (start < at).then(|| String::from_utf8_lossy(&container[start..at]).into_owned())
 }
 
-/// mac: `WINMAC_PROGRAM_NAMES=1` (a diagnostic, off unless set): each
+/// mac: `SVX_PROGRAM_NAMES=1` (a diagnostic, off unless set): each
 /// shader container's program name with its hash, when it is first seen, so
-/// that the hashes `WINMAC_METAL_GPU_TIMES` reports can be read as passes.
+/// that the hashes `SVX_METAL_GPU_TIMES` reports can be read as passes.
 pub(crate) fn log_name(stage: &str, hash: &str, container: &[u8]) {
     if !names_on() {
         return;
@@ -347,14 +347,14 @@ pub(crate) fn log_name(stage: &str, hash: &str, container: &[u8]) {
     }
 }
 
-/// mac: whether `WINMAC_PROGRAM_NAMES=1` is set (a diagnostic).
+/// mac: whether `SVX_PROGRAM_NAMES=1` is set (a diagnostic).
 fn names_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("WINMAC_PROGRAM_NAMES").is_ok_and(|v| !v.is_empty() && v != "0"))
+    *ON.get_or_init(|| std::env::var("SVX_PROGRAM_NAMES").is_ok_and(|v| !v.is_empty() && v != "0"))
 }
 
-/// mac: with `WINMAC_PROGRAM_NAMES=1`, dispatches of the programs
-/// `WINMAC_RAY_SKIP` knows, run and left out, said every 2,000 of them (the
+/// mac: with `SVX_PROGRAM_NAMES=1`, dispatches of the programs
+/// `SVX_RAY_SKIP` knows, run and left out, said every 2,000 of them (the
 /// Metal backend has no frame line that says it).
 pub(crate) fn count(kind: u8, left: bool) {
     static RAN: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
@@ -388,7 +388,7 @@ pub(crate) fn left_out(kind: u8) {
 fn frame_line(left: [u64; 3], frames: f64, known: [u64; 3]) -> String {
     let [resolve, activate, shadow] = left.map(|n| n as f64 / frames.max(1.0));
     format!(
-        "ray passes left out while the BVH builder is held back (WINMAC_RAY_SKIP): \
+        "ray passes left out while the BVH builder is held back (SVX_RAY_SKIP): \
          {resolve:.1} CS_RaytracingResolve, {activate:.1} CS_ScreenProbes_ActivateRays and \
          {shadow:.1} shadow-ray dispatches/frame; programs known {}, {} and {}",
         known[0], known[1], known[2]
@@ -419,7 +419,7 @@ mod tests {
         assert_eq!(program_name(b"\0_Wrapped"), None);
     }
 
-    /// mac: `WINMAC_AB` (`crate::ab`): side B leaves out both parts where
+    /// mac: `SVX_AB` (`crate::ab`): side B leaves out both parts where
     /// side A leaves out none, or the parts given, and the programs of what
     /// either side leaves out are learnt.
     #[test]
@@ -434,12 +434,12 @@ mod tests {
             f();
             crate::ab::force(None, false);
         };
-        with("WINMAC_RAY_SKIP:10", &|| {
+        with("SVX_RAY_SKIP:10", &|| {
             assert_eq!((parts_at(false), parts_at(true)), (0, RESOLVE | ACTIVATE));
             assert_eq!(learnt(), RESOLVE | ACTIVATE);
         });
-        with("WINMAC_RAY_SKIP=activate:10", &|| assert_eq!((parts_at(true), learnt()), (ACTIVATE, ACTIVATE)));
-        with("WINMAC_DIRTY_ROWS:10", &|| assert_eq!((parts_at(true), learnt()), (0, 0), "another switch"));
+        with("SVX_RAY_SKIP=activate:10", &|| assert_eq!((parts_at(true), learnt()), (ACTIVATE, ACTIVATE)));
+        with("SVX_DIRTY_ROWS:10", &|| assert_eq!((parts_at(true), learnt()), (0, 0), "another switch"));
     }
 
     #[test]
@@ -498,13 +498,13 @@ mod tests {
     #[test]
     fn the_default_line_says_how_to_turn_it_off() {
         let line = default_line(DEFAULT).unwrap();
-        assert!(line.starts_with("WINMAC_RAY_SKIP: "), "{line}");
+        assert!(line.starts_with("SVX_RAY_SKIP: "), "{line}");
         assert!(
             line.contains("by default") && line.contains("ActivateRays"),
             "{line}"
         );
         assert!(
-            line.contains("shadow rays") && line.contains("WINMAC_RAY_SKIP=0"),
+            line.contains("shadow rays") && line.contains("SVX_RAY_SKIP=0"),
             "{line}"
         );
         assert_eq!(default_line(0), None);
@@ -555,7 +555,7 @@ mod tests {
         for name in [PROGRAM, REFLECTED, SKY] {
             assert_eq!(kind_of(name), 0, "{}", String::from_utf8_lossy(name));
         }
-        // Nor one the estimate follows (`WINMAC_AMBIENT=estimate`).
+        // Nor one the estimate follows (`SVX_AMBIENT=estimate`).
         use crate::ambient_estimate_set as estimate;
         for (_, name) in NAMES {
             assert_eq!(estimate::role_of(name), 0, "{}", String::from_utf8_lossy(name));
@@ -570,7 +570,7 @@ mod tests {
         assert_eq!(start_line(0), None);
         let both = start_line(RESOLVE | ACTIVATE).unwrap();
         assert!(
-            both.starts_with("WINMAC_RAY_SKIP: ")
+            both.starts_with("SVX_RAY_SKIP: ")
                 && both.contains("CS_RaytracingResolve")
                 && both.contains("ActivateRays"),
             "{both}"

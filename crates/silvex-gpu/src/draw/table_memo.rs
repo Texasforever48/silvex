@@ -1,5 +1,5 @@
 //! mac: opt-in per-list descriptor table entry memoization
-//! (`WINMAC_TABLE_MEMO`, off by default).
+//! (`SVX_TABLE_MEMO`, off by default).
 //!
 //! A list's draws bind the same table entries again and again. Each one
 //! mirrors the title's slot into the host heap (a look in the view table,
@@ -25,20 +25,20 @@
 //! writes), three-channel buffer views (their widened reads), textures whose
 //! memory another title texture writes (their copy each time).
 //!
-//! `WINMAC_TABLE_MEMO=2` (or `verify`) runs the whole preparation on hits
+//! `SVX_TABLE_MEMO=2` (or `verify`) runs the whole preparation on hits
 //! too, and counts hits after which it changed the list's epochs or added
 //! steps (must be 0). There is no tested-depth bookkeeping: nothing on this
 //! line would read it.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use winmac_shader::ResourceType;
+use silvex_shader::ResourceType;
 
 use crate::descriptor::View;
 use crate::host::HostList;
 use crate::object::This;
 
-/// `WINMAC_TABLE_MEMO`: 0 off (unset), 1 skip remembered entries, 2 verify.
+/// `SVX_TABLE_MEMO`: 0 off (unset), 1 skip remembered entries, 2 verify.
 pub(super) fn mode() -> u8 {
     #[cfg(test)]
     if let Some(v) = OVERRIDE.with(std::cell::Cell::get) {
@@ -46,11 +46,11 @@ pub(super) fn mode() -> u8 {
     }
     static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
     *MODE.get_or_init(|| {
-        let mode = mode_rule(std::env::var("WINMAC_TABLE_MEMO").ok().as_deref());
+        let mode = mode_rule(std::env::var("SVX_TABLE_MEMO").ok().as_deref());
         if mode != 0 {
             tracing::info!(
                 mode,
-                "WINMAC_TABLE_MEMO: table entries a list prepared already are not prepared again while nothing they \
+                "SVX_TABLE_MEMO: table entries a list prepared already are not prepared again while nothing they \
                  depend on changed (2 prepares them anyway and checks)"
             );
         }
@@ -381,7 +381,7 @@ pub(crate) fn log(frames: f64) {
         String::new()
     };
     tracing::info!(
-        "table memo (WINMAC_TABLE_MEMO={mode}) per frame: {:.0} table entries looked up, {:.0} remembered ({share:.1}%, \
+        "table memo (SVX_TABLE_MEMO={mode}) per frame: {:.0} table entries looked up, {:.0} remembered ({share:.1}%, \
          {}); not remembered: {:.0} first in the list, {:.0} slot rewritten, {:.0} list changed, {:.0} copy or slot \
          changed, {:.0} prepared every time{verify}",
         v[LOOKUPS],

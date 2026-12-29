@@ -1,4 +1,4 @@
-//! mac: what recording a draw costs, alone (`title_draws`): `cargo test --release -p winmac-gpu --lib title_draws -- --ignored --nocapture`.
+//! mac: what recording a draw costs, alone (`title_draws`): `cargo test --release -p silvex-gpu --lib title_draws -- --ignored --nocapture`.
 
 use super::*;
 
@@ -16,7 +16,7 @@ use super::*;
 /// (1), `LIST_BENCH_PICTURES` (64) and `LIST_BENCH_BUFFERS` (64) there are, `LIST_BENCH_MOVES` (0) times a frame that a
 /// wrap comes and goes, and `LIST_BENCH_COLD` (0) KiB of other memory each thread reads before each draw, which is
 /// then left out of what a draw takes, as is the writing of its table.
-/// `WINMAC_PROFILE=<file>`: where the threads spend it (`crate::profile`).
+/// `SVX_PROFILE=<file>`: where the threads spend it (`crate::profile`).
 #[test]
 #[ignore = "a benchmark: run alone, in release"]
 fn title_draws() {

@@ -1,4 +1,4 @@
-//! `WINMAC_THREAD_ORDER=1`: which of the title's threads macOS runs first.
+//! `SVX_THREAD_ORDER=1`: which of the title's threads macOS runs first.
 //!
 //! On the console the title places its threads on cores itself, and a priority only settles who goes first on one
 //! core. On a Mac all of them share the cores there are, and Wine turns the priorities into ranks of macOS's
@@ -21,7 +21,7 @@
 //! | `IDLE` | | as asked |
 //!
 //! WinMac's streaming and pipeline workers move down with them. The process stays above normal
-//! (`WINMAC_PROCESS_PRIORITY`), so none of these falls behind other programs' ordinary threads.
+//! (`SVX_PROCESS_PRIORITY`), so none of these falls behind other programs' ordinary threads.
 //!
 //! Measured with `metal::frame_cost::a_busy_frame_takes`, not in the title: on a MacBook Air M5 a frame took 73.4 ms
 //! instead of 80.9 (11 rounds of 22 frames each, taking turns). `TIME_CRITICAL` left as asked made no clear difference
@@ -35,13 +35,13 @@ const NORMAL: i32 = 0;
 const BELOW_NORMAL: i32 = -1;
 const LOWEST: i32 = -2;
 
-/// Whether `WINMAC_THREAD_ORDER` is on.
+/// Whether `SVX_THREAD_ORDER` is on.
 fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_THREAD_ORDER");
+        let on = crate::switch::on("SVX_THREAD_ORDER");
         if on {
-            tracing::info!("the title's job threads run below its main, render and recording threads (WINMAC_THREAD_ORDER)");
+            tracing::info!("the title's job threads run below its main, render and recording threads (SVX_THREAD_ORDER)");
         }
         on
     })

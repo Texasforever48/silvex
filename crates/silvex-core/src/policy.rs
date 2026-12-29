@@ -11,7 +11,7 @@ use std::path::{Component, Path, PathBuf};
 /// Marker file at the root of the source tree.
 pub const ROOT_MARKER: &str = ".silvex-root";
 /// Its name up to engine 1.3-29. Copies with it are source trees too.
-const EARLIER_MARKER: &str = ".winmac-root";
+const EARLIER_MARKER: &str = ".silvex-root";
 
 fn is_source_tree(folder: &Path) -> bool {
     folder.join(ROOT_MARKER).is_file() || folder.join(EARLIER_MARKER).is_file()
@@ -26,7 +26,7 @@ fn compiled_workspace_root() -> PathBuf {
 #[derive(Debug, thiserror::Error)]
 pub enum PolicyError {
     #[error(
-        "refusing to use {path} for game-derived data: it is inside the WinMac source tree \
+        "refusing to use {path} for game-derived data: it is inside the Silvex source tree \
          ({root}). Keep game files, caches and outputs outside the repository \
          (see docs/asset-policy.md)"
     )]
@@ -39,7 +39,7 @@ pub enum PolicyError {
 }
 
 /// WinMac's macOS launch scripts place the gitignored Wine prefix at
-/// `<repo>/target/wineprefix-play`, where Wine stores `C:\users\...\AppData\Local\winmac`.
+/// `<repo>/target/wineprefix-play`, where Wine stores `C:\users\...\AppData\Local\silvex`.
 /// Native macOS offline prebuilding accesses that same `drive_c` path directly.
 fn is_gitignored_wineprefix_drive_c(resolved: &Path, repo_root: &Path) -> bool {
     let Ok(rel) = resolved.strip_prefix(repo_root) else {
@@ -197,7 +197,7 @@ mod tests {
             .join("target")
             .join("wineprefix-play")
             .join("drive_c")
-            .join("users/crossover/AppData/Local/winmac/cache/shaders");
+            .join("users/crossover/AppData/Local/silvex/cache/shaders");
         assert!(ensure_outside_repo(&p).is_ok());
     }
 
@@ -237,7 +237,7 @@ mod tests {
             .join("target")
             .join("wineprefix-play")
             .join("drive_c")
-            .join("users/crossover/AppData/Local/winmac/cache/metal");
+            .join("users/crossover/AppData/Local/silvex/cache/metal");
         assert!(ensure_outside_repo(&cache).is_ok());
     }
 
@@ -284,7 +284,7 @@ mod tests {
 
     #[test]
     fn resolves_dot_dot_in_a_path_that_does_not_exist_yet() {
-        let base = std::env::temp_dir().join("winmac-policy-no-such");
+        let base = std::env::temp_dir().join("silvex-policy-no-such");
         let path = base.join("a").join("..").join("b");
         let resolved = resolve(&path).expect("a `..` in the missing tail must resolve lexically");
         assert_eq!(resolved, resolve(&base.join("b")).unwrap());

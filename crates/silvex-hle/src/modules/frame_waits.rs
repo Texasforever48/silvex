@@ -1,4 +1,4 @@
-//! macOS port, diagnostics (`WINMAC_FRAME_WAITS=1`; off unless set): where
+//! macOS port, diagnostics (`SVX_FRAME_WAITS=1`; off unless set): where
 //! The title's threads stand still, by the place in the title that called.
 //!
 //! Counts the title's `Sleep` calls by their return address: the title polls with
@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use crate::{HleModule, hle_export, runtime};
 
 /// The switch.
-pub(crate) const SWITCH: &str = "WINMAC_FRAME_WAITS";
+pub(crate) const SWITCH: &str = "SVX_FRAME_WAITS";
 
 /// Whether the title's waits are counted.
 pub(crate) fn on() -> bool {
@@ -142,7 +142,7 @@ extern "system" fn Sleep(ms: u32) {
 }
 
 extern "system" fn sleep_from(ms: u32, caller: usize) {
-    // The title's call, passed on (through `WINMAC_SLEEP_DIRECT` where that is on).
+    // The title's call, passed on (through `SVX_SLEEP_DIRECT` where that is on).
     counted(0, caller, ms, || super::sleep_direct::sleep(ms));
 }
 
@@ -223,7 +223,7 @@ extern "system" fn sleep_condition_from(variable: *mut core::ffi::c_void, sectio
 
 pub(crate) fn module() -> HleModule {
     // The report's thread, for the life of the process.
-    let _ = std::thread::Builder::new().name("winmac frame waits".into()).spawn(|| {
+    let _ = std::thread::Builder::new().name("silvex frame waits".into()).spawn(|| {
         let mut last = Instant::now();
         loop {
             std::thread::sleep(Duration::from_secs(5));

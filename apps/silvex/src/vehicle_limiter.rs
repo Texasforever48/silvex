@@ -50,7 +50,7 @@ fn gas(accel: f32, requested: f32, bounded: bool) -> f32 {
 pub(super) use title::install;
 
 #[cfg(all(windows, not(target_arch = "x86_64")))]
-pub(super) unsafe fn install(_image: &winmac_loader::LoadedImage, _trace: bool) -> anyhow::Result<()> {
+pub(super) unsafe fn install(_image: &silvex_loader::LoadedImage, _trace: bool) -> anyhow::Result<()> {
     anyhow::bail!("vehicle speed limiter requires x86_64 guest thunks")
 }
 
@@ -61,8 +61,8 @@ mod title {
         OnceLock,
         atomic::{AtomicU32, AtomicUsize, Ordering},
     };
-    use winmac_gpu::dualsense;
-    use winmac_loader::LoadedImage;
+    use silvex_gpu::dualsense;
+    use silvex_loader::LoadedImage;
 
     const SITE: u32 = 0x381_fee6;
     const LOOKUP: u32 = 0x4fa_7490;
@@ -140,7 +140,7 @@ mod title {
         PAST_STAMP_AT.store(after, Ordering::Release);
         // SAFETY: the original call and both continuations are verified above.
         unsafe {
-            winmac_loader::call_site(site, &call, stub as *const () as usize)?;
+            silvex_loader::call_site(site, &call, stub as *const () as usize)?;
         }
         Ok(())
     }
@@ -406,7 +406,7 @@ mod title {
             // Vary the latter independently. A lift must not update controls
             // or carry over a target or throttle from the previous frame.
             let mut targets = vec![3.98, 4.06, 12., 8., 30., 4.];
-            if let Some(file) = std::env::var_os("WINMAC_TEST_DRIVE_LOG") {
+            if let Some(file) = std::env::var_os("SVX_TEST_DRIVE_LOG") {
                 let log = std::fs::read_to_string(file).unwrap();
                 let prefix = "DualSense speed limiter mode=Held target_mps=Some(";
                 let recorded: Vec<f32> = log.lines()

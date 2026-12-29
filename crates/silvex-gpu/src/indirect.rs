@@ -15,7 +15,7 @@
 //! records, so the clamp reads the count word and stops there: the maximum
 //! can be far above the count, and the records between never run.
 //!
-//! With `WINMAC_BATCH_CLAMPS=1` the clamps of a run of indirect draws go
+//! With `SVX_BATCH_CLAMPS=1` the clamps of a run of indirect draws go
 //! to the host list before the one that draws ([`bound_before`]): each
 //! clamp before its draw puts a dispatch of ours and three barriers between
 //! every two draws, which ends and restarts the host's render pass each
@@ -23,7 +23,7 @@
 //! run's clamps are then one dispatch ([`Pending`]): one thread walks a table of them in the order of the draws,
 //! with the results and the budget of one dispatch each.
 //!
-//! With `WINMAC_DISPATCH_CLAMPS=1` as well, the clamps of indirect
+//! With `SVX_DISPATCH_CLAMPS=1` as well, the clamps of indirect
 //! dispatches go there too ([`hoisting_dispatches`]). A run of them does
 //! not end at the title's dispatches but at its next barrier, pipeline
 //! sync, copy, clear or immediate write: by D3D12's rules arguments a
@@ -49,7 +49,7 @@ use crate::host::{HostList, host, transition, uav_barrier};
 
 const SOURCE: &str = include_str!("indirect-clamp.hlsl");
 
-/// mac: `WINMAC_DISPATCH_BATCH`, the clamps of a run of indirect
+/// mac: `SVX_DISPATCH_BATCH`, the clamps of a run of indirect
 /// dispatches batched in the title's own host list.
 pub(crate) mod dispatch_batch;
 
@@ -60,12 +60,12 @@ pub(crate) mod dispatch_batch;
 /// cut to 65,535, the last tiles, the lowest of the picture, never run.
 /// The console runs what it is asked, and so does D3DMetal: an M5 Pro ran
 /// every group of indirect dispatches up to 2^20 wide. D3D12's own limit,
-/// 65,535, stays for other hosts. `WINMAC_INDIRECT_WIDE=0` or `1`
+/// 65,535, stays for other hosts. `SVX_INDIRECT_WIDE=0` or `1`
 /// overrides.
 pub(crate) fn widest() -> u32 {
     static WIDEST: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *WIDEST.get_or_init(|| {
-        let wide = match std::env::var("WINMAC_INDIRECT_WIDE").as_deref() {
+        let wide = match std::env::var("SVX_INDIRECT_WIDE").as_deref() {
             Ok("0") => false,
             Ok("1") => true,
             _ => crate::shader_cache::under_wine(),
@@ -101,7 +101,7 @@ fn clamp() -> Option<&'static Clamp> {
 }
 
 fn make() -> windows::core::Result<Clamp> {
-    #[cfg(winmac_dxc_clamp)]
+    #[cfg(silvex_dxc_clamp)]
     match precompiled() {
         Ok(clamp) => {
             tracing::info!("argument clamp: using precompiled 64-thread shader");
@@ -119,10 +119,10 @@ fn make() -> windows::core::Result<Clamp> {
 /// `HASH` part of its container, and DXC leaves that and the container
 /// digest as zeros when it cannot find `dxil.dll` to sign with, which would
 /// make this shader share a cache entry with every other unsigned one. So both are checked here and set when they are zero.
-#[cfg(winmac_dxc_clamp)]
+#[cfg(silvex_dxc_clamp)]
 fn precompiled() -> windows::core::Result<Clamp> {
     let mut bytes = include_bytes!(concat!(env!("OUT_DIR"), "/indirect-clamp.dxil")).to_vec();
-    match winmac_shader::emit::sign_container(&mut bytes) {
+    match silvex_shader::emit::sign_container(&mut bytes) {
         Ok(true) => tracing::info!("argument clamp: the compiled shader was unsigned, its digests are set"),
         Ok(false) => {}
         Err(e) => tracing::warn!(error = %e, "argument clamp: could not check the compiled shader's digests"),
@@ -405,7 +405,7 @@ fn from_bytes(bytes: &[u8]) -> windows::core::Result<Clamp> {
         })?;
         // By the name the one-thread form gets from `compute::pipeline`:
         // what a frame replay knows the clamp by (`--skip-clamps`).
-        crate::host::name(&pso, || "winmac: clamp".to_owned());
+        crate::host::name(&pso, || "silvex: clamp".to_owned());
         Ok(Clamp { root, pso, words: false })
     }
 }
@@ -517,18 +517,18 @@ unsafe fn run(
 }
 
 /// Whether the clamps of a run of indirect draws go to the host list
-/// before the one that draws (`WINMAC_BATCH_CLAMPS=1` or `hoist`,
+/// before the one that draws (`SVX_BATCH_CLAMPS=1` or `hoist`,
 /// `crate::mac_switches::batch_clamps`); else each is recorded before its
-/// draw. mac: on `WINMAC_AB` side `b` (`crate::ab`), the title list's
+/// draw. mac: on `SVX_AB` side `b` (`crate::ab`), the title list's
 /// from its reset.
 pub(crate) fn hoisting_at(b: bool) -> bool {
     crate::mac_switches::batch_clamps_at(b)[0]
 }
 
 /// Whether the clamps of runs of indirect dispatches go to the host list
-/// before too (`WINMAC_DISPATCH_CLAMPS=1` with [`hoisting_at`],
+/// before too (`SVX_DISPATCH_CLAMPS=1` with [`hoisting_at`],
 /// `crate::mac_switches::dispatch_clamps_at`); else each is recorded before
-/// its dispatch. mac: on `WINMAC_AB` side `b`, as [`hoisting_at`].
+/// its dispatch. mac: on `SVX_AB` side `b`, as [`hoisting_at`].
 pub(crate) fn hoisting_dispatches_at(b: bool) -> bool {
     crate::mac_switches::dispatch_clamps_at(b)
 }
@@ -555,7 +555,7 @@ pub(crate) fn bound_before(
     spec: (u32, u32, u32),
     count: Option<(u64, u64)>,
 ) -> Option<(ID3D12Resource, u64)> {
-    // mac: batched on the `WINMAC_AB` side of the list that draws.
+    // mac: batched on the `SVX_AB` side of the list that draws.
     bound_before_as(clamps, into, gpu, spec, count, crate::mac_switches::batch_clamps_at(into.ab())[1])
 }
 
@@ -788,7 +788,7 @@ mod tests {
     /// Every word the clamp `c` writes for `records` records of `kind` made
     /// from `seed` by a small generator, in one list with no count buffer.
     /// `None` without a host GPU.
-    #[cfg(winmac_dxc_clamp)]
+    #[cfg(silvex_dxc_clamp)]
     fn clamp_all(c: &super::Clamp, kind: u32, seed: u32, records: u32) -> Option<Vec<u32>> {
         let host = super::host()?;
         let per = match kind {
@@ -824,7 +824,7 @@ mod tests {
     /// The precompiled clamp is the one in use when it builds, and it writes
     /// what the clamp compiled at run time writes for the same records of
     /// every kind.
-    #[cfg(winmac_dxc_clamp)]
+    #[cfg(silvex_dxc_clamp)]
     #[test]
     #[ignore = "requires a hardware D3D12 queue and the build-time DXC shader"]
     fn hardware_uses_precompiled_clamp() {

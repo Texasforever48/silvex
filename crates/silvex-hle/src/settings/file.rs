@@ -146,7 +146,7 @@ pub(super) fn when(when: When) -> String {
 /// default, which leaves what the launcher sets.
 pub(super) fn default_text() -> String {
     let mut out = String::from(
-        "; WinMac picture and input settings for this title.
+        "; Silvex picture and input settings for this title.
 ; The title's own settings stay the title's.
 ;
 ; `default` leaves what the launcher's environment variables set: with every key at default this file

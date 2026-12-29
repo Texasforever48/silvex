@@ -1,4 +1,4 @@
-//! mac: the title's command lists recorded for Metal (`WINMAC_GPU=metal`).
+//! mac: the title's command lists recorded for Metal (`SVX_GPU=metal`).
 //!
 //! A list gets its own method table here ([`table`]): the same slots as
 //! [`super::list_table`], the commands recorded into plain command streams
@@ -37,8 +37,8 @@ use crate::metal::{Handle, Stream, format};
 use crate::metal_pass_samples::render_pass_samples;
 use crate::object::This;
 use crate::queue::Written;
-use winmac_shader::emit::root::{ParamKind, Visibility};
-use winmac_shader::native::RootType;
+use silvex_shader::emit::root::{ParamKind, Visibility};
+use silvex_shader::native::RootType;
 
 pub(crate) mod plan;
 
@@ -219,7 +219,7 @@ pub(crate) struct Segment {
     buffer_uploads: Vec<BufferUpload>,
     /// Unwrapped texture-to-buffer staging downloads copied back on completion.
     buffer_downloads: Vec<BufferDownload>,
-    /// `WINMAC_TEXTURE_BACK` GPU->CPU texture copy-backs tiled into title memory on completion.
+    /// `SVX_TEXTURE_BACK` GPU->CPU texture copy-backs tiled into title memory on completion.
     pub(crate) texbacks: Vec<Arc<crate::texback::MetalBack>>,
     /// Title memory ranges written directly on the GPU (`copy_memory`, `t2b`),
     /// notified to `crate::watch` once the segment finishes.
@@ -228,7 +228,7 @@ pub(crate) struct Segment {
     temp_buffers: Vec<TempBuffer>,
     /// List upload allocations (0x4a0) kept alive until this segment finishes on the GPU.
     uploads: Vec<Arc<super::Upload>>,
-    /// `WINMAC_METAL_RT`: the Metal structures and layer buffers its build and view commands
+    /// `SVX_METAL_RT`: the Metal structures and layer buffers its build and view commands
     /// name, kept alive until it finishes on the GPU.
     structures: Vec<crate::metal::rt::Kept>,
     /// `(twin_ptr, rt::top_gen(), twin.structure_epoch())` last refreshed for heap-indexed RTAS slots.
@@ -239,9 +239,9 @@ pub(crate) struct Segment {
     /// was recorded (0: no commands yet). When unchanged at submission and
     /// `!pins.had_miss`, no title address in `stream` could have moved.
     pub(crate) move_epoch: u64,
-    /// `WINMAC_WIRE_OVERLAY`: it draws wire coverage, into these targets.
+    /// `SVX_WIRE_OVERLAY`: it draws wire coverage, into these targets.
     pub(crate) wire_cover: Option<crate::metal::wire_overlay::Cover>,
-    /// `WINMAC_WIRE_OVERLAY`: it ends with an upscale; the frame's wire coverage darkens its output.
+    /// `SVX_WIRE_OVERLAY`: it ends with an upscale; the frame's wire coverage darkens its output.
     pub(crate) wire_resolve: Option<crate::metal::wire_overlay::Target>,
 }
 
@@ -250,7 +250,7 @@ impl Segment {
     /// any unwrapped buffer-to-texture staging uploads from live title memory
     /// before submission.
     pub(crate) fn expand_rects(&self) {
-        // `WINMAC_METAL_RT`: the segment's structure builds are on their way to the GPU from here.
+        // `SVX_METAL_RT`: the segment's structure builds are on their way to the GPU from here.
         crate::metal::rt::handed_over(&self.structures);
         let mut src = Vec::new();
         for r in &self.rect_expands {
@@ -368,11 +368,11 @@ struct PendingClear {
 // SAFETY: `resource` is only used for pointer identity comparison, never dereferenced.
 unsafe impl Send for PendingClear {}
 
-/// `WINMAC_METAL_GPU_TIMES=3`: says what made a clear of a large target run
+/// `SVX_METAL_GPU_TIMES=3`: says what made a clear of a large target run
 /// as a pass of its own.
 fn big_clear_log() -> bool {
     static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-        std::env::var("WINMAC_METAL_GPU_TIMES").is_ok_and(|v| v == "3")
+        std::env::var("SVX_METAL_GPU_TIMES").is_ok_and(|v| v == "3")
     });
     *ON
 }
@@ -418,9 +418,9 @@ pub(crate) struct Recording {
     /// read and the title wrote since ([`Recording::collect_tables`]).
     changed_slots: [Vec<(u32, u64)>; 2],
     stage_args: Vec<(RenderStage, Vec<u8>, ArgFixes)>,
-    /// `WINMAC_WIRE_OVERLAY`: the open pass's wire draws, drawn again when it ends.
+    /// `SVX_WIRE_OVERLAY`: the open pass's wire draws, drawn again when it ends.
     pass_wires: Vec<crate::metal::wire_overlay::Capture>,
-    /// `WINMAC_RAIN_LAYER`: the open pass's raindrops, and its size, depth and stencil, as they stand after it.
+    /// `SVX_RAIN_LAYER`: the open pass's raindrops, and its size, depth and stencil, as they stand after it.
     pass_rain: Vec<crate::metal::wire_overlay::Capture>,
     pass_shape: crate::metal::rain_layer::Shape,
     colors: Vec<Option<RtvRecord>>,
@@ -446,7 +446,7 @@ pub(crate) struct Recording {
     twin_uses: std::collections::HashMap<usize, TwinUse>,
     /// Depth/stencil table descriptors discovered in `arguments()` for the current call.
     pending_twin_uses: Vec<(Arc<MetalTexture>, bool)>,
-    /// `WINMAC_TEXTURE_BACK` textures written in the current segment, downloaded on segment close.
+    /// `SVX_TEXTURE_BACK` textures written in the current segment, downloaded on segment close.
     texback_targets: Vec<crate::texback::MetalTarget>,
     /// Deferred full-target RTV/DSV clears merged into the next matching render pass.
     pending_clears: Vec<PendingClear>,
@@ -729,7 +729,7 @@ impl Recording {
                 let drops = std::mem::take(&mut self.pass_rain);
                 crate::metal::rain_layer::draw(&mut self.current.stream, &drops, self.pass_shape);
             }
-            // `WINMAC_WIRE_OVERLAY`: the pass's wires, while what their draws read is still theirs.
+            // `SVX_WIRE_OVERLAY`: the pass's wires, while what their draws read is still theirs.
             if !self.pass_wires.is_empty() {
                 let wires = std::mem::take(&mut self.pass_wires);
                 if let Some(cover) = crate::metal::wire_overlay::cover(&mut self.current.stream, &wires) {
@@ -1037,7 +1037,7 @@ impl Recording {
         arg_fixes.clear();
         let Some(plan) = p.plans[stage].get_or_init(|| plan::StagePlan::new(p, stage)) else { return false };
         let shader = &*p.stages[stage].0;
-        // `WINMAC_METAL_RT=only`: a program that walks the console's structures, with no replacement or
+        // `SVX_METAL_RT=only`: a program that walks the console's structures, with no replacement or
         // translated host ray query (table-bound structure slot or bindless heap query), has nothing to
         // walk: dropped and counted.
         if plan.walks {
@@ -1070,7 +1070,7 @@ impl Recording {
                         let root_addr = if u.root == RootType::Descriptor
                             && matches!(
                                 u.dword,
-                                winmac_shader::emit::ROOT_SRV_VIEW | winmac_shader::emit::ROOT_UAV_VIEW | winmac_shader::emit::ROOT_VIEW_OFFSET
+                                silvex_shader::emit::ROOT_SRV_VIEW | silvex_shader::emit::ROOT_UAV_VIEW | silvex_shader::emit::ROOT_VIEW_OFFSET
                             )
                             && let Some(Root::View(address)) = self.roots[roots_i].get(usize::from(u.slot))
                             && *address != 0
@@ -1100,14 +1100,14 @@ impl Recording {
                             *v = val.to_le_bytes();
                             if let Some(address) = root_addr {
                                 let byte = base + u.index as usize * 4;
-                                if u.dword == winmac_shader::emit::ROOT_VIEW_OFFSET {
+                                if u.dword == silvex_shader::emit::ROOT_VIEW_OFFSET {
                                     arg_fixes.push(ArgFix::WrapOffset { byte, va: address });
                                 } else if let Some(first) = self.view_twin().and_then(|tw| tw.pair_first()) {
                                     arg_fixes.push(ArgFix::PairIndex {
                                         byte,
                                         va: address,
                                         first,
-                                        uav: u.dword == winmac_shader::emit::ROOT_UAV_VIEW,
+                                        uav: u.dword == silvex_shader::emit::ROOT_UAV_VIEW,
                                     });
                                 }
                             }
@@ -1158,7 +1158,7 @@ impl Recording {
                     };
                     let empty = !array && crate::metal::rt::empty_program(&shader.hash);
                     let Some((header, instances, kept)) = crate::metal::rt::traced(title, k, empty) else { return false };
-                    // `WINMAC_RAY_QUERIES=1`: said once a program, at its first dispatch that traces.
+                    // `SVX_RAY_QUERIES=1`: said once a program, at its first dispatch that traces.
                     if !array && crate::mac_switches::ray_queries() {
                         crate::metal::rt::query_bound(&shader.hash, slot, dword, title.is_some());
                     }
@@ -1196,7 +1196,7 @@ impl Recording {
         if stage + 1 == p.stages.len() {
             self.sync_changed_slots();
         }
-        // `WINMAC_METAL_VIEW_BYTES=<hash>:<root parameter>:<byte offset>` (a diagnostic): what a program's buffer
+        // `SVX_METAL_VIEW_BYTES=<hash>:<root parameter>:<byte offset>` (a diagnostic): what a program's buffer
         // view holds in title memory.
         if let Some((slot, offset)) = view_bytes_of(&shader.hash)
             && let Some(&Root::Table(table)) = self.roots[roots_i].get(usize::from(slot))
@@ -1212,14 +1212,14 @@ impl Recording {
                 let mut most: Vec<(u64, usize)> = counts.iter().copied().zip(0..).filter(|c| c.0 > 0).collect();
                 most.sort_by(|a, b| b.cmp(a));
                 let text: Vec<String> = most.iter().take(6).map(|(n, v)| format!("{v:#04x} x {n}")).collect();
-                // `WINMAC_METAL_VIEW_BYTES_FILE=<path>`: the bytes as they are now, written over each time.
-                if let Ok(path) = std::env::var("WINMAC_METAL_VIEW_BYTES_FILE") {
+                // `SVX_METAL_VIEW_BYTES_FILE=<path>`: the bytes as they are now, written over each time.
+                if let Ok(path) = std::env::var("SVX_METAL_VIEW_BYTES_FILE") {
                     let _ = std::fs::write(path, &bytes);
                 }
                 tracing::info!(hash = %shader.hash, "view bytes: {len} bytes at {at:#x}, the byte values most seen: {}", text.join(", "));
             }
         }
-        // A replaced program (`WINMAC_SHADER_REPLACE`): the views its tables hold, said once.
+        // A replaced program (`SVX_SHADER_REPLACE`): the views its tables hold, said once.
         if plan.counts_bind() && crate::shader_replace::logs_views(&shader.hash) {
             let views: Vec<String> = shader
                 .translated()
@@ -1323,10 +1323,10 @@ impl Recording {
     }
 
     fn root_view_value(&self, dword: u32, place: Option<crate::metal::memory::Place>) -> Option<u32> {
-        if dword == winmac_shader::emit::ROOT_VIEW_OFFSET {
+        if dword == silvex_shader::emit::ROOT_VIEW_OFFSET {
             return Some(place.map_or(0, |p| p.wrap_offset as u32));
         }
-        let uav = u32::from(dword == winmac_shader::emit::ROOT_UAV_VIEW);
+        let uav = u32::from(dword == silvex_shader::emit::ROOT_UAV_VIEW);
         Some(self.view_twin().and_then(|t| t.pair_index(place.and_then(|p| p.id))).map_or(0, |index| index + uav))
     }
 
@@ -1334,26 +1334,26 @@ impl Recording {
     fn user_value(&mut self, compute: bool, slot: u8, root: RootType, dword: u32) -> Option<u32> {
         let roots_i = usize::from(compute);
         Some(match (self.roots[roots_i].get(usize::from(slot)), root) {
-            (_, RootType::Other(winmac_shader::emit::USER_DISPATCH_THREADS)) => {
+            (_, RootType::Other(silvex_shader::emit::USER_DISPATCH_THREADS)) => {
                 self.thread_counts.get(dword as usize).copied().unwrap_or(0)
             }
             // mac: the host's frame time, as f32 bits (`crate::exposure_rate`).
-            (_, RootType::Other(winmac_shader::emit::USER_FRAME_SECONDS)) => crate::exposure_rate::step_bits(),
+            (_, RootType::Other(silvex_shader::emit::USER_FRAME_SECONDS)) => crate::exposure_rate::step_bits(),
             // A replacement shader's host-computed words, by the reference numbering
             // (`crate::shader_replace::REPLACE_TAG`): the first group of a dispatch in parts, 0.
             (_, RootType::Other(kind)) if crate::shader_replace::host_word(kind).is_some() => {
                 crate::shader_replace::host_word(kind).unwrap_or(0)
             }
             // A root view the shader reads through the heap
-            // (`winmac_shader::emit`, "Root SRVs and root UAVs"): the raw
+            // (`silvex_shader::emit`, "Root SRVs and root UAVs"): the raw
             // view of the wrap (or contiguous multi-wrap span) holding the
             // root address, which the view heap's twin keeps in its pairs,
             // and the address's offset in it. No wrap holds it: the null pair,
             // which reads 0.
             (Some(Root::View(address)), RootType::Descriptor)
-                if dword == winmac_shader::emit::ROOT_SRV_VIEW
-                    || dword == winmac_shader::emit::ROOT_UAV_VIEW
-                    || dword == winmac_shader::emit::ROOT_VIEW_OFFSET =>
+                if dword == silvex_shader::emit::ROOT_SRV_VIEW
+                    || dword == silvex_shader::emit::ROOT_UAV_VIEW
+                    || dword == silvex_shader::emit::ROOT_VIEW_OFFSET =>
             {
                 let address = *address;
                 if address != 0 {
@@ -1606,9 +1606,9 @@ impl Recording {
         self.bind_draw_rects(None)
     }
 
-    /// `WINMAC_WIRE_OVERLAY`: keeps a wire draw of `p` (its non-fragment arguments as just bound, and the draw
+    /// `SVX_WIRE_OVERLAY`: keeps a wire draw of `p` (its non-fragment arguments as just bound, and the draw
     /// `emit` records), to be drawn again when the pass ends. The draw itself stays in the
-    /// G-buffer, unless this says true (`WINMAC_WIRE_OVERLAY_ONCE`): then the caller leaves it out. Call right after
+    /// G-buffer, unless this says true (`SVX_WIRE_OVERLAY_ONCE`): then the caller leaves it out. Call right after
     /// `bind_draw`.
     fn capture_wire(&mut self, p: &'static crate::pipeline::metal::MetalPipeline, emit: &dyn Fn(&mut crate::metal::Stream)) -> bool {
         let kept = self.pass_wires.len();
@@ -1616,9 +1616,9 @@ impl Recording {
         self.pass_wires.len() > kept && p.wire_overlay().is_some() && crate::metal::wire_overlay::alone(&self.viewports)
     }
 
-    /// [`Recording::capture_wire`], or with `layer` a draw of raindrops for `WINMAC_RAIN_LAYER`, which is not in the scene then.
+    /// [`Recording::capture_wire`], or with `layer` a draw of raindrops for `SVX_RAIN_LAYER`, which is not in the scene then.
     fn keep_draw(&mut self, p: &'static crate::pipeline::metal::MetalPipeline, emit: &dyn Fn(&mut crate::metal::Stream), layer: bool) {
-        // `WINMAC_RAIN_LAYER`: drawn with the title's own pixel program, so with its arguments too.
+        // `SVX_RAIN_LAYER`: drawn with the title's own pixel program, so with its arguments too.
         if !layer && (!p.raster.scene_wire || !crate::metal::wire_overlay::on() || !p.has_wire_overlay() || self.pass_wires.len() >= crate::metal::wire_overlay::MOST) {
             return;
         }
@@ -1812,7 +1812,7 @@ impl Recording {
             return;
         }
         static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if !*ENABLED.get_or_init(|| std::env::var("WINMAC_METAL_INIT_PROBE_RAYS").as_deref() == Ok("1"))
+        if !*ENABLED.get_or_init(|| std::env::var("SVX_METAL_INIT_PROBE_RAYS").as_deref() == Ok("1"))
             || crate::ray_skip::parts_at(false) & crate::ray_skip::ACTIVATE == 0
             || crate::pipeline::builder_runs()
         {
@@ -1848,11 +1848,11 @@ impl Recording {
         LOGGED.call_once(|| tracing::info!(size, "Metal initialized probe ray directions before evaluation"));
     }
 
-    /// Runs `WINMAC_AMBIENT=estimate` passes on Metal right after matching
+    /// Runs `SVX_AMBIENT=estimate` passes on Metal right after matching
     /// compute dispatches (matching `draw::State::ambient`).
     fn ambient(&mut self, p: &crate::pipeline::metal::MetalPipeline) {
         use crate::descriptor::View;
-        use winmac_shader::native::ResourceType;
+        use silvex_shader::native::ResourceType;
         if !crate::ambient_estimate::on() {
             return;
         }
@@ -1916,9 +1916,9 @@ impl Recording {
         }
     }
 
-    /// `WINMAC_CONES_SMOOTH=1` (`swap`: 8 s in 16, to compare): the picture of `CS_ScreenSpaceBentCones` is smoothed
-    /// right after it is made (tools/metal/bridge/cones-smooth.h). `WINMAC_CONES_SMOOTH_ROUNDS` (1, to 2) and
-    /// `WINMAC_CONES_SMOOTH_TOLERANCE` (0.03 of the depth) are for tests.
+    /// `SVX_CONES_SMOOTH=1` (`swap`: 8 s in 16, to compare): the picture of `CS_ScreenSpaceBentCones` is smoothed
+    /// right after it is made (tools/metal/bridge/cones-smooth.h). `SVX_CONES_SMOOTH_ROUNDS` (1, to 2) and
+    /// `SVX_CONES_SMOOTH_TOLERANCE` (0.03 of the depth) are for tests.
     fn smooth_cones(&mut self, p: &crate::pipeline::metal::MetalPipeline) {
         use crate::descriptor::View;
         let Some((shader, _)) = p.stages.first() else { return };
@@ -1929,14 +1929,14 @@ impl Recording {
         static MODE: std::sync::OnceLock<(u8, u32, f32)> = std::sync::OnceLock::new();
         let &(mode, rounds, tolerance) = MODE.get_or_init(|| {
             let number = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite());
-            let mode = match std::env::var("WINMAC_CONES_SMOOTH").as_deref() {
+            let mode = match std::env::var("SVX_CONES_SMOOTH").as_deref() {
                 Ok("1") => 1,
                 Ok("swap") => 2,
                 _ => 0,
             };
-            let rounds = number("WINMAC_CONES_SMOOTH_ROUNDS").unwrap_or(1.0).clamp(1.0, 2.0) as u32;
-            let tolerance = number("WINMAC_CONES_SMOOTH_TOLERANCE").unwrap_or(0.03).clamp(0.001, 1.0);
-            tracing::info!(mode, rounds, tolerance, "contact darkening smoothed (WINMAC_CONES_SMOOTH)");
+            let rounds = number("SVX_CONES_SMOOTH_ROUNDS").unwrap_or(1.0).clamp(1.0, 2.0) as u32;
+            let tolerance = number("SVX_CONES_SMOOTH_TOLERANCE").unwrap_or(0.03).clamp(0.001, 1.0);
+            tracing::info!(mode, rounds, tolerance, "contact darkening smoothed (SVX_CONES_SMOOTH)");
             (mode, rounds, tolerance)
         });
         if mode == 0 {
@@ -1956,7 +1956,7 @@ impl Recording {
         };
         let (Some(cones), Some(depth)) = (texture(1, 56, true), texture(0, 752, false)) else {
             static MISSING: std::sync::Once = std::sync::Once::new();
-            MISSING.call_once(|| tracing::warn!("WINMAC_CONES_SMOOTH: the pass's textures were not found, left as it is"));
+            MISSING.call_once(|| tracing::warn!("SVX_CONES_SMOOTH: the pass's textures were not found, left as it is"));
             return;
         };
         let two = crate::metal::texture::kind::TWO;
@@ -1971,10 +1971,10 @@ impl Recording {
     }
 
     /// Clears or scales the 3D ray-traced alpha-light volume right after
-    /// the alpha lighting's spatial filter (`WINMAC_ALPHA_LIGHT`, matching `draw::State::alpha_light`).
+    /// the alpha lighting's spatial filter (`SVX_ALPHA_LIGHT`, matching `draw::State::alpha_light`).
     fn alpha_light(&mut self, p: &crate::pipeline::metal::MetalPipeline) {
         use crate::descriptor::View;
-        use winmac_shader::native::ResourceType;
+        use silvex_shader::native::ResourceType;
         if !crate::pipeline::alpha_light(self.pipeline as This) {
             return;
         }
@@ -2004,7 +2004,7 @@ impl Recording {
             crate::alpha_light_set::Mode::Scale(s) => (10u64, [s.to_bits(), 0, 0, 0]),
         };
         note_clear(t.handle, || {
-            format!("the alpha light volume (WINMAC_ALPHA_LIGHT), texture {:#x} {}x{}x{} format {}", volume as usize, t.width, t.height, t.depth_or_layers, t.format)
+            format!("the alpha light volume (SVX_ALPHA_LIGHT), texture {:#x} {}x{}x{} format {}", volume as usize, t.width, t.height, t.depth_or_layers, t.format)
         });
         self.current.stream.clear_uav(
             op_mode,
@@ -2367,7 +2367,7 @@ extern "system" fn targets(this: This, count: u32, handles: *const u64, one_rang
 }
 
 impl Recording {
-    /// `WINMAC_CONSERVATIVE_GRID`: the pipeline without the geometry program, for a draw that goes without it: one that is
+    /// `SVX_CONSERVATIVE_GRID`: the pipeline without the geometry program, for a draw that goes without it: one that is
     /// no triangle list, and one in a pass that has not the layers the program writes.
     fn grid_plain(&self, p: &crate::pipeline::metal::MetalPipeline) -> Option<Handle> {
         p.grid_plain.filter(|_| {
@@ -2375,7 +2375,7 @@ impl Recording {
             let layered = layers == 1 || self.targetless() && Self::no_target_layers(self.no_target_size()) == layers;
             if !layered {
                 static SAID: std::sync::Once = std::sync::Once::new();
-                SAID.call_once(|| tracing::warn!(targets = !self.targetless(), size = ?self.no_target_size(), "WINMAC_CONSERVATIVE_GRID: a grid in a pass without layers; drawn as before"));
+                SAID.call_once(|| tracing::warn!(targets = !self.targetless(), size = ?self.no_target_size(), "SVX_CONSERVATIVE_GRID: a grid in a pass without layers; drawn as before"));
             }
             primitive(self.topology) != Some(3) || !layered
         })
@@ -2497,7 +2497,7 @@ fn held_back(pipeline: This) -> bool {
 }
 
 /// Whether the command buffer is committed before the indirect dispatch of
-/// `pipeline`, and whether the encoding thread then waits for the GPU: `WINMAC_DRAIN_BEFORE=<hash
+/// `pipeline`, and whether the encoding thread then waits for the GPU: `SVX_DRAIN_BEFORE=<hash
 /// prefixes>[:cut]`. The group count of such a dispatch is filled in by GPU passes recorded just before it; in
 /// the same command buffer the dispatch ran with a stale count (measured on the meshlet cull `4fb41636`, whose
 /// draws then got no geometry in random frames: distant trees and buildings popping in a still view). Fences,
@@ -2505,11 +2505,11 @@ fn held_back(pipeline: This) -> bool {
 fn drain_before(pipeline: This) -> Option<bool> {
     static RULE: std::sync::OnceLock<(Vec<String>, bool)> = std::sync::OnceLock::new();
     let (hashes, wait) = RULE.get_or_init(|| {
-        let v = std::env::var("WINMAC_DRAIN_BEFORE").unwrap_or_default();
+        let v = std::env::var("SVX_DRAIN_BEFORE").unwrap_or_default();
         let (list, mode) = v.split_once(':').unwrap_or((v.as_str(), ""));
         let hashes: Vec<String> = list.split(',').map(|h| h.trim().to_owned()).filter(|h| !h.is_empty()).collect();
         if !hashes.is_empty() {
-            tracing::info!(programs = ?hashes, wait = mode != "cut", "WINMAC_DRAIN_BEFORE: the command buffer is committed before these programs' indirect dispatches");
+            tracing::info!(programs = ?hashes, wait = mode != "cut", "SVX_DRAIN_BEFORE: the command buffer is committed before these programs' indirect dispatches");
         }
         (hashes, mode != "cut")
     });
@@ -2519,7 +2519,7 @@ fn drain_before(pipeline: This) -> Option<bool> {
     crate::pipeline::has_shader(pipeline, hashes).then_some(*wait)
 }
 
-/// `WINMAC_METAL_VIEW_BYTES=<hash>:<root parameter>:<byte offset>` (a diagnostic, off unless set): at every 128th
+/// `SVX_METAL_VIEW_BYTES=<hash>:<root parameter>:<byte offset>` (a diagnostic, off unless set): at every 128th
 /// bind of compute or draw program `hash`, the bytes in title memory of the buffer view at that place of its
 /// descriptor table are counted by value and the six most seen are logged, as the GPU's work up to the frame
 /// before left them. For comparing what a program writes between two runs (a walk and a query, say). The table's
@@ -2529,7 +2529,7 @@ fn view_bytes_of(hash: &str) -> Option<(u8, u64)> {
     static BINDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let (asked, slot, offset) = ASKED
         .get_or_init(|| {
-            let v = std::env::var("WINMAC_METAL_VIEW_BYTES").ok()?;
+            let v = std::env::var("SVX_METAL_VIEW_BYTES").ok()?;
             let mut parts = v.trim().split(':');
             let hash = parts.next()?.to_owned();
             let slot = parts.next()?.parse().ok()?;
@@ -2538,14 +2538,14 @@ fn view_bytes_of(hash: &str) -> Option<(u8, u64)> {
                 Some(hex) => u64::from_str_radix(hex, 16).ok()?,
                 None => offset.parse().ok()?,
             };
-            tracing::info!("WINMAC_METAL_VIEW_BYTES: program {hash}, root parameter {slot}, byte offset {offset:#x}");
+            tracing::info!("SVX_METAL_VIEW_BYTES: program {hash}, root parameter {slot}, byte offset {offset:#x}");
             Some((hash, slot, offset))
         })
         .as_ref()?;
     (asked == hash && BINDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 128 == 127).then_some((*slot, *offset))
 }
 
-/// `WINMAC_METAL_RT=only`: drop a compute dispatch that walks the console's structures
+/// `SVX_METAL_RT=only`: drop a compute dispatch that walks the console's structures
 /// when it took neither a table-bound structure view nor a bindless heap ray query.
 #[inline]
 fn drop_unreplaced_walk(
@@ -2571,7 +2571,7 @@ fn walks_cached(hash: &str) -> bool {
     w
 }
 
-/// `WINMAC_METAL_RT=only`: the GPU writes `len` bytes of title memory at `va` on list `list` (an answer
+/// `SVX_METAL_RT=only`: the GPU writes `len` bytes of title memory at `va` on list `list` (an answer
 /// to the title's ask for a compacted size): told to the watch when the segment has run, as a copy's.
 pub(crate) fn title_written(list: This, va: u64, len: usize) {
     if !list.is_null() {
@@ -2579,8 +2579,8 @@ pub(crate) fn title_written(list: This, va: u64, len: usize) {
     }
 }
 
-// The upscales the FidelityFX stand-in records (`WINMAC_FIDELITYFX_METALFX`).
-/// `WINMAC_METAL_RT`: `f` records Metal structure builds into list `list`'s stream where the
+// The upscales the FidelityFX stand-in records (`SVX_FIDELITYFX_METALFX`).
+/// `SVX_METAL_RT`: `f` records Metal structure builds into list `list`'s stream where the
 /// title's call stands in it (after the commands recorded so far, outside any render pass),
 /// and returns what the commands name, kept until the segment has run. Title memory `f`
 /// places through `memory::translate` is pinned by the segment. False without a list.
@@ -2706,7 +2706,7 @@ pub(crate) fn temporal_upscale(list: This, desc: &crate::external::TemporalUpsca
             desc.flags,
         );
         r.current.stream.barrier();
-        // `WINMAC_RAIN_LAYER`: the frame's raindrops over the output.
+        // `SVX_RAIN_LAYER`: the frame's raindrops over the output.
         if target.usage & 3 == 3 {
             let seen = depth.as_ref().filter(|d| desc.flags & 0x8 != 0 && d.usage & 1 != 0);
             let upscale = crate::metal::rain_layer::Upscale {
@@ -2718,7 +2718,7 @@ pub(crate) fn temporal_upscale(list: This, desc: &crate::external::TemporalUpsca
             };
             crate::metal::rain_layer::over(&mut r.current.stream, target.handle, &upscale);
         }
-        // `WINMAC_WIRE_OVERLAY`: the frame's wire coverage goes over the output right after this upscale,
+        // `SVX_WIRE_OVERLAY`: the frame's wire coverage goes over the output right after this upscale,
         // in submission order (`metal::queue`), so before any pass recorded after it in this list.
         let wire_resolve = crate::metal::wire_overlay::on()
             && depth.as_ref().is_some_and(|d| d.usage & 1 != 0 && d.resource_id != 0)
@@ -2776,7 +2776,7 @@ fn dispatch_with(this: This, asked: [u32; 3], flags: u32) {
         if groups.contains(&0) {
             return;
         }
-        // The wind's pressure smoothed fewer times (`WINMAC_WIND_STEPS`).
+        // The wind's pressure smoothed fewer times (`SVX_WIND_STEPS`).
         if let Some(keep) = crate::wind_steps::keep()
             && r.wind_row.leaves_out(crate::pipeline::is_wind_step(r.pipeline as This), keep)
         {
@@ -3031,7 +3031,7 @@ fn barrier_apply(
     });
 }
 
-/// `WINMAC_METAL_BARRIER_GROUPS=1`: the title's barrier groups are read for the textures they name. Off unless
+/// `SVX_METAL_BARRIER_GROUPS=1`: the title's barrier groups are read for the textures they name. Off unless
 /// set: a group call is then a barrier about everything, as before.
 ///
 /// The records' layout: the title
@@ -3043,32 +3043,32 @@ fn barrier_apply(
 /// is 3840x2160, in the game 1280x720.
 fn barrier_groups_read() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_METAL_BARRIER_GROUPS") || barrier_groups_filter())
+    *ON.get_or_init(|| crate::switch::on("SVX_METAL_BARRIER_GROUPS") || barrier_groups_filter())
 }
 
-/// `WINMAC_METAL_BARRIER_FILTER=1`: skip enhanced barrier groups whose every record is a pure no-op
+/// `SVX_METAL_BARRIER_FILTER=1`: skip enhanced barrier groups whose every record is a pure no-op
 /// on Metal (SYNC_NONE layout-only transitions, SYNC_SPLIT begin-half, or strictly read-to-read).
 /// Off unless set; implies reading barrier groups.
 fn barrier_groups_filter() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_BARRIER_FILTER") || barrier_groups_scoped();
+        let on = crate::switch::on("SVX_METAL_BARRIER_FILTER") || barrier_groups_scoped();
         if on {
-            tracing::info!("WINMAC_METAL_BARRIER_FILTER=1: skipping read-to-read and no-sync D3D12 barrier groups");
+            tracing::info!("SVX_METAL_BARRIER_FILTER=1: skipping read-to-read and no-sync D3D12 barrier groups");
         }
         on
     })
 }
 
-/// `WINMAC_METAL_SCOPED_BARRIERS=1`: pass stage and visibility scope from D3D12 enhanced barriers
+/// `SVX_METAL_SCOPED_BARRIERS=1`: pass stage and visibility scope from D3D12 enhanced barriers
 /// to Metal 4 command encoders so compute dispatches do not stall on render/blit-only transitions
 /// and write-after-read barriers omit device cache flushes. Off unless set.
 fn barrier_groups_scoped() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_SCOPED_BARRIERS");
+        let on = crate::switch::on("SVX_METAL_SCOPED_BARRIERS");
         if on {
-            tracing::info!("WINMAC_METAL_SCOPED_BARRIERS=1: stage- and visibility-scoped Metal 4 barriers enabled");
+            tracing::info!("SVX_METAL_SCOPED_BARRIERS=1: stage- and visibility-scoped Metal 4 barriers enabled");
         }
         on
     })
@@ -3297,7 +3297,7 @@ const GROUPS_READ: u32 = 256;
 const RECORDS_READ: u32 = 4096;
 
 /// Barrier group calls, those read as about named resources only, their texture and buffer records,
-/// and calls skipped as pure no-ops under `WINMAC_METAL_BARRIER_FILTER=1`.
+/// and calls skipped as pure no-ops under `SVX_METAL_BARRIER_FILTER=1`.
 static GROUP_COUNTS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
 
 /// Since the last call: barrier group calls, those read, their texture and buffer records, and skipped no-ops.
@@ -3402,13 +3402,13 @@ unsafe fn group_written(groups: &[BarrierGroup]) -> Vec<This> {
 /// use: a shader may read it by an index into the heap, which no list sees. The title fills its lamps' shadow
 /// maps with a dispatch and reads them so; a map nothing was drawn into afterwards kept what it held before.
 ///
-/// `WINMAC_DEPTH_TWIN_GROUPS=0` leaves them as they are.
+/// `SVX_DEPTH_TWIN_GROUPS=0` leaves them as they are.
 ///
 /// # Safety
 /// As [`group_written`]; the resources named are live.
 unsafe fn group_twins(groups: &[BarrierGroup]) -> Vec<(Arc<MetalTexture>, bool)> {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var("WINMAC_DEPTH_TWIN_GROUPS").as_deref() != Ok("0")) {
+    if !*ON.get_or_init(|| std::env::var("SVX_DEPTH_TWIN_GROUPS").as_deref() != Ok("0")) {
         return Vec::new();
     }
     // SAFETY: the caller's.
@@ -3420,7 +3420,7 @@ unsafe fn group_twins(groups: &[BarrierGroup]) -> Vec<(Arc<MetalTexture>, bool)>
         .collect()
 }
 
-/// mac, `WINMAC_METAL_BARRIER_REACH=1` (off unless set; needs `WINMAC_METAL_SCOPED_BARRIERS`): a barrier the
+/// mac, `SVX_METAL_BARRIER_REACH=1` (off unless set; needs `SVX_METAL_SCOPED_BARRIERS`): a barrier the
 /// title asks for with barrier groups is about the textures and buffers it names. Metal's barriers are about
 /// stages, so each made the next dispatch wait for every one before it, about 690 times a frame, most of
 /// them for dispatches that have nothing to do with that memory. With the switch such a barrier is held at
@@ -3431,9 +3431,9 @@ unsafe fn group_twins(groups: &[BarrierGroup]) -> Vec<(Arc<MetalTexture>, bool)>
 fn barrier_reach() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_METAL_BARRIER_REACH").is_ok_and(|v| v.trim() == "1") && barrier_groups_scoped();
+        let on = std::env::var("SVX_METAL_BARRIER_REACH").is_ok_and(|v| v.trim() == "1") && barrier_groups_scoped();
         if on {
-            tracing::info!("WINMAC_METAL_BARRIER_REACH=1: a barrier group's barrier waits for a dispatch that reaches the memory it names");
+            tracing::info!("SVX_METAL_BARRIER_REACH=1: a barrier group's barrier waits for a dispatch that reaches the memory it names");
         }
         on
     })
@@ -3505,7 +3505,7 @@ impl Recording {
                     r
                 }
             };
-            let into = if unordered || u.kind == winmac_shader::native::ResourceType::Uav { &mut self.reach_writes } else { &mut self.reach_reads };
+            let into = if unordered || u.kind == silvex_shader::native::ResourceType::Uav { &mut self.reach_writes } else { &mut self.reach_reads };
             for r in ranges {
                 if r != (0, 0) && !into.contains(&r) {
                     into.push(r);
@@ -3552,17 +3552,17 @@ impl Recording {
 
 thread_local! {
     /// The last barrier group call that asked for a barrier on this thread: its texture and buffer records and
-    /// scope, until a dispatch takes it (`WINMAC_BARRIER_CENSUS=1`).
+    /// scope, until a dispatch takes it (`SVX_BARRIER_CENSUS=1`).
     static AFTER_GROUP: std::cell::Cell<Option<(u64, u64, u64)>> = const { std::cell::Cell::new(None) };
 }
 
-/// `WINMAC_BARRIER_CENSUS=1` (a diagnostic): the dispatches that come first after a barrier group call, by
+/// `SVX_BARRIER_CENSUS=1` (a diagnostic): the dispatches that come first after a barrier group call, by
 /// what their program can reach (title memory at computed addresses, the heap at computed indices) and by
 /// program, logged every 20,000.
 fn after_group_census(p: &crate::pipeline::metal::MetalPipeline, group: (u64, u64, u64)) {
     use std::sync::{Mutex, OnceLock};
     static ON: OnceLock<bool> = OnceLock::new();
-    if !*ON.get_or_init(|| crate::switch::on("WINMAC_BARRIER_CENSUS")) {
+    if !*ON.get_or_init(|| crate::switch::on("SVX_BARRIER_CENSUS")) {
         return;
     }
     let Some(t) = p.stages[0].0.translated() else { return };
@@ -3647,14 +3647,14 @@ extern "system" fn barrier_groups(this: This, count: u32, groups: *const u8) {
     }
 }
 
-/// `WINMAC_METAL_INT_CLEARS=1`: a render target of an integer format is cleared with
+/// `SVX_METAL_INT_CLEARS=1`: a render target of an integer format is cleared with
 /// integers. ClearRenderTargetView saturates the float colour to the format's range, so a title clearing R32_UINT
 /// to +inf gets all ones (a common "nothing in front" depth). As a load action's clear colour such a value did not
 /// land as all ones on Metal, and a clear of rectangles wrote the floats' bits; a pass reading the target then saw
 /// garbage (seen: a depth-of-field pass drew large blocks). Off unless set.
 fn int_clears() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_METAL_INT_CLEARS"))
+    *ON.get_or_init(|| crate::switch::on("SVX_METAL_INT_CLEARS"))
 }
 
 /// A clear colour as the four words a clear program of kind `type_off` ([`int_type_off`]) writes: float
@@ -3764,11 +3764,11 @@ extern "system" fn clear_rtv(this: This, handle: u64, color: *const [f32; 4], co
                 }
             }
             // Rectangles of a target the compute clear cannot write (made without shader write, as
-            // `WINMAC_METAL_RT_COMPRESS` makes them, or of a format shaders cannot write, sRGB among them):
+            // `SVX_METAL_RT_COMPRESS` makes them, or of a format shaders cannot write, sRGB among them):
             // drawn, so the texels outside them stay. Before, the whole target was cleared.
             if !full_clear {
                 r.flush_clears_for(record.resource);
-                // The words as the target's format takes them, whatever `WINMAC_METAL_INT_CLEARS` says:
+                // The words as the target's format takes them, whatever `SVX_METAL_INT_CLEARS` says:
                 // a float written into an integer target is undefined.
                 let kind = int_type_off(view_format);
                 let vals = clear_words(colour, kind);
@@ -4129,7 +4129,7 @@ impl Recording {
                 }
             }
         };
-        // `WINMAC_RAIN_LAYER`: raindrops go into their layer when the pass ends, not into the scene.
+        // `SVX_RAIN_LAYER`: raindrops go into their layer when the pass ends, not into the scene.
         let layer = geometry.is_none() && crate::metal::rain_layer::takes(self.pass_shape.size) && p.rain_layer();
         if !layer {
             emit(&mut self.current.stream);
@@ -4170,13 +4170,13 @@ fn texture_at(resource: This, index: u32) -> Option<(Arc<MetalTexture>, u32, u32
     // A level the texture leaves out (`MetalTexture::drop`) cannot be copied.
     if plane == 0 && level < t.drop {
         crate::metal::texture::keep_all_mips(&t);
-        // mac (`WINMAC_METAL_MIP_COPY_WHOLE=1`, off unless set): the texture is made again with every level
+        // mac (`SVX_METAL_MIP_COPY_WHOLE=1`, off unless set): the texture is made again with every level
         // now, and this copy goes on with that one. Without it the copy that found the level left out was
         // itself dropped, and what it carried never arrived: the title copies a person's skin together from
-        // parts once (1024x1024, block-compressed), and a session with `WINMAC_METAL_TEX_MIP_DROP=1` had a
+        // parts once (1024x1024, block-compressed), and a session with `SVX_METAL_TEX_MIP_DROP=1` had a
         // woman's arms and chest in coloured noise right after two such copies were dropped (7 December 2026).
         static WHOLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if *WHOLE.get_or_init(|| crate::switch::on("WINMAC_METAL_MIP_COPY_WHOLE"))
+        if *WHOLE.get_or_init(|| crate::switch::on("SVX_METAL_MIP_COPY_WHOLE"))
             && let Some(whole) = crate::metal::texture::texture(resource)
             && level >= whole.drop
         {
@@ -4199,11 +4199,11 @@ fn depth32_pair(a: u64, b: u64) -> bool {
     matches!((a, b), (DEPTH32_FLOAT, DEPTH32_FLOAT_STENCIL8) | (DEPTH32_FLOAT_STENCIL8, DEPTH32_FLOAT))
 }
 
-/// `WINMAC_METAL_DEPTH_PLANE_COPY=1`: a copy between a D32_FLOAT_S8X24 texture and a
+/// `SVX_METAL_DEPTH_PLANE_COPY=1`: a copy between a D32_FLOAT_S8X24 texture and a
 /// D32_FLOAT one moves the depth plane through a buffer instead of being dropped. Off unless set.
 fn depth_plane_copy() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_METAL_DEPTH_PLANE_COPY"))
+    *ON.get_or_init(|| crate::switch::on("SVX_METAL_DEPTH_PLANE_COPY"))
 }
 
 fn level_size(t: &MetalTexture, level: u32) -> [u32; 3] {
@@ -4347,7 +4347,7 @@ impl Recording {
                 // its blits move a depth-stencil texture's depth plane to and
                 // from a buffer, so bounce it through one.
                 // So does a colour texture made without the usage for views of another format
-                // (`WINMAC_METAL_VIEW_USAGE`): made again with it, it would lose what is to be copied.
+                // (`SVX_METAL_VIEW_USAGE`): made again with it, it would lose what is to be copied.
                 let texel = match (from_elem, to_elem) {
                     (Some((a, 1)), Some((b, 1)))
                         if a == b && plain(&from) && plain(&to) && from.samples == 1 && to.samples == 1 && from.cannot_view(to.format) =>
@@ -4902,13 +4902,13 @@ fn defer_write(this: This, address: u64, what: Written, bytes: usize) {
     with_state(this, |r| r.current.after.push((address, what, bytes)));
 }
 
-/// mac: with `WINMAC_METAL_FRAME_LEVELS=2` (the bridge's per-frame counts, which name a UAV clear by the handle it
+/// mac: with `SVX_METAL_FRAME_LEVELS=2` (the bridge's per-frame counts, which name a UAV clear by the handle it
 /// clears): what each handle a UAV clear goes to is, once, so that a clear the counts show on alternate frames can be
 /// named.
 fn note_clear(handle: u64, what: impl FnOnce() -> String) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static SEEN: std::sync::Mutex<Option<std::collections::HashSet<u64>>> = std::sync::Mutex::new(None);
-    if !*ON.get_or_init(|| std::env::var("WINMAC_METAL_FRAME_LEVELS").as_deref() == Ok("2")) {
+    if !*ON.get_or_init(|| std::env::var("SVX_METAL_FRAME_LEVELS").as_deref() == Ok("2")) {
         return;
     }
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
@@ -5137,7 +5137,7 @@ mod tests {
     fn barrier_groups_bring_a_depth_texture_up_to_date() {
         use crate::metal::texture::TWIN;
         if crate::metal::metal().is_none() {
-            println!("SKIPPED barrier_groups_bring_a_depth_texture_up_to_date: no Metal bridge (WINMAC_METAL_DLL, WINEDLLPATH)");
+            println!("SKIPPED barrier_groups_bring_a_depth_texture_up_to_date: no Metal bridge (SVX_METAL_DLL, WINEDLLPATH)");
             return;
         }
         let depth = test_texture(16, 16, 55, 1); // DXGI_FORMAT_D16_UNORM
@@ -5303,7 +5303,7 @@ mod tests {
     fn texture_copies_run_on_the_gpu_between_textures_and_title_memory() {
         let name = "texture_copies_run_on_the_gpu_between_textures_and_title_memory";
         let Some(m) = crate::metal::metal() else {
-            println!("SKIPPED {name}: no Metal bridge (WINMAC_METAL_DLL, WINEDLLPATH)");
+            println!("SKIPPED {name}: no Metal bridge (SVX_METAL_DLL, WINEDLLPATH)");
             return;
         };
         const RGBA8_UNORM: u32 = 28;
@@ -5348,7 +5348,7 @@ mod tests {
         }
     }
 
-    #[cfg(winmac_dxc_metal)]
+    #[cfg(silvex_dxc_metal)]
     const ROOT_VIEW: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-root-view.dxil"));
 
     /// Root views a shader reads through the heap: the user data the
@@ -5357,14 +5357,14 @@ mod tests {
     /// offsets there), given to root-view-test.hlsl, which reads 64 dwords
     /// through one and writes them plus one through the other. A root
     /// address no wrap holds reads 0.
-    #[cfg(winmac_dxc_metal)]
+    #[cfg(silvex_dxc_metal)]
     #[test]
     fn root_views_read_through_the_heap_find_their_wraps() {
-        use winmac_shader::emit::root::{Param, ParamKind, RootLayout, with_root_signature};
-        use winmac_shader::emit::{ROOT_SRV_VIEW, ROOT_UAV_VIEW, ROOT_VIEW_OFFSET};
+        use silvex_shader::emit::root::{Param, ParamKind, RootLayout, with_root_signature};
+        use silvex_shader::emit::{ROOT_SRV_VIEW, ROOT_UAV_VIEW, ROOT_VIEW_OFFSET};
         let name = "root_views_read_through_the_heap_find_their_wraps";
         let Some(m) = crate::metal::metal() else {
-            println!("SKIPPED {name}: no Metal bridge (WINMAC_METAL_DLL, WINEDLLPATH)");
+            println!("SKIPPED {name}: no Metal bridge (SVX_METAL_DLL, WINEDLLPATH)");
             return;
         };
         let layout = RootLayout {
@@ -5375,7 +5375,7 @@ mod tests {
         let container = with_root_signature(ROOT_VIEW, &layout.serialize()).expect("container");
         let pipeline = match m.compute_pipeline(&container) {
             Ok(p) => p,
-            Err(e) if e.contains("WINMAC_MSC_LIB") => {
+            Err(e) if e.contains("SVX_MSC_LIB") => {
                 println!("SKIPPED {name}: {e}");
                 return;
             }
@@ -5450,18 +5450,18 @@ mod tests {
         crate::metal::memory::unwrap(at as usize, 0);
     }
 
-    // Run with WINMAC_METAL_SCOPED_BARRIERS=1 and WINMAC_METAL_SERIAL_COMPUTE=0. Tested on M4 Max only.
-    #[cfg(winmac_dxc_metal)]
+    // Run with SVX_METAL_SCOPED_BARRIERS=1 and SVX_METAL_SERIAL_COMPUTE=0. Tested on M4 Max only.
+    #[cfg(silvex_dxc_metal)]
     #[test]
     #[ignore = "requires the Metal bridge"]
     fn render_target_rectangles_reach_compute_after_transition() {
         use crate::metal::stream::{Indirect, Kind};
         use crate::resource::test_texture_with_flags;
 
-        assert!(crate::metal::on(), "set WINMAC_GPU=metal");
-        let m = crate::metal::metal().expect("Metal bridge (WINMAC_METAL_DLL, WINEDLLPATH)");
+        assert!(crate::metal::on(), "set SVX_GPU=metal");
+        let m = crate::metal::metal().expect("Metal bridge (SVX_METAL_DLL, WINEDLLPATH)");
         let shader = include_bytes!(concat!(env!("OUT_DIR"), "/metal-binding.dxil"));
-        let pipeline = m.compute_pipeline(shader).expect("binding-test pipeline (WINMAC_MSC_LIB)");
+        let pipeline = m.compute_pipeline(shader).expect("binding-test pipeline (SVX_MSC_LIB)");
         let null = std::ptr::null();
 
         let mut ordered = [false; 2];
@@ -5569,7 +5569,7 @@ mod tests {
     fn depth_twin_sync_and_clear_uav_work_on_metal() {
         let name = "depth_twin_sync_and_clear_uav_work_on_metal";
         let Some(m) = crate::metal::metal() else {
-            println!("SKIPPED {name}: no Metal bridge (WINMAC_METAL_DLL, WINEDLLPATH)");
+            println!("SKIPPED {name}: no Metal bridge (SVX_METAL_DLL, WINEDLLPATH)");
             return;
         };
         let test_depth = |dxgi: u32, check_stencil: bool| {

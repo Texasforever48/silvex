@@ -23,7 +23,7 @@
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use winmac_formats::gfx::{self, Contour, Edge, Point, ShapeBody};
+use silvex_formats::gfx::{self, Contour, Edge, Point, ShapeBody};
 
 /// A point in twips, x right, y down, prior to rounding to [`Point`].
 type Twips = [f64; 2];
@@ -1060,7 +1060,7 @@ pub(crate) fn render_mouse_move_icon(dir: MouseMove, shapes: &[u16]) -> Option<V
 
 #[cfg(test)]
 mod tests {
-    use winmac_formats::gfx::{self, Contour, Edge, Point};
+    use silvex_formats::gfx::{self, Contour, Edge, Point};
 
     use super::{
         CASING_BLACK, ACCENT_PINK, INACTIVE_WHITE, MouseButton, MouseMove, composite_in_box,

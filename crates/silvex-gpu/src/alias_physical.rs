@@ -1,7 +1,7 @@
-//! mac: stage 2's GPU side (`WINMAC_ALIAS_PHYSICAL=gpu`,
+//! mac: stage 2's GPU side (`SVX_ALIAS_PHYSICAL=gpu`,
 //! `notes/alias-physical-design.md` §2, increment I3b).
 //!
-//! Each placeholder reservation of the title's (`winmac_hle`'s `xmem`) gets
+//! Each placeholder reservation of the title's (`silvex_hle`'s `xmem`) gets
 //! one reserved buffer per piece of at most 4 GiB less one tile
 //! (`crate::tile_plan`), and each heap-backed section (`crate::alias::
 //! PhysicalHeap`) a number and a sink tile past its pages. As `xmem` maps and
@@ -321,7 +321,7 @@ fn heap_piece_tiles() -> u32 {
     (crate::tile_plan::PIECE / PAGE) as u32
 }
 
-/// Whether the GPU side is on: `WINMAC_ALIAS_PHYSICAL=gpu` (or
+/// Whether the GPU side is on: `SVX_ALIAS_PHYSICAL=gpu` (or
 /// `gpu-single`), the heap backing on (`crate::alias::physical_on`), and the
 /// start check passed. Decided once, at the title's first reservation or
 /// physical allocation.
@@ -345,10 +345,10 @@ pub(crate) fn on() -> bool {
         // two pieces, would read stale across submissions (probes 5 and 8;
         // `notes/alias-physical-design.md` §3, stage 3's job). The aliasing,
         // and with it the heap backing, may be on with flights since
-        // `WINMAC_FLIGHTS_WITH=alias`; this side stays off.
+        // `SVX_FLIGHTS_WITH=alias`; this side stays off.
         if crate::host::unwaited::flights::on() {
             tracing::warn!(
-                "{}: the GPU side stays off: WINMAC_FLIGHTS is on, and pages shown at two addresses would read stale \
+                "{}: the GPU side stays off: SVX_FLIGHTS is on, and pages shown at two addresses would read stale \
                  across submissions (stage 3); the heap backing stays",
                 mode.name()
             );
@@ -504,7 +504,7 @@ fn section_buffers(heap: &ID3D12Heap, len: usize, per: usize) -> Vec<(ID3D12Reso
                     len,
                     at,
                     %error,
-                    "WINMAC_ALIAS_PHYSICAL=gpu: no placed buffer over this section's heap: its pages get views of \
+                    "SVX_ALIAS_PHYSICAL=gpu: no placed buffer over this section's heap: its pages get views of \
                      pieces only"
                 );
                 return Vec::new();
@@ -577,7 +577,7 @@ pub fn reserved(at: usize, len: usize) {
                     at = format_args!("{at:#x}"),
                     len,
                     %error,
-                    "WINMAC_ALIAS_PHYSICAL=gpu: no reserved buffer for this piece of a reservation: it keeps copies"
+                    "SVX_ALIAS_PHYSICAL=gpu: no reserved buffer for this piece of a reservation: it keeps copies"
                 );
                 st.fallen.insert(id);
                 count(FALLEN, 1);
@@ -630,7 +630,7 @@ pub fn mapped(at: usize, len: usize, heap: Option<u32>, first: u32) {
                         at = format_args!("{at:#x}"),
                         len,
                         piece = id,
-                        "WINMAC_ALIAS_PHYSICAL=gpu: a page of a section without a heap is mapped in a piece of a \
+                        "SVX_ALIAS_PHYSICAL=gpu: a page of a section without a heap is mapped in a piece of a \
                          reservation: that piece keeps copies"
                     );
                 }
@@ -982,7 +982,7 @@ pub(crate) fn view(from: usize, to: usize) -> Option<View> {
     if !on() || to <= from {
         return None;
     }
-    // Carved out of aliasing for withheld writes (`WINMAC_WITHHELD_COPIES`).
+    // Carved out of aliasing for withheld writes (`SVX_WITHHELD_COPIES`).
     if crate::shadow::carved(from as u64, to as u64) {
         return None;
     }
@@ -1321,7 +1321,7 @@ pub fn tile_at(at: usize) -> Option<(u32, u32)> {
 }
 
 /// Flushes every change, lazy or not, on a queue of the host device's own
-/// (tests of `winmac_hle`'s hooks, which have no submission).
+/// (tests of `silvex_hle`'s hooks, which have no submission).
 pub fn flush_now() -> bool {
     let Some(host) = crate::host::host() else {
         return false;
@@ -1581,7 +1581,7 @@ fn start_check() -> Result<(), String> {
         (true, true) => {
             if !never {
                 tracing::warn!(
-                    "WINMAC_ALIAS_PHYSICAL=gpu: a tile never mapped does not read zero here (the design takes it \
+                    "SVX_ALIAS_PHYSICAL=gpu: a tile never mapped does not read zero here (the design takes it \
                      to, as probe 7 found)"
                 );
             }
@@ -1683,12 +1683,12 @@ mod tests {
     /// default), to make heaps of a few pages with more than one piece.
     pub(super) static HEAP_PIECE_TILES: AtomicU32 = AtomicU32::new(0);
 
-    /// Canonical views are on (`WINMAC_ALIAS_PHYSICAL=gpu` under Wine).
+    /// Canonical views are on (`SVX_ALIAS_PHYSICAL=gpu` under Wine).
     fn canonical_on() -> bool {
         if on() && canonical() && !verifying() {
             return true;
         }
-        eprintln!("skipped: WINMAC_ALIAS_PHYSICAL=gpu (canonical views) is not on here");
+        eprintln!("skipped: SVX_ALIAS_PHYSICAL=gpu (canonical views) is not on here");
         false
     }
 
@@ -1698,16 +1698,16 @@ mod tests {
         if on() && !verifying() && pieces() {
             return true;
         }
-        eprintln!("skipped: needs the GPU side with pieces (WINMAC_ALIAS_PHYSICAL=gpu or =gpu-tiles) under Wine");
+        eprintln!("skipped: needs the GPU side with pieces (SVX_ALIAS_PHYSICAL=gpu or =gpu-tiles) under Wine");
         false
     }
 
-    /// `WINMAC_ALIAS_PHYSICAL=verify` is on (under Wine).
+    /// `SVX_ALIAS_PHYSICAL=verify` is on (under Wine).
     fn verify_on() -> bool {
         if verifying() && canonical() {
             return true;
         }
-        eprintln!("skipped: WINMAC_ALIAS_PHYSICAL=verify is not on here");
+        eprintln!("skipped: SVX_ALIAS_PHYSICAL=verify is not on here");
         false
     }
 
@@ -1799,8 +1799,8 @@ void main(uint3 id : SV_DispatchThreadID)
     /// addresses (one RAM); a remap is seen at the next submission; an
     /// unmapped page reads zero; a page written through one piece reads new
     /// through another in the next submission after a polled fence.
-    /// `WINMAC_ALIAS_PHYSICAL=gpu` (with `WINMAC_ALIAS_BUFFERS=1` and
-    /// `WINMAC_COPY_ORDER=split`) under Wine on Rosetta; else skipped.
+    /// `SVX_ALIAS_PHYSICAL=gpu` (with `SVX_ALIAS_BUFFERS=1` and
+    /// `SVX_COPY_ORDER=split`) under Wine on Rosetta; else skipped.
     #[test]
     fn title_pages_reach_a_dispatch_through_the_pieces_and_back() {
         if !pieces_on() {
@@ -2172,7 +2172,7 @@ void main(uint3 id : SV_DispatchThreadID)
     #[test]
     fn a_fallen_back_reservation_gives_copies() {
         if !on() || verifying() {
-            eprintln!("skipped: WINMAC_ALIAS_PHYSICAL=gpu is not on here");
+            eprintln!("skipped: SVX_ALIAS_PHYSICAL=gpu is not on here");
             return;
         }
         let heap = crate::alias::physical_heap(2 * PAGE).expect("a heap");
@@ -2306,7 +2306,7 @@ void main(uint3 id : SV_DispatchThreadID)
     #[test]
     fn a_mixed_range_is_a_copy() {
         if !canonical_on() || !pieces_on() || one_range() {
-            eprintln!("skipped: needs WINMAC_ALIAS_PHYSICAL=gpu-ranges-old");
+            eprintln!("skipped: needs SVX_ALIAS_PHYSICAL=gpu-ranges-old");
             return;
         }
         let heap = crate::alias::physical_heap(4 * PAGE).expect("a heap");
@@ -2392,7 +2392,7 @@ void main(uint3 id : SV_DispatchThreadID)
         crate::shadow::unregister(0xa1_0041, start);
     }
 
-    /// Verify mode (`WINMAC_ALIAS_PHYSICAL=verify` under Wine): a title
+    /// Verify mode (`SVX_ALIAS_PHYSICAL=verify` under Wine): a title
     /// buffer over a run of a section's pages keeps its copy, with the
     /// section view `=gpu` would bind beside it, and a root view checked
     /// through it equals the title's bytes. A view whose base is one page
@@ -2483,7 +2483,7 @@ void main(uint3 id : SV_DispatchThreadID)
     fn one_page_at_two_addresses_is_fresh_through_one_range() {
         let mode = crate::mac_switches::alias_physical();
         if !on() || verifying() || mode == crate::mac_switches::AliasPhysical::GpuSingle {
-            eprintln!("skipped: needs WINMAC_ALIAS_PHYSICAL=gpu or =gpu-tiles under Wine");
+            eprintln!("skipped: needs SVX_ALIAS_PHYSICAL=gpu or =gpu-tiles under Wine");
             return;
         }
         let host = crate::host::host().expect("a host device");
@@ -2586,7 +2586,7 @@ void main(uint3 id : SV_DispatchThreadID)
     #[test]
     fn sections_alone_map_no_tile_and_copy_the_rest() {
         if !on() || verifying() || pieces() {
-            eprintln!("skipped: WINMAC_ALIAS_PHYSICAL=gpu-sections is not on here");
+            eprintln!("skipped: SVX_ALIAS_PHYSICAL=gpu-sections is not on here");
             return;
         }
         let host = crate::host::host().expect("a host device");
@@ -2675,7 +2675,7 @@ void main(uint3 id : SV_DispatchThreadID)
     #[test]
     fn one_range_a_copy_takes_its_tiles_from_views_both_ways() {
         if !on() || verifying() || !one_range() {
-            eprintln!("skipped: needs WINMAC_ALIAS_PHYSICAL=gpu or =gpu-sections");
+            eprintln!("skipped: needs SVX_ALIAS_PHYSICAL=gpu or =gpu-sections");
             return;
         }
         let heap = crate::alias::physical_heap(8 * PAGE).expect("a heap");
@@ -2765,7 +2765,7 @@ void main(uint3 id : SV_DispatchThreadID)
     #[test]
     fn one_range_a_page_written_and_read_through_two_loose_ranges_agrees() {
         if !on() || verifying() || !canonical() {
-            eprintln!("skipped: needs WINMAC_ALIAS_PHYSICAL=gpu, =gpu-sections or =gpu-ranges-old");
+            eprintln!("skipped: needs SVX_ALIAS_PHYSICAL=gpu, =gpu-sections or =gpu-ranges-old");
             return;
         }
         let host = crate::host::host().expect("a host device");

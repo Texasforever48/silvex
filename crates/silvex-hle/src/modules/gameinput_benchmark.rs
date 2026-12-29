@@ -1,5 +1,5 @@
 // WinMac by sahib453 and the WinMac contributors, https://github.com/sahib453/WinMac. GPL-3.0-or-later, credit required: see NOTICE.
-//! The input driver of a benchmark scene (`WINMAC_BENCHMARK=1` with `WINMAC_SCENE=<file>`, docs/scenes.md). It waits
+//! The input driver of a benchmark scene (`SVX_BENCHMARK=1` with `SVX_SCENE=<file>`, docs/scenes.md). It waits
 //! for gameplay frames to settle, arms the scene, then feeds its pad readings to the title and ends the title after the
 //! measured time. It ignores all host input while the scene plays, so a run needs nobody at the keyboard.
 use super::PadState;
@@ -24,7 +24,7 @@ struct Session {
 static SESSION: OnceLock<Mutex<Session>> = OnceLock::new();
 
 fn session() -> Option<MutexGuard<'static, Session>> {
-    if !winmac_loader::scene::wanted() || !winmac_gpu::wine_darwin() {
+    if !silvex_loader::scene::wanted() || !silvex_gpu::wine_darwin() {
         return None;
     }
     let cell = SESSION.get_or_init(|| {
@@ -60,7 +60,7 @@ pub(super) fn apply(now: u64, keys: &mut Vec<super::KeyState>) -> Option<PadStat
     }
     if state.start.is_none() {
         let title = crate::modules::title_controls::look();
-        let (frames, _draws) = winmac_gpu::queue::last_presented();
+        let (frames, _draws) = silvex_gpu::queue::last_presented();
         if frames == 0 || !title.playing {
             state.ready_since = None;
             state.last_frames = frames;
@@ -74,12 +74,12 @@ pub(super) fn apply(now: u64, keys: &mut Vec<super::KeyState>) -> Option<PadStat
             return None;
         }
         state.ready_since = None;
-        if !winmac_loader::scene::arm() {
+        if !silvex_loader::scene::arm() {
             finish(&mut state, "scene unavailable");
             return Some(PadState::default());
         }
         state.start = Some(clock);
-        state.deadline = clock + Duration::from_secs_f32(winmac_loader::scene::seconds() + 270.);
+        state.deadline = clock + Duration::from_secs_f32(silvex_loader::scene::seconds() + 270.);
         tracing::info!("benchmark scene: armed");
     }
     keys.clear();
@@ -93,8 +93,8 @@ pub(super) fn apply(now: u64, keys: &mut Vec<super::KeyState>) -> Option<PadStat
         state.paused = true;
         tracing::warn!("benchmark scene: gameplay paused");
     }
-    match winmac_loader::scene::sample() {
-        winmac_loader::scene::Sample::Running(input, measured) => {
+    match silvex_loader::scene::sample() {
+        silvex_loader::scene::Sample::Running(input, measured) => {
             if measured {
                 if !state.logged_begin {
                     state.logged_begin = true;
@@ -102,21 +102,21 @@ pub(super) fn apply(now: u64, keys: &mut Vec<super::KeyState>) -> Option<PadStat
                     tracing::info!("benchmark begin {now}");
                     tracing::info!(
                         "benchmark frame start {}",
-                        winmac_gpu::queue::last_presented().0
+                        silvex_gpu::queue::last_presented().0
                     );
                 } else if !state.measure_end_logged
                     && state.measure_start.is_some_and(|start| {
-                        clock.duration_since(start).as_secs_f32() >= winmac_loader::scene::seconds()
+                        clock.duration_since(start).as_secs_f32() >= silvex_loader::scene::seconds()
                     })
                 {
                     state.measure_end_logged = true;
                     tracing::info!(
                         "benchmark frame end {}",
-                        winmac_gpu::queue::last_presented().0
+                        silvex_gpu::queue::last_presented().0
                     );
                     tracing::info!(
                         "benchmark measured {}",
-                        winmac_loader::scene::seconds() as u64 * 1_000_000
+                        silvex_loader::scene::seconds() as u64 * 1_000_000
                     );
                 }
             }
@@ -130,12 +130,12 @@ pub(super) fn apply(now: u64, keys: &mut Vec<super::KeyState>) -> Option<PadStat
                 right_y: input.right_y,
             })
         }
-        winmac_loader::scene::Sample::Done(success) => {
+        silvex_loader::scene::Sample::Done(success) => {
             if success {
                 if !state.measure_end_logged {
                     tracing::info!(
                         "benchmark frame end {}",
-                        winmac_gpu::queue::last_presented().0
+                        silvex_gpu::queue::last_presented().0
                     );
                 }
                 finish(&mut state, "complete");

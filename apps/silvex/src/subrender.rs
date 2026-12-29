@@ -1,5 +1,5 @@
 //! More recording threads than the title's build has: what
-//! `WINMAC_SUBRENDER_WORKERS` asks (6 to 8; unset or 5 leaves the title as
+//! `SVX_SUBRENDER_WORKERS` asks (6 to 8; unset or 5 leaves the title as
 //! it is).
 //!
 //! The default is the title's five unless asked, until it is measured on a
@@ -17,14 +17,14 @@
 //!
 //! 1. Every such array is moved to memory near the image with room behind
 //!    it, and every instruction that addresses it is aimed there
-//!    (`winmac_loader::move_data`, which finds them itself and refuses on
+//!    (`silvex_loader::move_data`, which finds them itself and refuses on
 //!    a count the build's table does not give). The first elements stay as
 //!    they are laid out, so the title's code for its own five is unchanged.
 //! 2. An added thread gets an index byte the build never used
-//!    (`winmac_game::subrender`, `added`), so its elements lie in that
+//!    (`silvex_game::subrender`, `added`), so its elements lie in that
 //!    room, and the title's indexed code serves it as written.
 //! 3. The setters that change "all six" are detoured to a thunk that runs
-//!    each again for every added element (`winmac_loader`, `replay`), from
+//!    each again for every added element (`silvex_loader`, `replay`), from
 //!    the first start of the recording threads on.
 //! 4. What the title counts or encodes by thread: the count itself, the
 //!    index byte a thread is given, the waiter's tag in a task's budget
@@ -38,7 +38,7 @@
 //!    longer and the added elements lie behind its end, or the array is
 //!    used at its end. Where the title builds or rewrites an array element
 //!    by element, with code written out for five, the added elements are
-//!    done right after its last (`winmac_loader::call_after`): the same
+//!    done right after its last (`silvex_loader::call_after`): the same
 //!    call, or a copy of the last element where the title makes them alike.
 //!
 //! Async compute is turned off by the title's own switch: each recording
@@ -57,7 +57,7 @@ use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::sync::{OnceLock, RwLock};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use winmac_game::subrender::{Act, By, Fill, Subrender, Table};
+use silvex_game::subrender::{Act, By, Fill, Subrender, Table};
 
 #[cfg(target_arch = "x86_64")]
 #[path = "subrender_lpt.rs"]
@@ -255,27 +255,27 @@ extern "C" fn shadow_view(row: usize, scaled: usize, index: usize) -> usize {
 
 #[cfg(target_arch = "x86_64")]
 unsafe extern "C" {
-    fn winmac_shadow_view_r12();
-    fn winmac_shadow_view_r15();
-    fn winmac_track_load_first();
-    fn winmac_track_store_first();
-    fn winmac_track_clear_second();
-    fn winmac_track_load_second();
-    fn winmac_track_store_second();
-    fn winmac_track_clear_first();
+    fn silvex_shadow_view_r12();
+    fn silvex_shadow_view_r15();
+    fn silvex_track_load_first();
+    fn silvex_track_store_first();
+    fn silvex_track_clear_second();
+    fn silvex_track_load_second();
+    fn silvex_track_store_second();
+    fn silvex_track_clear_first();
 }
 
 // One routine for each of the six instructions (`track_slots`), called in
 // its place: the instruction itself for a slot below five, else the same
-// on the cell `track_cell` gives. `winmac_track_cell` takes the record,
+// on the cell `track_cell` gives. `silvex_track_cell` takes the record,
 // the slot and the kind on the stack, returns the cell in rax and keeps
 // every other register and the flags; the two that clear keep the flags
 // themselves, the others stand before a `test` or a `cmp`.
 #[cfg(target_arch = "x86_64")]
 std::arch::global_asm!(
     "
-    .globl winmac_track_cell
-winmac_track_cell:
+    .globl silvex_track_cell
+silvex_track_cell:
     pushfq
     push rbp
     mov rbp, rsp
@@ -314,8 +314,8 @@ winmac_track_cell:
     popfq
     ret
 
-    .globl winmac_shadow_view
-winmac_shadow_view:
+    .globl silvex_shadow_view
+silvex_shadow_view:
     pushfq
     push rbp
     mov rbp, rsp
@@ -354,8 +354,8 @@ winmac_shadow_view:
     popfq
     ret
 
-    .globl winmac_shadow_view_r12
-winmac_shadow_view_r12:
+    .globl silvex_shadow_view_r12
+silvex_shadow_view_r12:
     pushfq
     cmp eax, 80
     jae 1f
@@ -366,14 +366,14 @@ winmac_shadow_view_r12:
 1:  push rdx
     push rax
     push rcx
-    call winmac_shadow_view
+    call silvex_shadow_view
     lea rsp, [rsp + 24]
     mov r12, rax
     popfq
     ret
 
-    .globl winmac_shadow_view_r15
-winmac_shadow_view_r15:
+    .globl silvex_shadow_view_r15
+silvex_shadow_view_r15:
     pushfq
     cmp eax, 80
     jae 1f
@@ -384,14 +384,14 @@ winmac_shadow_view_r15:
 1:  push rdx
     push rax
     push rcx
-    call winmac_shadow_view
+    call silvex_shadow_view
     lea rsp, [rsp + 24]
     mov r15, rax
     popfq
     ret
 
-    .globl winmac_track_load_first
-winmac_track_load_first:
+    .globl silvex_track_load_first
+silvex_track_load_first:
     cmp edi, 5
     jae 1f
     mov r12, [r13 + rdi*8]
@@ -400,14 +400,14 @@ winmac_track_load_first:
     push r13
     push rdi
     push 0
-    call winmac_track_cell
+    call silvex_track_cell
     lea rsp, [rsp + 24]
     mov r12, [rax]
     pop rax
     ret
 
-    .globl winmac_track_store_first
-winmac_track_store_first:
+    .globl silvex_track_store_first
+silvex_track_store_first:
     cmp edi, 5
     jae 1f
     mov [r13 + rdi*8], r12
@@ -416,14 +416,14 @@ winmac_track_store_first:
     push r13
     push rdi
     push 0
-    call winmac_track_cell
+    call silvex_track_cell
     lea rsp, [rsp + 24]
     mov [rax], r12
     pop rax
     ret
 
-    .globl winmac_track_clear_second
-winmac_track_clear_second:
+    .globl silvex_track_clear_second
+silvex_track_clear_second:
     pushfq
     cmp edi, 5
     jae 1f
@@ -434,15 +434,15 @@ winmac_track_clear_second:
     push r13
     push rdi
     push 1
-    call winmac_track_cell
+    call silvex_track_cell
     lea rsp, [rsp + 24]
     mov qword ptr [rax], 0
     pop rax
     popfq
     ret
 
-    .globl winmac_track_load_second
-winmac_track_load_second:
+    .globl silvex_track_load_second
+silvex_track_load_second:
     cmp r12d, 5
     jae 1f
     mov rbx, [r14 + r12*8 + 0x28]
@@ -451,14 +451,14 @@ winmac_track_load_second:
     push r14
     push r12
     push 1
-    call winmac_track_cell
+    call silvex_track_cell
     lea rsp, [rsp + 24]
     mov rbx, [rax]
     pop rax
     ret
 
-    .globl winmac_track_store_second
-winmac_track_store_second:
+    .globl silvex_track_store_second
+silvex_track_store_second:
     cmp r12d, 5
     jae 1f
     mov [r14 + r12*8 + 0x28], rbx
@@ -467,14 +467,14 @@ winmac_track_store_second:
     push r14
     push r12
     push 1
-    call winmac_track_cell
+    call silvex_track_cell
     lea rsp, [rsp + 24]
     mov [rax], rbx
     pop rax
     ret
 
-    .globl winmac_track_clear_first
-winmac_track_clear_first:
+    .globl silvex_track_clear_first
+silvex_track_clear_first:
     pushfq
     cmp r12d, 5
     jae 1f
@@ -485,7 +485,7 @@ winmac_track_clear_first:
     push r14
     push r12
     push 0
-    call winmac_track_cell
+    call silvex_track_cell
     lea rsp, [rsp + 24]
     mov qword ptr [rax], 0
     pop rax
@@ -529,7 +529,7 @@ extern "system" fn run_phases(list: usize, b: usize, c: usize, d: usize) -> u64 
         // thread; the table of handles is ours, 16 long.
         let create: extern "system" fn(u32) -> usize = unsafe { std::mem::transmute(live.base + s.semaphore_create) };
         live.added_elements(s.wait_semaphores, |element, _| unsafe { (element as *mut usize).write(create(0)) });
-        winmac_loader::replay_for(live.added);
+        silvex_loader::replay_for(live.added);
     });
     // SAFETY: the address the detour stored, of the function's moved start.
     let original: extern "system" fn(usize, usize, usize, usize) -> u64 = unsafe { std::mem::transmute(RUN_PHASES.load(Ordering::Acquire)) };
@@ -720,17 +720,17 @@ fn tag_stub(s: &Subrender) -> Vec<u8> {
 }
 
 /// The recording threads to run, if more than the build's: what
-/// `WINMAC_SUBRENDER_WORKERS` asks for, up to `most`.
+/// `SVX_SUBRENDER_WORKERS` asks for, up to `most`.
 fn asked(most: usize) -> Option<usize> {
     // mac: off unless asked for.
-    let Ok(text) = std::env::var("WINMAC_SUBRENDER_WORKERS") else {
+    let Ok(text) = std::env::var("SVX_SUBRENDER_WORKERS") else {
         return None;
     };
     match text.trim().parse::<usize>() {
         Ok(n) if n == BUILT => None,
         Ok(n) if (BUILT + 1..=most).contains(&n) => Some(n),
         _ => {
-            tracing::warn!("recording threads: WINMAC_SUBRENDER_WORKERS={text} is not {BUILT} to {most}; the title keeps its {BUILT}");
+            tracing::warn!("recording threads: SVX_SUBRENDER_WORKERS={text} is not {BUILT} to {most}; the title keeps its {BUILT}");
             None
         }
     }
@@ -747,7 +747,7 @@ pub fn recording_threads(base: usize) {
     let (s, origin) = match crate::tables::subrender(None) {
         Ok(found) => found,
         Err(e) => {
-            if std::env::var_os("WINMAC_SUBRENDER_WORKERS").is_some() {
+            if std::env::var_os("SVX_SUBRENDER_WORKERS").is_some() {
                 tracing::warn!("recording threads: {e}; the title keeps its {BUILT}");
             }
             return;
@@ -762,26 +762,26 @@ pub fn recording_threads(base: usize) {
         return;
     }
     // Eight at most: a recording thread's context takes a bit of a byte.
-    let Some(threads) = asked((BUILT + s.added.len().min(winmac_loader::MAX_ADDED)).min(8)) else {
+    let Some(threads) = asked((BUILT + s.added.len().min(silvex_loader::MAX_ADDED)).min(8)) else {
         lpt::install_lpt_scheduler(s, base, BUILT, run_phases as *const () as usize, &RUN_PHASES);
         return;
     };
     let added = &s.added[..threads - BUILT];
-    let Some(tls) = winmac_loader::title_tls_index() else {
+    let Some(tls) = silvex_loader::title_tls_index() else {
         tracing::warn!("recording threads: the title's TLS index is not known; the title keeps its {BUILT}");
         return;
     };
     let highest = *s.added.iter().max().unwrap_or(&0);
 
     // 1. The arrays.
-    let moved: Vec<winmac_loader::Moved> = s
+    let moved: Vec<silvex_loader::Moved> = s
         .tables
         .iter()
-        .map(|t| winmac_loader::Moved { rva: t.rva as u32, len: t.len as u32, room: room(t, highest) as u32, sites: t.sites, extra: t.extra, fields: t.fields })
+        .map(|t| silvex_loader::Moved { rva: t.rva as u32, len: t.len as u32, room: room(t, highest) as u32, sites: t.sites, extra: t.extra, fields: t.fields })
         .collect();
     // SAFETY: the image matches the table (`table_matches`), mapped at
     // `base`; no title code has run and no hook is placed.
-    let homes = match unsafe { winmac_loader::move_data(base, &moved) } {
+    let homes = match unsafe { silvex_loader::move_data(base, &moved) } {
         Ok(homes) => homes,
         Err(e) => {
             tracing::warn!("recording threads: the title's arrays not moved: {e}; the title keeps its {BUILT}");
@@ -811,7 +811,7 @@ pub fn recording_threads(base: usize) {
 
 #[cfg(not(target_arch = "x86_64"))]
 pub fn recording_threads(_base: usize) {
-    if std::env::var("WINMAC_SUBRENDER_WORKERS").ok().and_then(|v| v.parse::<usize>().ok()).is_some_and(|n| n > BUILT) {
+    if std::env::var("SVX_SUBRENDER_WORKERS").ok().and_then(|v| v.parse::<usize>().ok()).is_some_and(|n| n > BUILT) {
         tracing::warn!("recording threads: extra workers require x86_64 thunks; keeping the title's {BUILT} on ARM64EC");
     }
 }
@@ -855,8 +855,8 @@ fn fits(s: &Subrender) -> Result<(), String> {
 /// Whether the image at `base` is the code the table names: every byte any
 /// step would patch or replace is compared before the first step changes
 /// anything, so another executable is left as it is.
-fn table_matches(s: &winmac_game::subrender::Subrender, base: usize) -> Result<(), String> {
-    use winmac_game::subrender::Site;
+fn table_matches(s: &silvex_game::subrender::Subrender, base: usize) -> Result<(), String> {
+    use silvex_game::subrender::Site;
     let mut sites: Vec<&Site> = vec![&s.count, &s.index_store, &s.tag_index, &s.async_compute, &s.context_slots];
     sites.extend(s.rank_bounds.iter());
     sites.extend(s.track_slots.iter());
@@ -884,11 +884,11 @@ fn place(s: &'static Subrender, base: usize, tls: u32, threads: usize) -> Result
     // each detour decodes the function it is placed in, and no title code
     // runs yet.
     let patch = |what: &str, rva: usize, old: &[u8], new: &[u8]| unsafe {
-        winmac_loader::patch(base + rva, old, new).map_err(|e| format!("{what} at title+{rva:#x} not patched: {e}"))
+        silvex_loader::patch(base + rva, old, new).map_err(|e| format!("{what} at title+{rva:#x} not patched: {e}"))
     };
     let ends = |starts: &[usize]| -> Result<Vec<(usize, usize)>, String> {
         let rvas: Vec<u32> = starts.iter().map(|&f| f as u32).collect();
-        unsafe { winmac_loader::function_ends(base, &rvas) }
+        unsafe { silvex_loader::function_ends(base, &rvas) }
             .iter()
             .zip(starts)
             .map(|(end, &start)| end.map(|end| (base + start, base + end as usize)).ok_or(format!("title+{start:#x} is no function of the image")))
@@ -896,9 +896,9 @@ fn place(s: &'static Subrender, base: usize, tls: u32, threads: usize) -> Result
     };
     let detour = |what: &str, rva: usize, hook: usize, original: &AtomicUsize| -> Result<(), String> {
         let (start, end) = ends(&[rva])?[0];
-        unsafe { winmac_loader::detour_found(start, end, hook, original) }.map_err(|e| format!("{what} at title+{rva:#x} not placed: {e}"))
+        unsafe { silvex_loader::detour_found(start, end, hook, original) }.map_err(|e| format!("{what} at title+{rva:#x} not placed: {e}"))
     };
-    let with_last = |site: &winmac_game::subrender::Site, last: &[u8]| -> Vec<u8> {
+    let with_last = |site: &silvex_game::subrender::Site, last: &[u8]| -> Vec<u8> {
         let mut new = site.old.to_vec();
         let at = new.len() - last.len();
         new[at..].copy_from_slice(last);
@@ -906,12 +906,12 @@ fn place(s: &'static Subrender, base: usize, tls: u32, threads: usize) -> Result
     };
 
     // 3. The setters.
-    winmac_loader::replay_bytes(tls, s.flag_at, s.index_at);
+    silvex_loader::replay_bytes(tls, s.flag_at, s.index_at);
     let dirty = LIVE.get().map_or(0, |live| live.homes[s.dirty_words]);
-    winmac_loader::replay_dirty(std::array::from_fn(|row| dirty + s.tables[s.dirty_words].rows[row]));
+    silvex_loader::replay_dirty(std::array::from_fn(|row| dirty + s.tables[s.dirty_words].rows[row]));
     let starts: Vec<usize> = s.replay.iter().map(|&(start, _)| start).collect();
     let functions: Vec<(usize, usize, u32)> = ends(&starts)?.iter().zip(s.replay).map(|(&(start, end), &(_, dirty))| (start, end, dirty)).collect();
-    let failed = unsafe { winmac_loader::replay_install(&functions) };
+    let failed = unsafe { silvex_loader::replay_install(&functions) };
     if let Some((at, e)) = failed.first() {
         return Err(format!("{} of {} setters not detoured, the first at {at:#x}: {e}", failed.len(), s.replay.len()));
     }
@@ -929,10 +929,10 @@ fn place(s: &'static Subrender, base: usize, tls: u32, threads: usize) -> Result
     let size = (async_queue_size(s) as u32).to_le_bytes();
     patch("the async queue's size", q.alloc.rva, q.alloc.old, &with_last(&q.alloc, &size))?;
     patch("the async queue's size", q.free.rva, q.free.old, &with_last(&q.free, &size))?;
-    unsafe { winmac_loader::call_site(base + q.construct.rva, &q.construct.bytes, async_queue as *const () as usize) }
+    unsafe { silvex_loader::call_site(base + q.construct.rva, &q.construct.bytes, async_queue as *const () as usize) }
         .map_err(|e| format!("the async queue's constructor call not replaced: {e}"))?;
     for (k, b) in s.built.iter().enumerate() {
-        unsafe { winmac_loader::call_after(base + b.call.rva, &b.call.bytes, built, k) }
+        unsafe { silvex_loader::call_after(base + b.call.rva, &b.call.bytes, built, k) }
             .map_err(|e| format!("the call at title+{:#x} not replaced: {e}", b.call.rva))?;
     }
     for (site, size) in s.grown {
@@ -943,9 +943,9 @@ fn place(s: &'static Subrender, base: usize, tls: u32, threads: usize) -> Result
     detour("the reset of an array", s.reset.0, reset as *const () as usize, &RESET)?;
 
     // 4. Counted or encoded by thread.
-    unsafe { winmac_loader::call_stub(base + s.tag_index.rva, s.tag_index.old, &tag_stub(s)) }
+    unsafe { silvex_loader::call_stub(base + s.tag_index.rva, s.tag_index.old, &tag_stub(s)) }
         .map_err(|e| format!("the waiter's tag at title+{:#x} not patched: {e}", s.tag_index.rva))?;
-    unsafe { winmac_loader::call_stub(base + s.index_store.rva, s.index_store.old, &index_store_stub(s)) }
+    unsafe { silvex_loader::call_stub(base + s.index_store.rva, s.index_store.old, &index_store_stub(s)) }
         .map_err(|e| format!("the index byte's store at title+{:#x} not patched: {e}", s.index_store.rva))?;
     // Every rank the table of ours has an entry for; the title fills as
     // many as it has threads and the rest stay 0, which is what a rank
@@ -954,29 +954,29 @@ fn place(s: &'static Subrender, base: usize, tls: u32, threads: usize) -> Result
         patch("a rank bound", bound.rva, bound.old, &with_last(bound, &[(BUILT + s.added.len() - 1) as u8]))?;
     }
     let routines: [unsafe extern "C" fn(); 6] = [
-        winmac_track_load_first,
-        winmac_track_store_first,
-        winmac_track_clear_second,
-        winmac_track_load_second,
-        winmac_track_store_second,
-        winmac_track_clear_first,
+        silvex_track_load_first,
+        silvex_track_store_first,
+        silvex_track_clear_second,
+        silvex_track_load_second,
+        silvex_track_store_second,
+        silvex_track_clear_first,
     ];
     for (site, routine) in s.track_slots.iter().zip(routines) {
         // `jmp [rip]` and the routine's address: the title's call of the
         // stub goes on into the routine, which returns to the title.
         let mut stub = vec![0xFF, 0x25, 0, 0, 0, 0];
         stub.extend((routine as usize as u64).to_le_bytes());
-        unsafe { winmac_loader::call_stub(base + site.rva, site.old, &stub) }
+        unsafe { silvex_loader::call_stub(base + site.rva, site.old, &stub) }
             .map_err(|e| format!("a state record's slot at title+{:#x} not patched: {e}", site.rva))?;
     }
-    let views: [unsafe extern "C" fn(); 2] = [winmac_shadow_view_r12, winmac_shadow_view_r15];
+    let views: [unsafe extern "C" fn(); 2] = [silvex_shadow_view_r12, silvex_shadow_view_r15];
     for (site, routine) in s.shadow_views.iter().zip(views) {
         let mut stub = vec![0xFF, 0x25, 0, 0, 0, 0];
         stub.extend((routine as usize as u64).to_le_bytes());
-        unsafe { winmac_loader::call_stub(base + site.rva, site.old, &stub) }
+        unsafe { silvex_loader::call_stub(base + site.rva, site.old, &stub) }
             .map_err(|e| format!("a shadow map's view at title+{:#x} not patched: {e}", site.rva))?;
     }
-    unsafe { winmac_loader::call_after(base + s.track_made.rva, &s.track_made.bytes, track_made, 0) }
+    unsafe { silvex_loader::call_after(base + s.track_made.rva, &s.track_made.bytes, track_made, 0) }
         .map_err(|e| format!("the state record's clearing at title+{:#x} not replaced: {e}", s.track_made.rva))?;
     patch("the contexts' slot mask", s.context_slots.rva, s.context_slots.old, &with_last(&s.context_slots, &[((1u32 << threads) - 1) as u8]))?;
     detour("frame_run_render_phases", s.run_phases, run_phases as *const () as usize, &RUN_PHASES)?;
@@ -991,14 +991,14 @@ mod tests {
 
     #[test]
     fn the_built_in_table_fits() {
-        assert_eq!(fits(winmac_game::subrender::subrender()), Ok(()));
+        assert_eq!(fits(silvex_game::subrender::subrender()), Ok(()));
     }
 
     /// A table whose numbers or index bytes this code cannot use is refused
     /// before the image is looked at.
     #[test]
     fn a_table_this_code_cannot_use_does_not_fit() {
-        let good = *winmac_game::subrender::subrender();
+        let good = *silvex_game::subrender::subrender();
         let n = good.tables.len();
         let refused = |change: &dyn Fn(&mut Subrender)| {
             let mut s = good;

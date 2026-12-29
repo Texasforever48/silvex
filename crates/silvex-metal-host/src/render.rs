@@ -1,5 +1,5 @@
 //! Render pipeline states from converted stage functions and a pipeline's
-//! D3D12 description (`winmac_metal_proto::RenderDesc`; MIGRATION_PLAN M3).
+//! D3D12 description (`silvex_metal_proto::RenderDesc`; MIGRATION_PLAN M3).
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -10,7 +10,7 @@ use objc2_metal::{
     MTLPrimitiveTopologyClass, MTLRenderPipelineColorAttachmentDescriptor,
     MTLRenderPipelineDescriptor, MTLRenderPipelineState,
 };
-use winmac_metal_proto::RenderDesc;
+use silvex_metal_proto::RenderDesc;
 
 pub type Function = Retained<ProtocolObject<dyn MTLFunction>>;
 

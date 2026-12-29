@@ -1,7 +1,7 @@
 //! macOS port: input switches for play at a few frames a second, all off by
 //! default. A child of `gameinput`, so that file keeps its shape.
 //!
-//! `WINMAC_INPUT_LATCH=1`: the title takes a pad's current reading once a
+//! `SVX_INPUT_LATCH=1`: the title takes a pad's current reading once a
 //! frame, 250 to 500 ms apart here, and a press and release between two of
 //! them left no reading it saw (sprint is tapped, so is jump). With the latch
 //! each button change the title has not seen yet waits for it: a button that
@@ -11,21 +11,21 @@
 //! show their highest value since the last reading; sticks the latest value.
 //! Readings handed out within `LATCH_HOLD` of each other agree.
 //!
-//! `WINMAC_STICK_DEADZONE=<share>` (for example 0.15): host pad sticks within
+//! `SVX_STICK_DEADZONE=<share>` (for example 0.15): host pad sticks within
 //! that share of full travel of the centre read as centred, and the rest of
 //! the travel is spread over 0 to 1 again (a round dead zone per stick).
 //! XInput values are raw: a stick at rest reads up to several per cent off
 //! centre, more on a worn pad, and every wobble of it was a new reading. The
 //! title has a dead zone of its own; this one comes before it.
 //!
-//! `WINMAC_INPUT_REFOCUS=1`: keys already down when the title's window gets
+//! `SVX_INPUT_REFOCUS=1`: keys already down when the title's window gets
 //! the focus back are left out until they are seen up. Wine's macOS driver
 //! posts a key's release only while our app is active (`cocoa_app.m`,
 //! `NSEventTypeKeyUp` goes through only for keys it saw go down, and only to
 //! our windows), so a key let go in another app, Cmd among them after
 //! Cmd-Tab, stays down in `GetAsyncKeyState` until it is pressed again.
 //!
-//! `WINMAC_INPUT_WATCH=1`: once a second, while a host pad is off rest or a
+//! `SVX_INPUT_WATCH=1`: once a second, while a host pad is off rest or a
 //! key is down, one log line (`input watch`) with what the host reports: each
 //! such pad's sticks, triggers and buttons, how long its value has been
 //! exactly the same and how long XInput's packet number has (a pad whose
@@ -33,7 +33,7 @@
 //! title set on each slot (calls since the last line, the last speeds), with a
 //! line for rumble calls alone. Changes nothing.
 //!
-//! `WINMAC_PAD_REARM=1`: a watchdog for a host pad whose reading stopped
+//! `SVX_PAD_REARM=1`: a watchdog for a host pad whose reading stopped
 //! while off rest (27 November: right trigger at 1.00 and packet 78 for 56 s
 //! while the player pressed other things). Wine's XInput (`xinput1_3/main.c`)
 //! keeps a pad's last state and its "connected" until its read thread
@@ -58,13 +58,13 @@
 //! reach neither module, look like a pad held still, and are kept. One
 //! `pad frozen:` line each time a step fires.
 //!
-//! `WINMAC_PAD_STALE_REST=<seconds>` (with `WINMAC_PAD_REARM`, at least 5):
+//! `SVX_PAD_STALE_REST=<seconds>` (with `SVX_PAD_REARM`, at least 5):
 //! on the SDL path nothing on our side tells a pad held still from one whose
 //! reports stopped, so this is a bound, off unless set: a kept pad still off
 //! rest that long after its last packet reads at rest until a reading moves.
 //! A trigger really held that long reads released until the pad changes.
 //!
-//! `WINMAC_PAD_RUMBLE=0`: the title's rumble is not sent to XInput. On the
+//! `SVX_PAD_RUMBLE=0`: the title's rumble is not sent to XInput. On the
 //! SDL path (read in SDL 2.32.10) a rumble report goes out on SDL's rumble
 //! thread holding the pad's device lock (`SDL_hidapi_rumble.c`), and SDL's
 //! update skips a pad whose lock is taken (`SDL_hidapijoystick.c:1347`): a
@@ -76,7 +76,7 @@
 //! Wine's hint (`SDL_hints.c:58`) and keeps a pad switched on afresh out of
 //! that mode (a pad already in it stays there until switched off).
 //!
-//! `WINMAC_ONE_PAD=1`: the title sees one pad that
+//! `SVX_ONE_PAD=1`: the title sees one pad that
 //! is always there, the keyboard's stand-in, fed by the keyboard, the scripted
 //! keys and every host pad: the buttons of all, and of each stick axis and
 //! trigger the one pushed furthest. The host slots stay empty. The title keeps
@@ -184,11 +184,11 @@ impl Refocus {
     /// `focused`, none without it) the keys held across a focus change.
     pub(super) fn filter(&mut self, focused: bool, held: &mut Vec<u8>) {
         let on = *self.on.get_or_insert_with(|| {
-            let on = std::env::var("WINMAC_INPUT_REFOCUS")
+            let on = std::env::var("SVX_INPUT_REFOCUS")
                 .is_ok_and(|v| !matches!(v.trim(), "" | "0" | "off"));
             if on {
                 tracing::info!(
-                    "input refocus: keys down when the focus comes back wait for their release (WINMAC_INPUT_REFOCUS)"
+                    "input refocus: keys down when the focus comes back wait for their release (SVX_INPUT_REFOCUS)"
                 );
             }
             on
@@ -206,7 +206,7 @@ impl Refocus {
     }
 }
 
-/// What `WINMAC_INPUT_WATCH` keeps of one host pad.
+/// What `SVX_INPUT_WATCH` keeps of one host pad.
 #[cfg(any(windows, test))]
 #[derive(Clone, Copy, Debug)]
 struct Watched {
@@ -217,7 +217,7 @@ struct Watched {
     packet_changed: u64,
 }
 
-/// Rumble the title set on one host slot, for `WINMAC_INPUT_WATCH`.
+/// Rumble the title set on one host slot, for `SVX_INPUT_WATCH`.
 #[cfg(any(windows, test))]
 #[derive(Clone, Copy, Debug)]
 struct WatchedRumble {
@@ -244,11 +244,11 @@ pub(super) struct Watch {
 impl Watch {
     fn on(&mut self) -> bool {
         *self.on.get_or_insert_with(|| {
-            let on = std::env::var("WINMAC_INPUT_WATCH")
+            let on = std::env::var("SVX_INPUT_WATCH")
                 .is_ok_and(|v| !matches!(v.trim(), "" | "0" | "off"));
             if on {
                 tracing::info!(
-                    "input watch: a line a second while input is off rest (WINMAC_INPUT_WATCH)"
+                    "input watch: a line a second while input is off rest (SVX_INPUT_WATCH)"
                 );
             }
             on
@@ -366,7 +366,7 @@ impl Watch {
     }
 }
 
-/// `WINMAC_PAD_REARM`: a pad off rest whose packet number stayed the same
+/// `SVX_PAD_REARM`: a pad off rest whose packet number stayed the same
 /// this long (µs) gets its read re-armed. XInput's packet number moves with
 /// each HID report, and Wine's SDL bus sends one only when a value changes: a
 /// thumb on a stick changes it many times a second, but a trigger held down
@@ -437,7 +437,7 @@ struct RearmSlot {
     rumble: Option<(u64, u16, u16)>,
 }
 
-/// The `WINMAC_PAD_REARM` decisions, apart from XInput; see the module notes.
+/// The `SVX_PAD_REARM` decisions, apart from XInput; see the module notes.
 #[cfg(any(windows, test))]
 #[derive(Debug, Default)]
 pub(super) struct Rearm {
@@ -449,7 +449,7 @@ pub(super) struct Rearm {
     wanted: bool,
     /// A re-arm never returned: our module is not asked again.
     hung: bool,
-    /// `WINMAC_PAD_STALE_REST` (µs).
+    /// `SVX_PAD_STALE_REST` (µs).
     stale: Option<u64>,
 }
 
@@ -653,7 +653,7 @@ impl Rearm {
                         && stale.is_some_and(|b| now.saturating_sub(s.moved) >= b) =>
                 {
                     tracing::warn!(
-                        "pad frozen: pad {slot} packet {packet} unchanged for {still:.1} s while off rest ({}), with nothing newer in either XInput module; reported at rest (WINMAC_PAD_STALE_REST) until a reading moves",
+                        "pad frozen: pad {slot} packet {packet} unchanged for {still:.1} s while off rest ({}), with nothing newer in either XInput module; reported at rest (SVX_PAD_STALE_REST) until a reading moves",
                         describe(&pad)
                     );
                     Some(Stage::Rest)
@@ -676,29 +676,29 @@ impl Rearm {
     }
 }
 
-/// `WINMAC_PAD_RUMBLE` (its value): `0` or `off` drops the title's rumble.
+/// `SVX_PAD_RUMBLE` (its value): `0` or `off` drops the title's rumble.
 #[cfg(any(windows, test))]
 fn rumble_off(value: Option<&str>) -> bool {
     value.is_some_and(|v| matches!(v.trim(), "0" | "off"))
 }
 
-/// Whether the title's rumble is dropped (`WINMAC_PAD_RUMBLE=0`); see the
+/// Whether the title's rumble is dropped (`SVX_PAD_RUMBLE=0`); see the
 /// module notes.
 #[cfg(windows)]
 pub(super) fn rumble_dropped() -> bool {
     static DROPPED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *DROPPED.get_or_init(|| {
-        let dropped = rumble_off(std::env::var("WINMAC_PAD_RUMBLE").ok().as_deref());
+        let dropped = rumble_off(std::env::var("SVX_PAD_RUMBLE").ok().as_deref());
         if dropped {
             tracing::info!(
-                "pad rumble: the title's rumble is not sent to XInput (WINMAC_PAD_RUMBLE=0)"
+                "pad rumble: the title's rumble is not sent to XInput (SVX_PAD_RUMBLE=0)"
             );
         }
         dropped
     })
 }
 
-/// `WINMAC_PAD_REARM` on the host: the switch, the decisions, and the helper
+/// `SVX_PAD_REARM` on the host: the switch, the decisions, and the helper
 /// thread that re-arms XInput and holds the second module.
 #[cfg(windows)]
 #[derive(Default)]
@@ -716,19 +716,19 @@ impl PadRearm {
             return on;
         }
         let mut on =
-            std::env::var("WINMAC_PAD_REARM").is_ok_and(|v| !matches!(v.trim(), "" | "0" | "off"));
-        if on && let Ok(v) = std::env::var("WINMAC_PAD_STALE_REST") {
+            std::env::var("SVX_PAD_REARM").is_ok_and(|v| !matches!(v.trim(), "" | "0" | "off"));
+        if on && let Ok(v) = std::env::var("SVX_PAD_STALE_REST") {
             match v.trim().parse::<f64>() {
                 Ok(s) if s >= secs(REARM_STILL + REARM_WAIT) && s.is_finite() => {
                     tracing::info!(
                         seconds = s,
-                        "pad rearm: a kept pad still off rest this long reads at rest (WINMAC_PAD_STALE_REST)"
+                        "pad rearm: a kept pad still off rest this long reads at rest (SVX_PAD_STALE_REST)"
                     );
                     self.rearm.stale = Some((s * 1e6) as u64);
                 }
                 _ => tracing::warn!(
                     value = v,
-                    "WINMAC_PAD_STALE_REST wants seconds, at least 5"
+                    "SVX_PAD_STALE_REST wants seconds, at least 5"
                 ),
             }
         }
@@ -738,12 +738,12 @@ impl PadRearm {
                     tracing::info!(
                         still_s = secs(REARM_STILL),
                         wait_s = secs(REARM_WAIT),
-                        "pad rearm: a host pad off rest with the same packet number re-arms its read; a pad still frozen that the second XInput module finds gone reads at rest (WINMAC_PAD_REARM)"
+                        "pad rearm: a host pad off rest with the same packet number re-arms its read; a pad still frozen that the second XInput module finds gone reads at rest (SVX_PAD_REARM)"
                     );
                     self.helper = Some(helper);
                 }
                 Err(e) => {
-                    tracing::warn!(error = %e, "pad rearm: no helper thread; WINMAC_PAD_REARM is off");
+                    tracing::warn!(error = %e, "pad rearm: no helper thread; SVX_PAD_REARM is off");
                     on = false;
                 }
             }
@@ -947,24 +947,24 @@ impl Mac {
         let on =
             |name: &str| std::env::var(name).is_ok_and(|v| !matches!(v.trim(), "" | "0" | "off"));
         let mut mac = Mac::default();
-        if on("WINMAC_INPUT_LATCH") {
+        if on("SVX_INPUT_LATCH") {
             tracing::info!(
                 hold_ms = LATCH_HOLD / 1000,
-                "input latch: presses and releases between two readings show in the next (WINMAC_INPUT_LATCH)"
+                "input latch: presses and releases between two readings show in the next (SVX_INPUT_LATCH)"
             );
             mac.latch = Some(LATCH_HOLD);
         }
-        let zone = std::env::var("WINMAC_STICK_DEADZONE").ok();
+        let zone = std::env::var("SVX_STICK_DEADZONE").ok();
         match zone.as_deref().map(str::trim).filter(|z| !z.is_empty()) {
             None | Some("0") | Some("off") => {}
             Some(z) => match z.parse::<f32>() {
                 Ok(share) if (0.0..0.9).contains(&share) => {
-                    tracing::info!(share, "stick dead zone (WINMAC_STICK_DEADZONE)");
+                    tracing::info!(share, "stick dead zone (SVX_STICK_DEADZONE)");
                     mac.dead_zone = share;
                 }
                 _ => tracing::warn!(
                     value = z,
-                    "WINMAC_STICK_DEADZONE wants a share from 0 to 0.9"
+                    "SVX_STICK_DEADZONE wants a share from 0 to 0.9"
                 ),
             },
         }
@@ -1018,12 +1018,12 @@ impl Mac {
     }
 }
 
-/// Whether the title sees one pad (`WINMAC_ONE_PAD=1`); see the module notes.
+/// Whether the title sees one pad (`SVX_ONE_PAD=1`); see the module notes.
 pub(super) fn one_pad_from_env() -> bool {
-    let on = std::env::var("WINMAC_ONE_PAD").is_ok_and(|v| !matches!(v.trim(), "" | "0" | "off"));
+    let on = std::env::var("SVX_ONE_PAD").is_ok_and(|v| !matches!(v.trim(), "" | "0" | "off"));
     if on {
         tracing::info!(
-            "one pad: the title sees one pad, fed by the keyboard and every host pad (WINMAC_ONE_PAD)"
+            "one pad: the title sees one pad, fed by the keyboard and every host pad (SVX_ONE_PAD)"
         );
     }
     on

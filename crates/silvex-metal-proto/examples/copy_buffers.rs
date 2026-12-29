@@ -1,4 +1,4 @@
-//! End-to-end test of `Cmd::CopyBuffers` under Wine: `winmac-metal-host`
+//! End-to-end test of `Cmd::CopyBuffers` under Wine: `silvex-metal-host`
 //! injected, title copies done by the GPU between NoCopy buffers over
 //! private memory and a section view, checked from the CPU against the same
 //! copies done by the CPU. No metallib.
@@ -18,7 +18,7 @@ fn main() {
 #[cfg(windows)]
 mod win {
     use std::time::{Duration, Instant};
-    use winmac_metal_proto::{BufferCopy, Client, Record, ValueWrite};
+    use silvex_metal_proto::{BufferCopy, Client, Record, ValueWrite};
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::System::Memory::*;
 

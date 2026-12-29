@@ -55,7 +55,7 @@ pub(crate) struct Staging {
     size: u64,
     footprints: Vec<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>,
     rows: Vec<u32>,
-    layout: winmac_formats::texture::Layout,
+    layout: silvex_formats::texture::Layout,
     /// Mips per array slice.
     mips: u32,
     memory: *const u8,
@@ -91,7 +91,7 @@ enum TrackedSubresource {
     /// Last successfully uploaded bytes were all zeros (including unmapped
     /// pages), so an all-unmapped or all-zero refresh needs no detile.
     AllZero,
-    /// mac (`WINMAC_NMT_TEX=compare`): last successfully uploaded bytes are
+    /// mac (`SVX_NMT_TEX=compare`): last successfully uploaded bytes are
     /// those kept in [`Last::kept`].
     Kept,
 }
@@ -118,7 +118,7 @@ struct Last {
     uploaded: bool,
     /// Tracked memory: per-subresource content state last detiled.
     states: Vec<TrackedSubresource>,
-    /// mac (`WINMAC_NMT_TEX=compare`): tracked memory, per subresource, the
+    /// mac (`SVX_NMT_TEX=compare`): tracked memory, per subresource, the
     /// bytes last read for it ([`TrackedSubresource::Kept`] while they are
     /// those last detiled).
     kept: Vec<Option<crate::nmt_tex::Kept>>,
@@ -131,7 +131,7 @@ struct Last {
 impl Last {
     /// Whether subresource `i`'s `bytes`, just read, differ from those last
     /// detiled for it, its state left saying what they are now: hashed, or
-    /// with `WINMAC_NMT_TEX=compare` compared with the bytes kept from then
+    /// with `SVX_NMT_TEX=compare` compared with the bytes kept from then
     /// and kept, hashed as before where there is no room to keep them
     /// ([`crate::nmt_tex::changed`]).
     fn changed(&mut self, i: usize, bytes: &[u8]) -> bool {
@@ -153,8 +153,8 @@ impl Last {
 /// Per subresource of `layout` (`mips` per array slice; a 3D texture's
 /// are its mips), the bytes of the texture's memory it lies in, rounded out
 /// to the layout's blocks; empty if the layout cannot say.
-fn spans(layout: &winmac_formats::texture::Layout, count: u32, mips: u32) -> Vec<(usize, usize)> {
-    use winmac_formats::texture::Dimension;
+fn spans(layout: &silvex_formats::texture::Layout, count: u32, mips: u32) -> Vec<(usize, usize)> {
+    use silvex_formats::texture::Dimension;
     let d = &layout.desc;
     let block = layout.alignment.max(256);
     (0..count)
@@ -198,16 +198,16 @@ static BUFFERS: Mutex<Buffers> = Mutex::new(Buffers {
 });
 
 /// mac: the upload slots (lists and staging pools; two with flights'
-/// `alias`, up to all with the relay's `WINMAC_RELAY_UPLOADS`).
+/// `alias`, up to all with the relay's `SVX_RELAY_UPLOADS`).
 pub(crate) const UPLOAD_SLOTS: usize = 4;
 
 /// mac: the upload slot whose staging the uploads being made take
 /// ([`recycle_in`]), and the slot the next uploads take. Always 0 but with
-/// flights' `alias` (`WINMAC_FLIGHTS_WITH=alias`), where a submission
+/// flights' `alias` (`SVX_FLIGHTS_WITH=alias`), where a submission
 /// prepared while the one before still runs on the GPU takes the slot that
 /// one's upload list and staging are not in: the two are used in turn,
 /// each by the next submission that records uploads (`crate::bindless`);
-/// and with the relay's `WINMAC_RELAY_UPLOADS`, where its slots are used
+/// and with the relay's `SVX_RELAY_UPLOADS`, where its slots are used
 /// in turn so (`crate::host::relay::uploads`).
 static SLOT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static NEXT_SLOT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -340,7 +340,7 @@ static CHUNKS: [Mutex<Chunks>; UPLOAD_SLOTS] = [const {
 
 const CHUNK: u64 = 32 << 20;
 
-/// mac (`WINMAC_RELAY_UPLOADS`'s line): the staging bytes the upload slots
+/// mac (`SVX_RELAY_UPLOADS`'s line): the staging bytes the upload slots
 /// hold now, chunks and buffers (in use or free).
 pub(crate) fn staging_held() -> u64 {
     let chunks: usize = CHUNKS.iter().map(|c| c.lock().unwrap_or_else(|e| e.into_inner()).all.len()).sum();
@@ -588,7 +588,7 @@ pub(crate) fn upload_later(
     (list.move_texture(copy, COPY_DEST), list.move_texture(copy, SHADER_RESOURCE))
 }
 
-/// mac (E2c of flights, `WINMAC_FLIGHTS_WITH=alias,uploads2`): an upload
+/// mac (E2c of flights, `SVX_FLIGHTS_WITH=alias,uploads2`): an upload
 /// recorded into `list` after its prelude was made, for a texture the list
 /// does not move otherwise ([`HostList::moves`] is false): from `state`,
 /// the one it was in before the submission's preludes (the list runs first,
@@ -753,14 +753,14 @@ pub(crate) type Upload = (ID3D12Resource, u64, Vec<Sub>);
 /// slice) if only those were.
 pub(crate) type Sub = (u32, Option<std::ops::Range<u32>>);
 
-/// `WINMAC_NMT_COPIES=wide` (`crate::nmt_copies::cut`):
+/// `SVX_NMT_COPIES=wide` (`crate::nmt_copies::cut`):
 /// the texture workers, for the pieces of a big copy.
 pub(crate) fn worker_pool() -> Option<&'static rayon::ThreadPool> {
     workers()
 }
 
 /// The texture workers: a quarter of the CPUs, four at most, unless
-/// `WINMAC_TEXTURE_WORKERS` asks for another count
+/// `SVX_TEXTURE_WORKERS` asks for another count
 /// (`crate::mac_switches::texture_workers`); none where that is
 /// fewer than two, the work then running on the submitting thread. The same
 /// threads run the parallel refreshes and copy-backs of buffer copies and
@@ -772,14 +772,14 @@ fn workers() -> Option<&'static rayon::ThreadPool> {
             // 16 when the count cannot be had: a quarter of that is the four
             // the uploads ran on then.
             let cpus = std::thread::available_parallelism().map_or(16, |n| n.get());
-            let asked = std::env::var("WINMAC_TEXTURE_WORKERS").ok();
+            let asked = std::env::var("SVX_TEXTURE_WORKERS").ok();
             let threads = crate::mac_switches::texture_workers(asked.as_deref(), cpus)?;
             if let Some(asked) = &asked {
                 tracing::info!(
                     threads,
                     asked,
                     cpus,
-                    "WINMAC_TEXTURE_WORKERS: the worker threads that read, hash and detile changed textures and \
+                    "SVX_TEXTURE_WORKERS: the worker threads that read, hash and detile changed textures and \
                      split buffer refreshes and copy-backs, the submitting thread not among them"
                 );
             }
@@ -799,7 +799,7 @@ fn workers() -> Option<&'static rayon::ThreadPool> {
 }
 
 /// Runs `f(i)` for each `i` below `n` on the workers ([`workers`]: a quarter
-/// of the CPUs, four at most, or the count `WINMAC_TEXTURE_WORKERS` asks
+/// of the CPUs, four at most, or the count `SVX_TEXTURE_WORKERS` asks
 /// for; the title's own threads need the rest). Reuse the workers and their
 /// thread-local scratch across submissions.
 ///
@@ -853,7 +853,7 @@ pub(crate) enum WorkerRefresh {
     Unreadable,
 }
 
-/// mac (`WINMAC_RELAY_TEXTURES_AHEAD`, `crate::host::relay::textures_ahead`):
+/// mac (`SVX_RELAY_TEXTURES_AHEAD`, `crate::host::relay::textures_ahead`):
 /// a refresh read `[from, to)` of its memory ahead of a flight whose exact
 /// write set touched it there: its tracker's pages there count as changed
 /// again; with no tracker, or one with untracked parts, the whole texture is
@@ -891,13 +891,13 @@ impl Staging {
         last.valid = false;
         last.uploaded = false;
         last.states.clear();
-        // mac (`WINMAC_NMT_TEX=compare`): given back to the budget.
+        // mac (`SVX_NMT_TEX=compare`): given back to the budget.
         last.kept.clear();
         self.force_refresh
             .store(true, std::sync::atomic::Ordering::Release);
     }
 
-    /// mac (E2c of flights, `WINMAC_FLIGHTS_WITH=alias,uploads2`): how the
+    /// mac (E2c of flights, `SVX_FLIGHTS_WITH=alias,uploads2`): how the
     /// upload check of a submission prepared beside the one left reads it
     /// (`crate::flights::beside`): whether it changed; whether it is
     /// tracked whole (a tracker with untracked parts has no clean bit, and
@@ -1130,19 +1130,19 @@ impl Staging {
             .force_refresh
             .swap(false, std::sync::atomic::Ordering::AcqRel);
         if let Some(t) = &self.tracked {
-            // mac: `WINMAC_ALIAS_PHYSICAL=verify`: would `=gpu`'s writes have
+            // mac: `SVX_ALIAS_PHYSICAL=verify`: would `=gpu`'s writes have
             // reached this tracker?
             crate::alias_verify::texture_asked(start, size);
             let last = &mut *guard;
             // Most refreshes find nothing: the tracker's dense bit says so
             // without its lock (123,000 refreshes a frame, run evict3).
-            // mac: the unmapped split, with `WINMAC_UNMAPPED_SPLIT=1` only
+            // mac: the unmapped split, with `SVX_UNMAPPED_SPLIT=1` only
             // ([`split_unmapped`]); off, the changed runs are taken whole and
             // every touched subresource is read and hashed, as before.
             let split = split_unmapped();
             let take = || if split { t.take_split(start, start + size) } else { (t.take(start, start + size), Vec::new()) };
             // After a background upload was dropped as
-            // stale (`invalidate`, `WINMAC_HEAP_WORKER=1` only), the whole
+            // stale (`invalidate`, `SVX_HEAP_WORKER=1` only), the whole
             // memory again, its changes taken.
             let (copy, zero) = if forced {
                 let _ = take();
@@ -1153,7 +1153,7 @@ impl Staging {
                 }
                 take()
             };
-            // mac: dirty rows, with `WINMAC_DIRTY_ROWS=1` only
+            // mac: dirty rows, with `SVX_DIRTY_ROWS=1` only
             // ([`dirty_rows_enabled`]): the parts of the range on memory the
             // tracker does not follow count as changed too, own pages detile
             // only their rows, and a refresh with no staging space gives its
@@ -1198,7 +1198,7 @@ impl Staging {
                             && all_pages_unmapped(&last.unmapped, start + a, start + b))
                 })
                 .collect();
-            // mac: `WINMAC_ALIAS_PHYSICAL=verify`: textures over view memory.
+            // mac: `SVX_ALIAS_PHYSICAL=verify`: textures over view memory.
             if !touched.is_empty() {
                 crate::alias_verify::texture(start, size, &copy);
             }
@@ -1269,7 +1269,7 @@ impl Staging {
             let mut bytes = 0;
             let mut zeroed_bytes = 0;
             let mut done: Vec<(usize, usize)> = Vec::new();
-            // mac (`WINMAC_NMT_TEX`): the read, by the clock, when counting.
+            // mac (`SVX_NMT_TEX`): the read, by the clock, when counting.
             let reading = crate::nmt_tex::clock();
             for (i, band) in &plan {
                 let (a, b) = match band {
@@ -1341,7 +1341,7 @@ impl Staging {
             let buffer =
                 crate::nmt_tex::timed(crate::nmt_tex::C::DetileNs, self.detiled_bytes(&fresh), || detile(self, read, &fresh));
             if buffer.is_none() {
-                // mac: with `WINMAC_DIRTY_ROWS=1` only.
+                // mac: with `SVX_DIRTY_ROWS=1` only.
                 if rows_on {
                     let taken: Vec<(usize, usize)> = copy.iter().chain(&zero).copied().collect();
                     t.retry(&taken);
@@ -1376,7 +1376,7 @@ impl Staging {
         // compares at about 14 GB/s under Wine on Rosetta, so a 90 MiB
         // texture held a refresh 6.5 ms on one worker, 2.8 ms on three.
         let runs;
-        // mac (`WINMAC_NMT_TEX`): the read and compare, by the clock.
+        // mac (`SVX_NMT_TEX`): the read and compare, by the clock.
         let comparing = crate::nmt_tex::clock();
         (guard, runs) = if guard.valid
             && size > COMPARE_PART
@@ -1452,7 +1452,7 @@ impl Staging {
         (size, buffer.map(|(b, at)| (b, at, fresh)))
     }
 
-    /// mac (`WINMAC_NMT_TEX`'s line): the bytes of title memory
+    /// mac (`SVX_NMT_TEX`'s line): the bytes of title memory
     /// `subresources` lie in, those a detile of them reads.
     fn detiled_bytes(&self, subresources: &[Sub]) -> usize {
         let size = self.layout.size as usize;
@@ -1480,7 +1480,7 @@ impl Staging {
         subresources: &[Sub],
         alloc: &mut dyn FnMut(u64) -> Option<(ID3D12Resource, u64, *mut u8)>,
     ) -> Option<(ID3D12Resource, u64)> {
-        // mac: `WINMAC_NMT_TEX` read before the first detile.
+        // mac: `SVX_NMT_TEX` read before the first detile.
         crate::nmt_tex::init();
         let (buffer, at, data) = alloc(self.size)?;
         #[cfg(feature = "diagnostics")]
@@ -1609,7 +1609,7 @@ thread_local! {
 /// The memory is read a `scratch` at a time and compared with `last.read`
 /// there, so memory that did not change is read once, as comparing it alone
 /// reads it, and not copied. The compare itself is
-/// `winmac_formats::texture::changed_runs`: a chunk that compares
+/// `silvex_formats::texture::changed_runs`: a chunk that compares
 /// slice-equal is answered so without a walk — the byte walk runs only
 /// in the chunks that differ, almost every chunk of almost every
 /// refresh comparing equal. The answer is the runs of bytes that differ
@@ -1724,7 +1724,7 @@ fn compare_range(
         if !read(at + done, chunk) {
             return false;
         }
-        winmac_formats::texture::changed_runs(at + done, &mut kept[done..done + n], chunk, runs);
+        silvex_formats::texture::changed_runs(at + done, &mut kept[done..done + n], chunk, runs);
         done += n;
     }
     true
@@ -1929,9 +1929,9 @@ thread_local! {
 /// with nothing mapped apart: they read as
 /// zeros with no kernel copy tried, a subresource left all zeros over them
 /// is not read, hashed or detiled again, and an all-zero one is not hashed.
-/// `WINMAC_UNMAPPED_SPLIT=1`; off by default.
+/// `SVX_UNMAPPED_SPLIT=1`; off by default.
 ///
-/// mac: `WINMAC_AB` (`crate::ab`) flips it per refresh. The pages known to
+/// mac: `SVX_AB` (`crate::ab`) flips it per refresh. The pages known to
 /// be unmapped stay known on both sides and leave the set as on side on,
 /// when a take reports them written.
 fn split_unmapped() -> bool {
@@ -1941,15 +1941,15 @@ fn split_unmapped() -> bool {
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let a = *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_UNMAPPED_SPLIT");
+        let on = crate::switch::on("SVX_UNMAPPED_SPLIT");
         if on {
             tracing::info!(
-                "WINMAC_UNMAPPED_SPLIT=1: tracked texture refreshes zero unmapped pages without a copy and skip subresources left all zeros"
+                "SVX_UNMAPPED_SPLIT=1: tracked texture refreshes zero unmapped pages without a copy and skip subresources left all zeros"
             );
         }
         on
     });
-    crate::ab::flag("WINMAC_UNMAPPED_SPLIT", a, |v| crate::switch::value_is_on(Some(std::ffi::OsStr::new(v))))
+    crate::ab::flag("SVX_UNMAPPED_SPLIT", a, |v| crate::switch::value_is_on(Some(std::ffi::OsStr::new(v))))
 }
 
 #[cfg(test)]
@@ -1961,9 +1961,9 @@ thread_local! {
 
 /// mac: whether tracked writes into a subresource that owns a changed page
 /// detile and upload only the touched rows, with the other dirty-row parts:
-/// `WINMAC_DIRTY_ROWS=1`, off by default.
+/// `SVX_DIRTY_ROWS=1`, off by default.
 ///
-/// mac: `WINMAC_AB` (`crate::ab`) flips it per refresh: either way the
+/// mac: `SVX_AB` (`crate::ab`) flips it per refresh: either way the
 /// host texture ends whole.
 fn dirty_rows_enabled() -> bool {
     #[cfg(test)]
@@ -1972,33 +1972,33 @@ fn dirty_rows_enabled() -> bool {
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let a = *ON.get_or_init(|| {
-        let on = dirty_rows_from_env(std::env::var_os("WINMAC_DIRTY_ROWS").as_deref());
+        let on = dirty_rows_from_env(std::env::var_os("SVX_DIRTY_ROWS").as_deref());
         if on {
             tracing::info!(
-                "WINMAC_DIRTY_ROWS=1: tracked texture writes detile and upload only the rows of the pages written"
+                "SVX_DIRTY_ROWS=1: tracked texture writes detile and upload only the rows of the pages written"
             );
         }
         on
     });
-    crate::ab::flag("WINMAC_DIRTY_ROWS", a, |v| dirty_rows_from_env(Some(std::ffi::OsStr::new(v))))
+    crate::ab::flag("SVX_DIRTY_ROWS", a, |v| dirty_rows_from_env(Some(std::ffi::OsStr::new(v))))
 }
 
 fn dirty_rows_from_env(value: Option<&std::ffi::OsStr>) -> bool {
     crate::switch::value_is_on(value)
 }
 
-/// Opt-in (`WINMAC_TEXTURE_ONCE_PER_FRAME=1`): check already-uploaded
+/// Opt-in (`SVX_TEXTURE_ONCE_PER_FRAME=1`): check already-uploaded
 /// untracked textures at most once per presented frame instead of on every
 /// command-list submission (~35x/frame in the title under Rosetta/Wine where
 /// watch tracking is off). Newly created or not-yet-readable textures are
 /// still checked on every submission until their first real upload lands.
 ///
-/// mac: `WINMAC_AB` (`crate::ab`) flips it per refresh: a frame stamp left
+/// mac: `SVX_AB` (`crate::ab`) flips it per refresh: a frame stamp left
 /// from side on is of an earlier frame, so the first check of a frame runs.
 fn once_per_frame() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let a = *ON.get_or_init(|| crate::switch::on("WINMAC_TEXTURE_ONCE_PER_FRAME"));
-    crate::ab::flag("WINMAC_TEXTURE_ONCE_PER_FRAME", a, |v| {
+    let a = *ON.get_or_init(|| crate::switch::on("SVX_TEXTURE_ONCE_PER_FRAME"));
+    crate::ab::flag("SVX_TEXTURE_ONCE_PER_FRAME", a, |v| {
         crate::switch::value_is_on(Some(std::ffi::OsStr::new(v)))
     })
 }
@@ -2046,7 +2046,7 @@ pub(crate) mod tests {
 
     #[test]
     fn single_page_write_in_bc7_mip_uploads_only_touched_block_rows() {
-        // mac: the dirty rows' path is behind `WINMAC_DIRTY_ROWS`.
+        // mac: the dirty rows' path is behind `SVX_DIRTY_ROWS`.
         ROWS_IN_TEST.set(true);
         let Some(_host) = host() else {
             return; // no host GPU here
@@ -2758,7 +2758,7 @@ pub(crate) mod tests {
     /// remapping a subresource reads and uploads the new bytes.
     #[test]
     fn tracked_refresh_skips_fallbacks_and_redundant_zero_uploads() {
-        // mac: the unmapped split's path is behind `WINMAC_UNMAPPED_SPLIT`.
+        // mac: the unmapped split's path is behind `SVX_UNMAPPED_SPLIT`.
         SPLIT_IN_TEST.set(true);
         let page = crate::watch::PAGE;
         let mut mem = PlaceholderPages::new(2);
@@ -2822,10 +2822,10 @@ pub(crate) mod tests {
     /// unmapped—then reads both pages once the tail is mapped.
     #[test]
     fn tracked_refresh_partial_subresource_reads_mapped_prefix_and_zeroes_tail() {
-        // mac: the unmapped split's path is behind `WINMAC_UNMAPPED_SPLIT`.
+        // mac: the unmapped split's path is behind `SVX_UNMAPPED_SPLIT`.
         SPLIT_IN_TEST.set(true);
         // and the dirty rows' form of this test reads the rows of the page mapped alone
-        // (`WINMAC_DIRTY_ROWS`).
+        // (`SVX_DIRTY_ROWS`).
         ROWS_IN_TEST.set(true);
         let page = crate::watch::PAGE;
         let mut mem = PlaceholderPages::new(2);

@@ -12,7 +12,7 @@
 /tests/fixtures/*/target/
 
 # Local configuration (contains paths to YOUR files)
-/winmac.toml
+/silvex.toml
 
 # Places people tend to drop data into. Keep data outside the repo instead.
 /game/
@@ -82,5 +82,5 @@ HANDOFF.md
 
 # Game logs and memory records from the Mac tools (bench-native.sh, memwatch.sh): they come from the game.
 /bench-logs/
-/WinMac.app/
+/Silvex.app/
 target/

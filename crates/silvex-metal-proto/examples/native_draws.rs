@@ -1,6 +1,6 @@
 //! End-to-end test of native draw lists under Wine: lists of
-//! `winmac_metal_proto::native::ListOp` (what the game records with
-//! `WINMAC_METAL_NATIVE_DRAWS=1`) encoded by `native::records` and run
+//! `silvex_metal_proto::native::ListOp` (what the game records with
+//! `SVX_METAL_NATIVE_DRAWS=1`) encoded by `native::records` and run
 //! through the Mac side over title memory (NoCopy), with textures and
 //! pipelines of the bridge's own (Metal source). The pixels are read back
 //! and checked from the CPU: render passes cut from targets, clears and
@@ -11,7 +11,7 @@
 //! use for the pass, `Cmd::UseTextures`) that an earlier pass of the list drew,
 //! and one that picks its heap entry by an index it reads at run time and
 //! declares nothing (bindless: the textures are the Mac side's to keep
-//! resident, `WINMAC_METAL_TEXTURE_RESIDENCY=1` for its residency set).
+//! resident, `SVX_METAL_TEXTURE_RESIDENCY=1` for its residency set).
 //!   native_draws.exe
 //! Built and run by tools/metal/writes/run.sh (`native_draws`).
 
@@ -28,8 +28,8 @@ fn main() {
 #[cfg(windows)]
 mod win {
     use std::time::Duration;
-    use winmac_metal_proto::native::{Draw, Env, Geometry, Heaps, ListOp, Scratch, records, scratch_needed};
-    use winmac_metal_proto::{Client, Raster, Record, RenderState, TextureUse, TextureView};
+    use silvex_metal_proto::native::{Draw, Env, Geometry, Heaps, ListOp, Scratch, records, scratch_needed};
+    use silvex_metal_proto::{Client, Raster, Record, RenderState, TextureUse, TextureView};
     use windows_sys::Win32::System::Memory::*;
 
     const T: Duration = Duration::from_secs(20);
@@ -84,7 +84,7 @@ mod win {
 #include <metal_stdlib>
 using namespace metal;
 struct V { float4 pos [[position]]; float4 color; };
-vertex V winmac_test_vs(uint vid [[vertex_id]], device const float4 *v [[buffer(6)]]) {
+vertex V silvex_test_vs(uint vid [[vertex_id]], device const float4 *v [[buffer(6)]]) {
     V o;
     o.pos = v[2 * vid];
     o.color = v[2 * vid + 1];
@@ -92,7 +92,7 @@ vertex V winmac_test_vs(uint vid [[vertex_id]], device const float4 *v [[buffer(
 }
 using Tri = metal::mesh<V, void, 3, 1, metal::topology::triangle>;
 // Group 0 draws the lower left half, group 1 the upper right one.
-[[mesh]] void winmac_test_mesh(Tri m, uint g [[threadgroup_position_in_grid]], uint t [[thread_index_in_threadgroup]]) {
+[[mesh]] void silvex_test_mesh(Tri m, uint g [[threadgroup_position_in_grid]], uint t [[thread_index_in_threadgroup]]) {
     if (t == 0) {
         float s = g == 0 ? 1.0 : -1.0;
         V a;
@@ -108,19 +108,19 @@ struct Top { device const float4 *pixel; };
 // What Metal Shader Converter's descriptor heap holds for a texture: its
 // gpuResourceID in the second word.
 struct Entry { ulong va; texture2d<float> tex; ulong meta; };
-fragment float4 winmac_test_fs_tex(V in [[stage_in]], device const Entry *heap [[buffer(0)]]) {
+fragment float4 silvex_test_fs_tex(V in [[stage_in]], device const Entry *heap [[buffer(0)]]) {
     constexpr sampler s(filter::nearest, address::clamp_to_edge);
     return heap[0].tex.sample(s, in.pos.xy / 64.0);
 }
 struct TopIndex { device const float4 *pixel; uint index; };
 // The texture is whichever entry the index names: nothing tells the host
 // which, so nothing declares it.
-fragment float4 winmac_test_fs_dyn(V in [[stage_in]], device const Entry *heap [[buffer(0)]], device const TopIndex &top [[buffer(2)]]) {
+fragment float4 silvex_test_fs_dyn(V in [[stage_in]], device const Entry *heap [[buffer(0)]], device const TopIndex &top [[buffer(2)]]) {
     constexpr sampler s(filter::nearest, address::clamp_to_edge);
     return heap[top.index].tex.sample(s, in.pos.xy / 64.0);
 }
-fragment float4 winmac_test_fs_top(V in [[stage_in]], device const Top &top [[buffer(2)]]) { return top.pixel[0]; }
-fragment float4 winmac_test_fs(V in [[stage_in]]) { return in.color; }
+fragment float4 silvex_test_fs_top(V in [[stage_in]], device const Top &top [[buffer(2)]]) { return top.pixel[0]; }
+fragment float4 silvex_test_fs(V in [[stage_in]]) { return in.color; }
 "#;
 
     pub fn main() -> i32 {
@@ -259,11 +259,11 @@ fragment float4 winmac_test_fs(V in [[stage_in]]) { return in.color; }
         r.c.push(&Record::make_texture(COLOR, RGBA8, SIDE, SIDE));
         r.c.push(&Record::make_texture(OTHER, RGBA8, SIDE, SIDE));
         r.c.push(&Record::make_library_source(1, SHADERS));
-        r.c.push(&Record::make_render_source(FROM_TOP, 1, &[RGBA8], 0, "winmac_test_vs", "winmac_test_fs_top"));
-        r.c.push(&Record::make_render_source(FROM_VERTEX, 1, &[RGBA8], 0, "winmac_test_vs", "winmac_test_fs"));
-        r.c.push(&Record::make_render_source_as(MESH, 1, true, &[RGBA8], 0, "winmac_test_mesh", "winmac_test_fs"));
-        r.c.push(&Record::make_render_source(TEXTURED, 1, &[RGBA8], 0, "winmac_test_vs", "winmac_test_fs_tex"));
-        r.c.push(&Record::make_render_source(DYNAMIC, 1, &[RGBA8], 0, "winmac_test_vs", "winmac_test_fs_dyn"));
+        r.c.push(&Record::make_render_source(FROM_TOP, 1, &[RGBA8], 0, "silvex_test_vs", "silvex_test_fs_top"));
+        r.c.push(&Record::make_render_source(FROM_VERTEX, 1, &[RGBA8], 0, "silvex_test_vs", "silvex_test_fs"));
+        r.c.push(&Record::make_render_source_as(MESH, 1, true, &[RGBA8], 0, "silvex_test_mesh", "silvex_test_fs"));
+        r.c.push(&Record::make_render_source(TEXTURED, 1, &[RGBA8], 0, "silvex_test_vs", "silvex_test_fs_tex"));
+        r.c.push(&Record::make_render_source(DYNAMIC, 1, &[RGBA8], 0, "silvex_test_vs", "silvex_test_fs_dyn"));
         // SAFETY: inside the committed memory, aligned.
         unsafe {
             (mem.add(TOP) as *mut u64).write(r.gpu_at(PIXEL));

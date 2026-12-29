@@ -12,8 +12,8 @@ use std::ops::Range;
 use std::path::Path;
 
 use memchr::memmem;
-use winmac_game::{sgd5, shaderpack};
-use winmac_shader::Container;
+use silvex_game::{sgd5, shaderpack};
+use silvex_shader::Container;
 
 use crate::shader::MAX_FILE;
 
@@ -293,7 +293,7 @@ mod tests {
     fn packed_records_precede_raw_and_can_stop_both_scan_paths() -> io::Result<()> {
         let nonce = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
         let path = std::env::temp_dir().join(format!(
-            "winmac-discovery-mixed-{}-{nonce}",
+            "silvex-discovery-mixed-{}-{nonce}",
             std::process::id()
         ));
         for padding in [0, BLOCK] {
@@ -347,7 +347,7 @@ mod tests {
     fn visit_with_total_reports_before_emit() -> io::Result<()> {
         let nonce = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
         let path = std::env::temp_dir().join(format!(
-            "winmac-discovery-total-{}-{nonce}",
+            "silvex-discovery-total-{}-{nonce}",
             std::process::id()
         ));
         for padding in [0, BLOCK] {

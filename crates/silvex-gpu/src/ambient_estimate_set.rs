@@ -1,5 +1,5 @@
 //! What the estimated stand-in for ray-traced indirect light
-//! (`crate::ambient_estimate`, `WINMAC_AMBIENT=estimate`) is told by its
+//! (`crate::ambient_estimate`, `SVX_AMBIENT=estimate`) is told by its
 //! switches, which of the title's programs it follows, its passes' shader
 //! and constants, and the same arithmetic on the CPU to test against.
 //! Plain std, so its tests run everywhere.
@@ -7,7 +7,7 @@
 // Used by `crate::ambient_estimate`, which is only built for Windows.
 #![cfg_attr(not(windows), allow(dead_code))]
 
-/// The share of the estimate `WINMAC_AMBIENT`'s value asks for, if it
+/// The share of the estimate `SVX_AMBIENT`'s value asks for, if it
 /// asks for the estimate: `estimate` (all of it) or `estimate:<share>`. A
 /// share that is not a number above 0 counts as 1. Any other value is the
 /// constant stand-in's (`crate::ambient_set::is_on`), which this leaves as
@@ -22,7 +22,7 @@ pub(crate) fn share(value: Option<&str>) -> Option<f32> {
     Some(share.filter(|s: &f32| s.is_finite() && *s > 0.0).unwrap_or(1.0))
 }
 
-/// `WINMAC_AMBIENT_LEFT=<multiple>`: how much of what the title's resolve
+/// `SVX_AMBIENT_LEFT=<multiple>`: how much of what the title's resolve
 /// left in the light image counts, as a multiple of the estimate's
 /// luminance there; the written light is the larger of the two. 0 (the
 /// default here): nothing of it, the estimate replaces the image, as the
@@ -46,7 +46,7 @@ pub(crate) fn left(value: Option<&str>) -> f32 {
 /// the points' mean there.
 pub(crate) const MIX: [f32; 4] = [0.2, 1.2, 0.2, 2.5];
 
-/// `WINMAC_AMBIENT_MIX=<mean part>,<turn>,<least>,<most>`: [`MIX`] with
+/// `SVX_AMBIENT_MIX=<mean part>,<turn>,<least>,<most>`: [`MIX`] with
 /// the values given in their places (one left out or unreadable keeps its
 /// default; the mean part is held to 0..1, the others to 0 and above, the
 /// most to no less than the least).
@@ -69,7 +69,7 @@ pub(crate) fn mix(value: Option<&str>) -> [f32; 4] {
 }
 
 /// The parts of the estimate the probe leaves out in turn
-/// (`WINMAC_AMBIENT_PROBE`), by step: bits of what is not recorded, and
+/// (`SVX_AMBIENT_PROBE`), by step: bits of what is not recorded, and
 /// what the frame line calls the step.
 pub(crate) const NO_GATHER: u8 = 1;
 pub(crate) const NO_SHADE: u8 = 2;
@@ -86,7 +86,7 @@ pub(crate) const PROBE: [(u8, &str); 7] = [
     (NO_GATHER | NO_HOLD | NO_KEEP | NO_RAISE, "every pass"),
 ];
 
-/// `WINMAC_AMBIENT_PROBE=<n>`: how many frame lines each step of the probe
+/// `SVX_AMBIENT_PROBE=<n>`: how many frame lines each step of the probe
 /// lasts (a whole number above 0; unset, 0 or unreadable: no probe).
 ///
 /// To find which of the estimate's passes costs GPU time in a scene, in one
@@ -103,10 +103,10 @@ pub(crate) fn probe_step(lines: u64, each: u32) -> usize {
     (lines / u64::from(each.max(1)) % PROBE.len() as u64) as usize
 }
 
-/// What `WINMAC_AMBIENT_FLOOR` is when unset.
+/// What `SVX_AMBIENT_FLOOR` is when unset.
 pub(crate) const FLOOR: f32 = 0.3;
 
-/// `WINMAC_AMBIENT_FLOOR=<share>`: the least any texel gets, as a share of
+/// `SVX_AMBIENT_FLOOR=<share>`: the least any texel gets, as a share of
 /// the constant stand-in's light (`crate::ambient`: by default the light
 /// that follows the sky dome, `gain * mean^power + least`). The share cuts
 /// the sky's part; the formula's least level, the night's, is kept whole.
@@ -127,7 +127,7 @@ pub(crate) fn floor(value: Option<&str>) -> f32 {
         .unwrap_or(FLOOR)
 }
 
-/// `WINMAC_AMBIENT_REFLECT_FLOOR=<part>`: the least a reflection holds, as
+/// `SVX_AMBIENT_REFLECT_FLOOR=<part>`: the least a reflection holds, as
 /// a part of the light around the point seen there: the same light the
 /// hold's cap is a part of (the `HOLD` pass of [`SOURCE`]: the points' light
 /// there with the slow mean's part, times the estimate's share, or the
@@ -135,7 +135,7 @@ pub(crate) fn floor(value: Option<&str>) -> f32 {
 /// hold only caps. A reflection darker than that is replaced by it, in the
 /// colour of that light, as the constant stand-in's least (`crate::ambient`,
 /// the file's tenth number) does; one brighter is left as it is. It rides
-/// on the hold: nothing with `WINMAC_AMBIENT_REFLECT=0`.
+/// on the hold: nothing with `SVX_AMBIENT_REFLECT=0`.
 ///
 /// Without rays the title's reflection image is 0 almost everywhere indoors
 /// (the cell, capture 01:50 in `notes/black-objects.md`: 93% of the frame).
@@ -209,7 +209,7 @@ pub(crate) const HOLDS_FLOAT_REFLECTIONS: u8 = 32;
 pub(crate) const MARKS_WATER_REFLECTIONS: u8 = 64;
 pub(crate) const MARKS_ALPHA_REFLECTIONS: u8 = 128;
 
-/// `WINMAC_AMBIENT_AIR=<multiple>`: the most the air scatters, as a
+/// `SVX_AMBIENT_AIR=<multiple>`: the most the air scatters, as a
 /// multiple of the light around; unset or 0: what the title has.
 ///
 /// The air of a room is lit by the same probes: without rays they hold the
@@ -285,7 +285,7 @@ pub(crate) const FOLLOW: f32 = 0.04;
 /// constant in milliseconds; the factor of a change (either way) that is
 /// taken at once, as a new room is (0: none); and for how many seconds
 /// after such a jump what the title's resolve left counts for no more than
-/// the estimate, rising back to `WINMAC_AMBIENT_LEFT` times it by the end
+/// the estimate, rising back to `SVX_AMBIENT_LEFT` times it by the end
 /// (0: no such time; nothing while that multiple is 0).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Settle {
@@ -294,12 +294,12 @@ pub(crate) struct Settle {
     pub(crate) fresh: f32,
 }
 
-/// What `WINMAC_AMBIENT_SETTLE` is when unset: by the clock (rooms
+/// What `SVX_AMBIENT_SETTLE` is when unset: by the clock (rooms
 /// stopped being too bright or too dark for seconds after walking in). At this line's frame rates the slow mean
 /// then goes most of the way in one frame.
 const SETTLE_UNSET: &str = "250,3";
 
-/// `WINMAC_AMBIENT_SETTLE=<time constant in ms>[,<jump factor>[,<fresh
+/// `SVX_AMBIENT_SETTLE=<time constant in ms>[,<jump factor>[,<fresh
 /// seconds>]]` (jump 3 and fresh 0 when left out); unset: 250,3. 0: `None`,
 /// the slow mean goes [`FOLLOW`] of the way a frame whatever the frame
 /// rate.
@@ -999,7 +999,7 @@ pub(crate) fn start_line(
     let floored = if floor > 0.0 {
         format!(
             "no texel gets less than the floor, {floor} of the constant stand-in's light \
-             (WINMAC_AMBIENT_FLOOR)"
+             (SVX_AMBIENT_FLOOR)"
         )
     } else {
         "no floor under it".to_owned()
@@ -1011,13 +1011,13 @@ pub(crate) fn start_line(
         "what the title's resolve left is replaced".to_owned()
     };
     let air = if air > 0.0 {
-        format!("the air scatters no more than {air} times the light around (WINMAC_AMBIENT_AIR)")
+        format!("the air scatters no more than {air} times the light around (SVX_AMBIENT_AIR)")
     } else {
         "what the air scatters is left alone".to_owned()
     };
     let settles = match settle {
         Some(Settle { ms, jump, fresh }) => format!(
-            "the mean of the light around settles by the clock (WINMAC_AMBIENT_SETTLE: {ms} ms, a \
+            "the mean of the light around settles by the clock (SVX_AMBIENT_SETTLE: {ms} ms, a \
              change by more than {jump} times at once, {fresh} s fresh)"
         ),
         None => format!("the mean of the light around goes {FOLLOW} of the way a frame"),
@@ -1028,7 +1028,7 @@ pub(crate) fn start_line(
         "reflections left alone".to_owned()
     };
     format!(
-        "WINMAC_AMBIENT=estimate: the screen probes' indirect diffuse light is replaced by an \
+        "SVX_AMBIENT=estimate: the screen probes' indirect diffuse light is replaced by an \
          estimate from the light visible surfaces send out ({share} of it; {CX}x{CY} cells, \
          {PX}x{PY} points; a texel is {} the slow mean, turned {} by its normal, between {} and {} \
          times the mean around it), {shaded}; {floored}; {left}; {reflections}; {air}; {settles}",
@@ -1092,7 +1092,7 @@ pub(crate) fn frame_line(
     let [keeps, raises, airs, holds] = per_frame;
     let probe = match probe {
         Some(step) => format!(
-            "; probe (WINMAC_AMBIENT_PROBE) step {step} of {}: these frames were recorded without {}",
+            "; probe (SVX_AMBIENT_PROBE) step {step} of {}: these frames were recorded without {}",
             PROBE.len(),
             PROBE[step % PROBE.len()].1
         ),
@@ -1102,7 +1102,7 @@ pub(crate) fn frame_line(
         Some(Seen { mean: [r, g, b], floor: least_light, points: [mean, least, most], written, under }) => format!(
             "the light around (slow mean) is {r:.4} {g:.4} {b:.4}, luminance {:.4}; the picture's \
              {PX}x{PY} points hold a luminance of {mean:.4} on average (least {least:.4}, most \
-             {most:.4}); the floor (WINMAC_AMBIENT_FLOOR={floor}) is {:.4}, and {:.0}% of the points \
+             {most:.4}); the floor (SVX_AMBIENT_FLOOR={floor}) is {:.4}, and {:.0}% of the points \
              are under it; texels are written about {written:.4} (the share {share} of the \
              estimate, or the floor; the constant stand-in writes its level)",
             luminance([r, g, b]),
@@ -1115,7 +1115,7 @@ pub(crate) fn frame_line(
         ),
     };
     format!(
-        "ambient estimate (WINMAC_AMBIENT=estimate): {what}; {keeps:.1} keepings, {raises:.1} \
+        "ambient estimate (SVX_AMBIENT=estimate): {what}; {keeps:.1} keepings, {raises:.1} \
          raisings, {holds:.1} holds of reflections and {airs:.1} bounds of the air/frame{probe}"
     )
 }
@@ -1940,8 +1940,8 @@ mod tests {
     #[test]
     fn the_start_line_says_what_is_on() {
         let line = start_line(1.0, [1.0, 0.6, 0.1, 0.45], 0.0, 0.0, None, 0.5, MIX, 0.3);
-        assert!(line.contains("shaded from depth; no texel gets less than the floor, 0.3 of the constant stand-in's light (WINMAC_AMBIENT_FLOOR); what the title's"), "{line}");
-        assert!(line.starts_with("WINMAC_AMBIENT=estimate: "), "{line}");
+        assert!(line.contains("shaded from depth; no texel gets less than the floor, 0.3 of the constant stand-in's light (SVX_AMBIENT_FLOOR); what the title's"), "{line}");
+        assert!(line.starts_with("SVX_AMBIENT=estimate: "), "{line}");
         assert!(line.contains("(1 of it; 64x36 cells, 160x90 points; a texel is 0.2 the slow mean, turned 1.2 by its normal, between 0.2 and 2.5 times the mean around it), shaded from depth"), "{line}");
         assert!(line.contains("what the title's resolve left is replaced; reflections held to 0.5 of the light around; what the air scatters is left alone; "), "{line}");
         assert!(line.ends_with("the mean of the light around goes 0.04 of the way a frame"), "{line}");
@@ -1949,23 +1949,23 @@ mod tests {
         assert!(line.contains("not shaded; no floor under it; "), "{line}");
         assert!(line.contains("(0.5 of it;") && line.contains("not shaded"), "{line}");
         assert!(line.contains("counts up to 4 times it; reflections left alone; "), "{line}");
-        assert!(line.contains("the air scatters no more than 3 times the light around (WINMAC_AMBIENT_AIR); "), "{line}");
-        assert!(line.ends_with("settles by the clock (WINMAC_AMBIENT_SETTLE: 250 ms, a change by more than 3 times at once, 0 s fresh)"), "{line}");
+        assert!(line.contains("the air scatters no more than 3 times the light around (SVX_AMBIENT_AIR); "), "{line}");
+        assert!(line.ends_with("settles by the clock (SVX_AMBIENT_SETTLE: 250 ms, a change by more than 3 times at once, 0 s fresh)"), "{line}");
     }
 
     #[test]
     fn the_frame_line_says_what_the_estimate_is() {
         let seen = Seen { mean: [0.2, 0.1, 0.05], floor: [0.25; 3], points: [0.3, 0.01, 2.0], written: 0.31, under: 0.6 };
         let line = frame_line(0.5, 0.3, Some(seen), [1.0, 2.0, 0.0, 1.0], None);
-        assert!(line.starts_with("ambient estimate (WINMAC_AMBIENT=estimate): the light around (slow mean) is 0.2000 0.1000 0.0500, luminance 0.1177;"), "{line}");
+        assert!(line.starts_with("ambient estimate (SVX_AMBIENT=estimate): the light around (slow mean) is 0.2000 0.1000 0.0500, luminance 0.1177;"), "{line}");
         assert!(line.contains("160x90 points hold a luminance of 0.3000 on average (least 0.0100, most 2.0000)"), "{line}");
-        assert!(line.contains("the floor (WINMAC_AMBIENT_FLOOR=0.3) is 0.2500, and 60% of the points are under it; texels are written about 0.3100 (the share 0.5 of the estimate, or the floor;"), "{line}");
+        assert!(line.contains("the floor (SVX_AMBIENT_FLOOR=0.3) is 0.2500, and 60% of the points are under it; texels are written about 0.3100 (the share 0.5 of the estimate, or the floor;"), "{line}");
         assert!(line.ends_with("; 1.0 keepings, 2.0 raisings, 1.0 holds of reflections and 0.0 bounds of the air/frame"), "{line}");
         let line = frame_line(1.0, 0.3, None, [0.0; 4], None);
         assert!(line.contains("nothing kept yet: no dispatch of CS_CacheScreenSpaceRadiance seen"), "{line}");
         // With the probe, the line says what the frames above it lacked.
         let line = frame_line(0.5, 0.3, Some(seen), [1.0, 0.0, 0.0, 1.0], Some(5));
-        assert!(line.ends_with("bounds of the air/frame; probe (WINMAC_AMBIENT_PROBE) step 5 of 7: these frames were recorded without the raising with its gather (the title's own light image stays)"), "{line}");
+        assert!(line.ends_with("bounds of the air/frame; probe (SVX_AMBIENT_PROBE) step 5 of 7: these frames were recorded without the raising with its gather (the title's own light image stays)"), "{line}");
         // The points' luminance: mean, least and most, without what is no
         // number; what is written is the share of each or the floor.
         let points = [[1.0f32; 3], [3.0; 3], [f32::NAN, 0.0, 0.0], [2.0; 3]];

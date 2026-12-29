@@ -15,7 +15,7 @@ enum Mode {
 
 fn mode() -> Mode {
     static MODE: OnceLock<Mode> = OnceLock::new();
-    *MODE.get_or_init(|| match std::env::var("WINMAC_FRAME_BUDGET").as_deref() {
+    *MODE.get_or_init(|| match std::env::var("SVX_FRAME_BUDGET").as_deref() {
         Ok("observe") => Mode::Observe,
         Ok("adaptive") => Mode::Adaptive,
         _ => Mode::Off,
@@ -117,12 +117,12 @@ static CONTROL: Mutex<Control> = Mutex::new(Control {
     streak: 0,
 });
 
-/// Diagnostic: `WINMAC_FRAME_BUDGET_TOGGLE=<n>` flips the tier every `n`
+/// Diagnostic: `SVX_FRAME_BUDGET_TOGGLE=<n>` flips the tier every `n`
 /// temporal dispatches, for timing a size change in a fixed scene.
 fn toggle() -> u32 {
     static EVERY: OnceLock<u32> = OnceLock::new();
     *EVERY.get_or_init(|| {
-        std::env::var("WINMAC_FRAME_BUDGET_TOGGLE").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+        std::env::var("SVX_FRAME_BUDGET_TOGGLE").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
     })
 }
 

@@ -17,7 +17,7 @@ use std::ptr::NonNull;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-use winmac_metal_proto::{
+use silvex_metal_proto::{
     BOX_ENV, Cmd, Header, MAGIC, RING_OFFSET, Shared, VERSION, decode, root_params,
 };
 
@@ -31,7 +31,7 @@ pub extern "C" fn start() {
     // The queue hooks (`spy`): with the bridge (it orders against D3DMetal
     // through them) or for the counts alone.
     let hooks = std::env::var_os(BOX_ENV).is_some()
-        || std::env::var("WINMAC_METAL_SPY").is_ok_and(|v| v == "1");
+        || std::env::var("SVX_METAL_SPY").is_ok_and(|v| v == "1");
     if hooks
         && !std::env::args()
             .next()
@@ -40,7 +40,7 @@ pub extern "C" fn start() {
         // Early, before D3DMetal makes its queues: a command buffer of our
         // own shows the class to watch.
         let _ = std::thread::Builder::new()
-            .name("winmac-metal-spy-init".into())
+            .name("silvex-metal-spy-init".into())
             .spawn(|| {
                 objc2::rc::autoreleasepool(|_| {
                     let Some(device) = MTLCreateSystemDefaultDevice() else {
@@ -56,8 +56,8 @@ pub extern "C" fn start() {
                     }
                     // The texture probe (hybrid native draws, M3): samples of
                     // the classes D3DMetal makes its textures with. Also for
-                    // texture identity (`WINMAC_METAL_TEXTURES=1`).
-                    if std::env::var("WINMAC_METAL_SPY").is_ok_and(|v| v == "1")
+                    // texture identity (`SVX_METAL_TEXTURES=1`).
+                    if std::env::var("SVX_METAL_SPY").is_ok_and(|v| v == "1")
                         || crate::identity::enabled()
                     {
                         let heap_desc = objc2_metal::MTLHeapDescriptor::new();
@@ -97,7 +97,7 @@ pub extern "C" fn start() {
         return;
     }
     let _ = std::thread::Builder::new()
-        .name("winmac-metal".into())
+        .name("silvex-metal".into())
         .spawn(move || watch(path.into()));
 }
 
@@ -160,7 +160,7 @@ fn serve(shared: Shared) {
     shared.set_device(&device.name().to_string());
     crate::identity::serve(&shared);
     // The textures shaders reach through heap entries stay resident through
-    // a set on the queue (`WINMAC_METAL_TEXTURE_RESIDENCY=1`).
+    // a set on the queue (`SVX_METAL_TEXTURE_RESIDENCY=1`).
     crate::residency::attach(&device, &queue, crate::identity::resident_textures);
     let mut s = Server {
         device,
@@ -180,13 +180,13 @@ fn serve(shared: Shared) {
             Some(e) => e,
             None => return,
         },
-        barrier: match std::env::var("WINMAC_METAL_BARRIER").as_deref() {
+        barrier: match std::env::var("SVX_METAL_BARRIER").as_deref() {
             Ok("encoder") => BarrierKind::Encoder,
             Ok("concurrent") => BarrierKind::Concurrent,
             _ => BarrierKind::Scope,
         },
         resident: Vec::new(),
-        untracked: std::env::var("WINMAC_METAL_UNTRACKED").is_ok_and(|v| v == "1"),
+        untracked: std::env::var("SVX_METAL_UNTRACKED").is_ok_and(|v| v == "1"),
         jobs: None,
         done: None,
         pending: HashSet::new(),
@@ -258,7 +258,7 @@ struct Server {
     /// DXGI formats seen without a Metal match (each logged once).
     unknown_formats: HashSet<u32>,
     /// Render pipelines waiting for their stages' conversions.
-    parked: Vec<(Box<winmac_metal_proto::RenderDesc>, u64)>,
+    parked: Vec<(Box<silvex_metal_proto::RenderDesc>, u64)>,
     /// The command buffer being recorded, with its compute encoder.
     open: Option<(CommandBuffer, Option<Encoder>)>,
     /// Ours, which D3DMetal's queue waits for ([`Cmd::BeforeD3D`]).
@@ -266,7 +266,7 @@ struct Server {
     barrier: BarrierKind,
     /// Buffers made resident in every encoder ([`Cmd::Resident`]).
     resident: Vec<u32>,
-    /// Buffers made untracked (`WINMAC_METAL_UNTRACKED=1`; being measured).
+    /// Buffers made untracked (`SVX_METAL_UNTRACKED=1`; being measured).
     untracked: bool,
     /// DXIL conversions, off this thread ([`Server::convert`]).
     jobs: Option<mpsc::Sender<(Job, u64)>>,
@@ -283,7 +283,7 @@ struct Server {
     /// The indirect clamp kernel (`crate::indirect::CLAMP`), compiled the
     /// first time a record comes (`None` inside: Metal refused it).
     clamp: Option<Option<Pipeline>>,
-    /// The same for runs of calls (`winmac_clamp_indirect_run`).
+    /// The same for runs of calls (`silvex_clamp_indirect_run`).
     clamp_run: Option<Option<Pipeline>>,
     /// Converted compute pipelines' threadgroup sizes: what a dispatch
     /// asking for none (`threads` all 0) runs per group.
@@ -334,7 +334,7 @@ unsafe impl<T> Send for SendBox<T> {}
 /// the ring's thread would fill the ring and stall the title.
 const CONVERTERS: usize = 2;
 
-/// How [`Cmd::Barrier`] is carried out (`WINMAC_METAL_BARRIER`; being measured).
+/// How [`Cmd::Barrier`] is carried out (`SVX_METAL_BARRIER`; being measured).
 #[derive(Clone, Copy, Debug)]
 enum BarrierKind {
     /// `memoryBarrierWithScope` in a serial encoder.
@@ -369,7 +369,7 @@ impl Server {
         &self,
         shared: &Shared,
         enc: &ProtocolObject<dyn MTLRenderCommandEncoder>,
-        buffers: winmac_metal_proto::Bindings<'_>,
+        buffers: silvex_metal_proto::Bindings<'_>,
     ) -> bool {
         for b in buffers.iter() {
             let Some(buf) = self.buffers.get(&b.buffer) else {
@@ -382,7 +382,7 @@ impl Server {
                 // The converter's fragment stages read the same heap, sampler
                 // and top-level argument buffers (indices 0 to 2); the vertex
                 // stage's draw arguments and stage-in buffers are its own.
-                if b.index < winmac_metal_proto::native::SHARED_BIND_POINTS {
+                if b.index < silvex_metal_proto::native::SHARED_BIND_POINTS {
                     enc.setFragmentBuffer_offset_atIndex(Some(buf), b.offset as usize, b.index as usize);
                 }
             }
@@ -392,7 +392,7 @@ impl Server {
 
     /// Bridge texture `id`: one the bridge made ([`Cmd::MakeTexture`]), or a
     /// title texture or view of one that the identity probe kept
-    /// (`WINMAC_METAL_TEXTURES=1`, [`crate::identity`]).
+    /// (`SVX_METAL_TEXTURES=1`, [`crate::identity`]).
     fn texture(&self, id: u32) -> Option<crate::pass::Texture> {
         self.textures.get(&id).cloned().or_else(|| crate::identity::texture(id))
     }
@@ -402,14 +402,14 @@ impl Server {
     /// as a dispatch right after would). A texture neither table knows is
     /// skipped: its draw reads whatever the GPU finds, so each is counted
     /// and the first few named.
-    fn use_textures(&mut self, shared: &Shared, textures: winmac_metal_proto::TextureUses<'_>) {
+    fn use_textures(&mut self, shared: &Shared, textures: silvex_metal_proto::TextureUses<'_>) {
         static UNKNOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let found: Vec<(crate::pass::Texture, bool)> = textures
             .iter()
             .filter_map(|u| {
                 let t = self.texture(u.texture);
                 if t.is_none() && UNKNOWN.fetch_add(1, Ordering::Relaxed) < 8 {
-                    eprintln!("winmac-metal: a draw or dispatch uses unknown texture {}", u.texture);
+                    eprintln!("silvex-metal: a draw or dispatch uses unknown texture {}", u.texture);
                 }
                 t.map(|t| (t, u.write))
             })
@@ -457,7 +457,7 @@ impl Server {
         &self,
         shared: &Shared,
         enc: &ProtocolObject<dyn MTLRenderCommandEncoder>,
-        buffers: winmac_metal_proto::Bindings<'_>,
+        buffers: silvex_metal_proto::Bindings<'_>,
     ) -> bool {
         for b in buffers.iter() {
             let Some(buf) = self.buffers.get(&b.buffer) else {
@@ -468,7 +468,7 @@ impl Server {
             unsafe {
                 enc.setObjectBuffer_offset_atIndex(Some(buf), b.offset as usize, b.index as usize);
                 enc.setMeshBuffer_offset_atIndex(Some(buf), b.offset as usize, b.index as usize);
-                if b.index < winmac_metal_proto::native::SHARED_BIND_POINTS {
+                if b.index < silvex_metal_proto::native::SHARED_BIND_POINTS {
                     enc.setFragmentBuffer_offset_atIndex(Some(buf), b.offset as usize, b.index as usize);
                 }
             }
@@ -526,9 +526,9 @@ impl Server {
     /// Bottom-of-pipe value writes (`Cmd::WriteValues`, BINDING_SYNC §2.3):
     /// a blit encoder after the work so far copies each value from a small
     /// staging buffer into its buffer, in order. Buffers are hazard-tracked
-    /// (unless `WINMAC_METAL_UNTRACKED`), so Metal runs the copies after the
+    /// (unless `SVX_METAL_UNTRACKED`), so Metal runs the copies after the
     /// encoders before that write the same buffers.
-    fn write_values(&mut self, shared: &Shared, writes: winmac_metal_proto::ValueWrites<'_>) {
+    fn write_values(&mut self, shared: &Shared, writes: silvex_metal_proto::ValueWrites<'_>) {
         if writes.is_empty() {
             return;
         }
@@ -590,11 +590,11 @@ impl Server {
     /// ranges (the title's moves) go through a private staging buffer, as
     /// Metal does not define overlapping copies. Hazard tracking orders the
     /// encoders after the ones before them, as for value writes.
-    fn copy_buffers(&mut self, shared: &Shared, copies: winmac_metal_proto::BufferCopies<'_>) {
+    fn copy_buffers(&mut self, shared: &Shared, copies: silvex_metal_proto::BufferCopies<'_>) {
         if copies.is_empty() {
             return;
         }
-        let aligned = |c: &winmac_metal_proto::BufferCopy| {
+        let aligned = |c: &silvex_metal_proto::BufferCopy| {
             [c.src_offset, c.dst_offset, c.len]
                 .iter()
                 .all(|v| v.is_multiple_of(4))
@@ -752,9 +752,9 @@ impl Server {
         &mut self,
         shared: &Shared,
         [kind, stride, records, widest]: [u32; 4],
-        args: winmac_metal_proto::Binding,
-        count: Option<winmac_metal_proto::Binding>,
-        dest: winmac_metal_proto::Binding,
+        args: silvex_metal_proto::Binding,
+        count: Option<silvex_metal_proto::Binding>,
+        dest: silvex_metal_proto::Binding,
     ) {
         if records == 0 {
             return;
@@ -765,7 +765,7 @@ impl Server {
         }
         let size = [16u64, 20, 12, 12][kind as usize];
         let len = u64::from(stride) * u64::from(records - 1) + size;
-        let get = |b: winmac_metal_proto::Binding, len: u64| {
+        let get = |b: silvex_metal_proto::Binding, len: u64| {
             self.buffers
                 .get(&b.buffer)
                 .filter(|buf| b.offset + len <= buf.length() as u64)
@@ -786,7 +786,7 @@ impl Server {
             None => None,
         };
         if self.clamp.is_none() {
-            let made = crate::indirect::compile(&self.device, crate::indirect::CLAMP, "winmac_clamp_indirect");
+            let made = crate::indirect::compile(&self.device, crate::indirect::CLAMP, "silvex_clamp_indirect");
             if let Err(e) = &made {
                 shared.fail(&format!("indirect clamp kernel: {e}"));
             }
@@ -849,7 +849,7 @@ impl Server {
     /// (`Cmd::ClampIndirectRun`): a table of the records' and their clamped
     /// copies' GPU addresses, the buffers they lie in made resident, then a
     /// buffer barrier as for [`Self::clamp_indirect`].
-    fn clamp_indirect_run(&mut self, shared: &Shared, widest: u32, calls: winmac_metal_proto::IndirectCalls<'_>) {
+    fn clamp_indirect_run(&mut self, shared: &Shared, widest: u32, calls: silvex_metal_proto::IndirectCalls<'_>) {
         if calls.is_empty() {
             return;
         }
@@ -861,7 +861,7 @@ impl Server {
                 return;
             }
             let size = [16u64, 20, 12, 12][c.kind as usize];
-            let mut at = |b: winmac_metal_proto::Binding| {
+            let mut at = |b: silvex_metal_proto::Binding| {
                 let buf = self.buffers.get(&b.buffer).filter(|x| b.offset + size <= x.length() as u64)?;
                 if !used.iter().any(|u| Retained::as_ptr(u) == Retained::as_ptr(buf)) {
                     used.push(buf.clone());
@@ -875,7 +875,7 @@ impl Server {
             table.push(crate::indirect::Entry { args, dest, kind: c.kind, pad: 0 });
         }
         if self.clamp_run.is_none() {
-            let made = crate::indirect::compile(&self.device, crate::indirect::CLAMP, "winmac_clamp_indirect_run");
+            let made = crate::indirect::compile(&self.device, crate::indirect::CLAMP, "silvex_clamp_indirect_run");
             if let Err(e) = &made {
                 shared.fail(&format!("indirect run clamp kernel: {e}"));
             }
@@ -927,8 +927,8 @@ impl Server {
                 .newLibraryWithSource_options_error(&NSString::from_str(BYTE_COPY), None)
                 .map_err(|e| e.localizedDescription().to_string())
                 .and_then(|lib| {
-                    lib.newFunctionWithName(&NSString::from_str("winmac_copy_bytes"))
-                        .ok_or_else(|| "no winmac_copy_bytes".to_string())
+                    lib.newFunctionWithName(&NSString::from_str("silvex_copy_bytes"))
+                        .ok_or_else(|| "no silvex_copy_bytes".to_string())
                 })
                 .and_then(|f| {
                     self.device
@@ -1002,7 +1002,7 @@ impl Server {
                 let (queue, done_tx, device) =
                     (queue.clone(), done_tx.clone(), SendBox(self.device.clone()));
                 let _ = std::thread::Builder::new()
-                    .name(format!("winmac-msc-{k}"))
+                    .name(format!("silvex-msc-{k}"))
                     .spawn(move || {
                         let device = device;
                         // Below the title's threads: conversions only fill
@@ -1039,7 +1039,7 @@ impl Server {
     }
 
     /// Makes render pipeline `desc` from its stage functions and answers.
-    fn make_render(&mut self, desc: &winmac_metal_proto::RenderDesc, reply: u64) {
+    fn make_render(&mut self, desc: &silvex_metal_proto::RenderDesc, reply: u64) {
         let fragment = (desc.fragment != 0).then(|| self.functions.get(&desc.fragment));
         let gs = if desc.geometry {
             self.functions.get(&desc.gs)
@@ -1066,13 +1066,13 @@ impl Server {
                     && self.unknown_formats.insert(f)
                 {
                     eprintln!(
-                        "winmac-metal: no Metal format for DXGI format {f} (render pipelines with it refused)"
+                        "silvex-metal: no Metal format for DXGI format {f} (render pipelines with it refused)"
                     );
                 }
                 if let crate::render::Refused::Metal(why) = &r {
                     static ONCE: std::sync::Once = std::sync::Once::new();
                     ONCE.call_once(|| {
-                        eprintln!("winmac-metal: first render pipeline Metal refused: {why}")
+                        eprintln!("silvex-metal: first render pipeline Metal refused: {why}")
                     });
                 }
                 r.code()
@@ -1189,8 +1189,8 @@ impl Server {
                     // SAFETY: the PE side's 8-byte reply word, 8-aligned.
                     && unsafe { &*(reply as *const std::sync::atomic::AtomicU64) }
                         .compare_exchange(
-                            winmac_metal_proto::LIFT_WAITING,
-                            winmac_metal_proto::LIFT_TAKEN,
+                            silvex_metal_proto::LIFT_WAITING,
+                            silvex_metal_proto::LIFT_TAKEN,
                             std::sync::atomic::Ordering::AcqRel,
                             std::sync::atomic::Ordering::Acquire,
                         )
@@ -1198,7 +1198,7 @@ impl Server {
                 let made = if taken {
                     let (m, how) = crate::lift::with_read_write(addr, len, || self.make_buffer(addr, len));
                     eprintln!(
-                        "winmac-metal: NoCopy {len:#x} bytes at {addr:#x} with the write watch lifted: {} ({how:?})",
+                        "silvex-metal: NoCopy {len:#x} bytes at {addr:#x} with the write watch lifted: {} ({how:?})",
                         if m.is_some() { "made" } else { "refused" }
                     );
                     m
@@ -1217,7 +1217,7 @@ impl Server {
                     None => {
                         let why = describe_range(addr, len);
                         eprintln!(
-                            "winmac-metal: NoCopy buffer refused: {len:#x} bytes at {addr:#x}: {why}"
+                            "silvex-metal: NoCopy buffer refused: {len:#x} bytes at {addr:#x}: {why}"
                         );
                         shared.fail(&format!(
                             "newBufferWithBytesNoCopy refused {len:#x} bytes at {addr:#x}: {why}"
@@ -1239,8 +1239,8 @@ impl Server {
                 let job = Job {
                     id,
                     stage,
-                    emulation: flags & winmac_metal_proto::FLAG_EMULATION != 0,
-                    flags: flags & !winmac_metal_proto::FLAG_EMULATION,
+                    emulation: flags & silvex_metal_proto::FLAG_EMULATION != 0,
+                    flags: flags & !silvex_metal_proto::FLAG_EMULATION,
                     params: params.to_vec(),
                     samplers: samplers.to_vec(),
                     inputs: inputs
@@ -1275,7 +1275,7 @@ impl Server {
                 slices,
                 reply,
             } => {
-                let id = crate::identity::make_view(self.texture(texture), &winmac_metal_proto::TextureView {
+                let id = crate::identity::make_view(self.texture(texture), &silvex_metal_proto::TextureView {
                     view,
                     texture,
                     texture_type,
@@ -1840,7 +1840,7 @@ impl Server {
                 if let Err(e) = &made {
                     static LOGGED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
                     if LOGGED.fetch_add(1, Ordering::Relaxed) < 8 {
-                        eprintln!("winmac-metal: a static sampler table not made: {e}");
+                        eprintln!("silvex-metal: a static sampler table not made: {e}");
                     }
                 }
                 if reply != 0 {
@@ -1853,7 +1853,7 @@ impl Server {
                 if let Err(e) = &made {
                     static LOGGED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
                     if LOGGED.fetch_add(1, Ordering::Relaxed) < 8 {
-                        eprintln!("winmac-metal: depth and stencil state {id} not made: {e}");
+                        eprintln!("silvex-metal: depth and stencil state {id} not made: {e}");
                     }
                 }
                 if reply != 0 {
@@ -1897,7 +1897,7 @@ const BYTE_COPY: &str = r#"
 #include <metal_stdlib>
 using namespace metal;
 struct Copy { ulong src; ulong dst; ulong len; };
-kernel void winmac_copy_bytes(device const uchar *src [[buffer(0)]],
+kernel void silvex_copy_bytes(device const uchar *src [[buffer(0)]],
                                device uchar *dst [[buffer(1)]],
                                constant Copy &c [[buffer(2)]],
                                uint i [[thread_position_in_grid]]) {
@@ -1934,8 +1934,8 @@ fn make_compute(device: &ProtocolObject<dyn MTLDevice>, job: &Job) -> Result<Mad
         .map_err(|e| format!("converted metallib: {}", e.localizedDescription()))?;
     let f = lib
         .newFunctionWithName(&NSString::from_str(crate::msc::ENTRY))
-        .ok_or("no winmac_main in the converted metallib")?;
-    if job.stage != winmac_metal_proto::STAGE_COMPUTE {
+        .ok_or("no silvex_main in the converted metallib")?;
+    if job.stage != silvex_metal_proto::STAGE_COMPUTE {
         // A vertex stage's stage-in function, made from its own library.
         let stage_in = converted.stage_in.and_then(|bytes| {
             let lib = device

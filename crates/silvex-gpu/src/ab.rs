@@ -1,5 +1,5 @@
 //! mac: one switch flipped while the game runs
-//! (`WINMAC_AB=<SWITCH>[=<value B>]:<seconds>`, `notes/ab-toggle.md`), so
+//! (`SVX_AB=<SWITCH>[=<value B>]:<seconds>`, `notes/ab-toggle.md`), so
 //! that one run measures both sides of it in the same title mode. Off when
 //! unset: a switch then reads nothing here but one atomic load ([`side`]).
 //! Plain std, so its tests run everywhere.
@@ -8,7 +8,7 @@
 //! with `=<value B>` that value, read by the switch's own rule. The side
 //! flips at the present (`crate::queue`), after the submission left to the
 //! host GPU is finished, every `<seconds>` of wall time, from the first
-//! frame that ran `WINMAC_AB_AFTER` draws on the host (default 500, the
+//! frame that ran `SVX_AB_AFTER` draws on the host (default 500, the
 //! world's first frame as the frame recorder and the captures count it).
 //! A frame's lines (`ab=` on "held work this frame" and "title memory this
 //! frame", and the frame line) name the side its work ran on.
@@ -34,25 +34,25 @@ use std::sync::{Mutex, OnceLock};
 /// The switches a toggle may name, and `none`, which flips sides and
 /// changes nothing (the A/A check).
 pub(crate) const SWITCHES: [&str; 20] = [
-    "WINMAC_SYNC_EPOCH",
-    "WINMAC_FLUSH_OVERLAPPING",
-    "WINMAC_COPY_BACK_SPLIT",
-    "WINMAC_COPY_BACK_SPANS",
-    "WINMAC_PARALLEL_COPIES",
-    "WINMAC_TEXTURE_ONCE_PER_FRAME",
-    "WINMAC_UNMAPPED_SPLIT",
-    "WINMAC_DIRTY_ROWS",
-    "WINMAC_SNAPSHOT_SPANS",
-    "WINMAC_QUICK_SYNC",
-    "WINMAC_HEAP_SYNC_FAST",
-    "WINMAC_METAL_SYNC_SCRATCH",
-    "WINMAC_PLACED_AT_ONCE",
-    "WINMAC_BATCH_CLAMPS",
-    "WINMAC_DISPATCH_CLAMPS",
-    "WINMAC_DISPATCH_BATCH",
-    "WINMAC_COPY_ORDER",
-    "WINMAC_WIDENED_IN_PLACE",
-    "WINMAC_RAY_SKIP",
+    "SVX_SYNC_EPOCH",
+    "SVX_FLUSH_OVERLAPPING",
+    "SVX_COPY_BACK_SPLIT",
+    "SVX_COPY_BACK_SPANS",
+    "SVX_PARALLEL_COPIES",
+    "SVX_TEXTURE_ONCE_PER_FRAME",
+    "SVX_UNMAPPED_SPLIT",
+    "SVX_DIRTY_ROWS",
+    "SVX_SNAPSHOT_SPANS",
+    "SVX_QUICK_SYNC",
+    "SVX_HEAP_SYNC_FAST",
+    "SVX_METAL_SYNC_SCRATCH",
+    "SVX_PLACED_AT_ONCE",
+    "SVX_BATCH_CLAMPS",
+    "SVX_DISPATCH_CLAMPS",
+    "SVX_DISPATCH_BATCH",
+    "SVX_COPY_ORDER",
+    "SVX_WIDENED_IN_PLACE",
+    "SVX_RAY_SKIP",
     NOTHING,
 ];
 
@@ -62,44 +62,44 @@ pub(crate) const NOTHING: &str = "none";
 /// Switches asked for often that a toggle cannot flip, and why.
 const REFUSED: [(&str, &str); 7] = [
     (
-        "WINMAC_ASYNC_",
+        "SVX_ASYNC_",
         "the async set (cached by several dependents, a thread started once)",
     ),
     (
-        "WINMAC_FLIGHTS",
+        "SVX_FLIGHTS",
         "the async set (cached by several dependents, a thread started once)",
     ),
     (
-        "WINMAC_SHADER_OPT",
+        "SVX_SHADER_OPT",
         "it changes shader translation (separate runs, in blocks)",
     ),
     (
-        "WINMAC_UAV_SIZE_LEVEL0",
+        "SVX_UAV_SIZE_LEVEL0",
         "it changes shader translation (separate runs, in blocks)",
     ),
     (
-        "WINMAC_HALVES_",
+        "SVX_HALVES_",
         "it changes shader translation (separate runs, in blocks)",
     ),
     (
-        "WINMAC_BVH_",
+        "SVX_BVH_",
         "it changes shader translation (separate runs, in blocks)",
     ),
     (
-        "WINMAC_SHADER_CLEAN",
+        "SVX_SHADER_CLEAN",
         "it changes shader translation (separate runs, in blocks)",
     ),
 ];
 
 /// The draws a frame runs on the host from which flipping starts when
-/// `WINMAC_AB_AFTER` does not say: the world's first frame
+/// `SVX_AB_AFTER` does not say: the world's first frame
 /// (`crate::capture`, `replay::plain::WORLD_DRAWS`).
 const WORLD_DRAWS: u64 = 500;
 
-/// What `WINMAC_AB` asks for.
+/// What `SVX_AB` asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Spec {
-    /// The switch, with its `WINMAC_` prefix.
+    /// The switch, with its `SVX_` prefix.
     pub(crate) name: String,
     /// Side B's value (`=<value B>`), else the opposite of side A.
     pub(crate) value: Option<String>,
@@ -107,34 +107,34 @@ pub(crate) struct Spec {
     pub(crate) seconds: f64,
 }
 
-/// `WINMAC_AB`'s rule: `<SWITCH>[=<value B>]:<seconds>`; the `WINMAC_`
+/// `SVX_AB`'s rule: `<SWITCH>[=<value B>]:<seconds>`; the `SVX_`
 /// prefix may be left out, and the value may hold `:` (the seconds are
 /// after the last). The switch must be one of [`SWITCHES`].
 pub(crate) fn parse(text: &str) -> Result<Spec, String> {
     let text = text.trim();
     let (head, seconds) = text.rsplit_once(':').ok_or_else(|| {
-        format!("WINMAC_AB={text}: no seconds (WINMAC_AB=<SWITCH>[=<value B>]:<seconds>)")
+        format!("SVX_AB={text}: no seconds (SVX_AB=<SWITCH>[=<value B>]:<seconds>)")
     })?;
     let seconds: f64 = seconds
         .trim()
         .parse()
         .ok()
         .filter(|s: &f64| s.is_finite() && *s >= 0.5)
-        .ok_or_else(|| format!("WINMAC_AB={text}: the seconds must be a number of 0.5 or more"))?;
+        .ok_or_else(|| format!("SVX_AB={text}: the seconds must be a number of 0.5 or more"))?;
     let (name, value) = match head.split_once('=') {
         Some((name, value)) => (name.trim(), Some(value.trim().to_owned())),
         None => (head.trim(), None),
     };
     if name.is_empty() {
-        return Err(format!("WINMAC_AB={text}: no switch"));
+        return Err(format!("SVX_AB={text}: no switch"));
     }
-    let name = if name == NOTHING || name.starts_with("WINMAC_") {
+    let name = if name == NOTHING || name.starts_with("SVX_") {
         name.to_owned()
     } else {
-        format!("WINMAC_{name}")
+        format!("SVX_{name}")
     };
     if name == NOTHING && value.is_some() {
-        return Err(format!("WINMAC_AB={text}: `{NOTHING}` takes no value"));
+        return Err(format!("SVX_AB={text}: `{NOTHING}` takes no value"));
     }
     if !SWITCHES.contains(&name.as_str()) {
         let why = REFUSED
@@ -145,7 +145,7 @@ pub(crate) fn parse(text: &str) -> Result<Spec, String> {
                 |(_, why)| why,
             );
         return Err(format!(
-            "WINMAC_AB={text}: {name} cannot be flipped while the game runs: {why}; nothing flips \
+            "SVX_AB={text}: {name} cannot be flipped while the game runs: {why}; nothing flips \
              (accepted: {})",
             SWITCHES.join(", ")
         ));
@@ -157,7 +157,7 @@ pub(crate) fn parse(text: &str) -> Result<Spec, String> {
     })
 }
 
-/// `WINMAC_AB_AFTER`'s rule: a number of draws, else [`WORLD_DRAWS`].
+/// `SVX_AB_AFTER`'s rule: a number of draws, else [`WORLD_DRAWS`].
 fn after(value: Option<&str>) -> u64 {
     value
         .and_then(|v| v.trim().parse().ok())
@@ -229,7 +229,7 @@ fn toggle() -> Option<&'static Spec> {
     static TOGGLE: OnceLock<Option<Spec>> = OnceLock::new();
     TOGGLE
         .get_or_init(|| {
-            let text = std::env::var("WINMAC_AB")
+            let text = std::env::var("SVX_AB")
                 .ok()
                 .filter(|t| !t.trim().is_empty())?;
             match parse(&text) {
@@ -293,7 +293,7 @@ fn pick<T>(
 }
 
 /// Whether the toggle asked for names switch `name` (what is known only
-/// while a part is on, such as `WINMAC_RAY_SKIP`'s programs, is then
+/// while a part is on, such as `SVX_RAY_SKIP`'s programs, is then
 /// learnt for both sides).
 pub(crate) fn names(name: &str) -> bool {
     toggle().is_some_and(|t| t.name == name)
@@ -347,7 +347,7 @@ pub(crate) fn take_flip() -> bool {
     FLIPPED.load(Relaxed) && FLIPPED.swap(false, Relaxed)
 }
 
-/// mac (`WINMAC_LANDER=2`, the present sent ahead): whether `WINMAC_AB`
+/// mac (`SVX_LANDER=2`, the present sent ahead): whether `SVX_AB`
 /// toggles (its clock is the frame's: the present settles for it).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn on() -> bool {
@@ -379,17 +379,17 @@ pub(crate) fn present(
     let mut guard = RUN.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_none() {
         if let Some(why) = blocked(&spec.name, spec.value.as_deref()) {
-            tracing::error!("WINMAC_AB: {why}; nothing flips");
+            tracing::error!("SVX_AB: {why}; nothing flips");
             REFUSED_NOW.store(true, Relaxed);
             return;
         }
-        let after = after(std::env::var("WINMAC_AB_AFTER").ok().as_deref());
+        let after = after(std::env::var("SVX_AB_AFTER").ok().as_deref());
         let set = std::env::var(&spec.name).ok();
         tracing::info!(
             switch = spec.name,
             seconds = spec.seconds,
             after,
-            "WINMAC_AB: {} flips every {} s from the first frame of {after} draws or more: side A as the environment \
+            "SVX_AB: {} flips every {} s from the first frame of {after} draws or more: side A as the environment \
              sets it ({}), side B {}",
             spec.name,
             spec.seconds,
@@ -403,7 +403,7 @@ pub(crate) fn present(
             && spec.value.as_deref().map(str::trim) == set.as_deref().map(str::trim)
         {
             tracing::warn!(
-                "WINMAC_AB: side B's value is the one the environment sets: both sides are the same (an A/A run)"
+                "SVX_AB: side B's value is the one the environment sets: both sides are the same (an A/A run)"
             );
         }
         *guard = Some(Run {
@@ -423,7 +423,7 @@ pub(crate) fn present(
         tracing::info!(
             frame,
             draws,
-            "WINMAC_AB: started, side A for {} s",
+            "SVX_AB: started, side A for {} s",
             spec.seconds
         );
     }
@@ -435,7 +435,7 @@ pub(crate) fn present(
             frame,
             side,
             switch = spec.name,
-            "WINMAC_AB: the frames after this one run on side {side}"
+            "SVX_AB: the frames after this one run on side {side}"
         );
     }
 }
@@ -455,21 +455,21 @@ mod tests {
     #[test]
     fn a_toggle_names_a_switch_and_its_seconds() {
         assert_eq!(
-            parse("WINMAC_FLUSH_OVERLAPPING:10"),
-            Ok(spec("WINMAC_FLUSH_OVERLAPPING", None, 10.0))
+            parse("SVX_FLUSH_OVERLAPPING:10"),
+            Ok(spec("SVX_FLUSH_OVERLAPPING", None, 10.0))
         );
         assert_eq!(
             parse(" FLUSH_OVERLAPPING : 7.5 "),
-            Ok(spec("WINMAC_FLUSH_OVERLAPPING", None, 7.5)),
+            Ok(spec("SVX_FLUSH_OVERLAPPING", None, 7.5)),
             "prefix left out"
         );
         assert_eq!(
-            parse("WINMAC_PLACED_AT_ONCE=1:10"),
-            Ok(spec("WINMAC_PLACED_AT_ONCE", Some("1"), 10.0))
+            parse("SVX_PLACED_AT_ONCE=1:10"),
+            Ok(spec("SVX_PLACED_AT_ONCE", Some("1"), 10.0))
         );
         assert_eq!(
-            parse("WINMAC_COPY_ORDER=split:4096:12"),
-            Ok(spec("WINMAC_COPY_ORDER", Some("split:4096"), 12.0)),
+            parse("SVX_COPY_ORDER=split:4096:12"),
+            Ok(spec("SVX_COPY_ORDER", Some("split:4096"), 12.0)),
             "a value with a colon: the seconds are after the last"
         );
         assert_eq!(parse("none:10"), Ok(spec(NOTHING, None, 10.0)));
@@ -478,9 +478,9 @@ mod tests {
     #[test]
     fn a_toggle_without_seconds_or_switch_is_refused() {
         for bad in [
-            "WINMAC_FLUSH_OVERLAPPING",
-            "WINMAC_FLUSH_OVERLAPPING:",
-            "WINMAC_FLUSH_OVERLAPPING:x",
+            "SVX_FLUSH_OVERLAPPING",
+            "SVX_FLUSH_OVERLAPPING:",
+            "SVX_FLUSH_OVERLAPPING:x",
             ":10",
             "=1:10",
         ] {
@@ -488,7 +488,7 @@ mod tests {
         }
         for seconds in ["0", "0.2", "-3", "inf", "NaN"] {
             assert!(
-                parse(&format!("WINMAC_DIRTY_ROWS:{seconds}")).is_err(),
+                parse(&format!("SVX_DIRTY_ROWS:{seconds}")).is_err(),
                 "{seconds}"
             );
         }
@@ -500,19 +500,19 @@ mod tests {
         for name in SWITCHES {
             assert!(parse(&format!("{name}:10")).is_ok(), "{name}");
         }
-        let async_set = parse("WINMAC_ASYNC_SUBMIT:10").unwrap_err();
+        let async_set = parse("SVX_ASYNC_SUBMIT:10").unwrap_err();
         assert!(
             async_set.contains("async set") && async_set.contains("nothing flips"),
             "{async_set}"
         );
         let shaders = parse("SHADER_OPT=0:10").unwrap_err();
         assert!(shaders.contains("shader translation"), "{shaders}");
-        let other = parse("WINMAC_CENSUS_FAST:10").unwrap_err();
+        let other = parse("SVX_CENSUS_FAST:10").unwrap_err();
         assert!(
-            other.contains("cannot be flipped") && other.contains("WINMAC_SYNC_EPOCH"),
+            other.contains("cannot be flipped") && other.contains("SVX_SYNC_EPOCH"),
             "{other}"
         );
-        assert!(parse("WINMAC_GPU_SPLIT_UAV_SRV_PRELUDE:10").is_err());
+        assert!(parse("SVX_GPU_SPLIT_UAV_SRV_PRELUDE:10").is_err());
     }
 
     #[test]
@@ -557,19 +557,19 @@ mod tests {
     #[test]
     fn side_b_is_the_opposite_or_the_value_given_and_only_for_the_named_switch() {
         use super::{at_in, pick};
-        let opposite = spec("WINMAC_BATCH_CLAMPS", None, 10.0);
-        let given = spec("WINMAC_BATCH_CLAMPS", Some("hoist"), 10.0);
-        assert_eq!(at_in(Some(&opposite), "WINMAC_BATCH_CLAMPS"), Some(None));
+        let opposite = spec("SVX_BATCH_CLAMPS", None, 10.0);
+        let given = spec("SVX_BATCH_CLAMPS", Some("hoist"), 10.0);
+        assert_eq!(at_in(Some(&opposite), "SVX_BATCH_CLAMPS"), Some(None));
         assert_eq!(
-            at_in(Some(&given), "WINMAC_BATCH_CLAMPS"),
+            at_in(Some(&given), "SVX_BATCH_CLAMPS"),
             Some(Some("hoist"))
         );
         assert_eq!(
-            at_in(Some(&given), "WINMAC_DISPATCH_CLAMPS"),
+            at_in(Some(&given), "SVX_DISPATCH_CLAMPS"),
             None,
             "another switch keeps side A"
         );
-        assert_eq!(at_in(None, "WINMAC_BATCH_CLAMPS"), None);
+        assert_eq!(at_in(None, "SVX_BATCH_CLAMPS"), None);
         let rule = |v: &str| match v {
             "1" => [true, true],
             "hoist" => [true, false],
@@ -607,21 +607,21 @@ mod tests {
 
     #[test]
     fn without_a_toggle_every_switch_reads_side_a() {
-        // The tests never set WINMAC_AB.
-        if std::env::var_os("WINMAC_AB").is_some() {
+        // The tests never set SVX_AB.
+        if std::env::var_os("SVX_AB").is_some() {
             return;
         }
         assert!(!super::side());
         assert_eq!(
-            super::at("WINMAC_DIRTY_ROWS", true),
+            super::at("SVX_DIRTY_ROWS", true),
             None,
             "no toggle: no side B even if asked"
         );
-        assert!(!super::names("WINMAC_DIRTY_ROWS"));
-        assert!(super::flag("WINMAC_DIRTY_ROWS", true, |_| false));
-        assert!(!super::flag_at("WINMAC_DIRTY_ROWS", true, false, |_| true));
+        assert!(!super::names("SVX_DIRTY_ROWS"));
+        assert!(super::flag("SVX_DIRTY_ROWS", true, |_| false));
+        assert!(!super::flag_at("SVX_DIRTY_ROWS", true, false, |_| true));
         assert_eq!(
-            super::value_at("WINMAC_COPY_ORDER", true, Some(7), |_| None, |_| Some(1)),
+            super::value_at("SVX_COPY_ORDER", true, Some(7), |_| None, |_| Some(1)),
             Some(7)
         );
         assert_eq!(super::label(), None);

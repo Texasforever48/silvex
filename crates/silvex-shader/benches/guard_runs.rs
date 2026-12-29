@@ -3,7 +3,7 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use winmac_shader::{ir, structure::structure};
+use silvex_shader::{ir, structure::structure};
 
 fn program(masks: u32, run: usize) -> ir::Program {
     let mut words = Vec::new();

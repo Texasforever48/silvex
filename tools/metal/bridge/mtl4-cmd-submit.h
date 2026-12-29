@@ -5,7 +5,7 @@
 //
 // Included by tools/macos/metal-bridge.sh immediately before submit().
 
-#if WINMAC_HAVE_MTL4
+#if SVX_HAVE_MTL4
 #include "native-batch.h"
 #include "native-position-tiles.h"
 #include "native-index-tiles.h"
@@ -26,12 +26,12 @@
 // through the other behind MTL4VisibilityOptionDevice or a fence alone (measured on Apple10). ResourceAlias makes it seen.
 // Without it CS_PackInstances read the instance counts from before the cull that a barrier had it wait for, and trees and
 // small props lost their shadows in a quarter of the frames.
-// WINMAC_MTL4_ALIAS_VISIBILITY=0 turns it off.
+// SVX_MTL4_ALIAS_VISIBILITY=0 turns it off.
 static int mtl4_alias_on(void)
 {
     static int on = -1;
     if (on < 0) {
-        const char *e = getenv("WINMAC_MTL4_ALIAS_VISIBILITY");
+        const char *e = getenv("SVX_MTL4_ALIAS_VISIBILITY");
         on = !(e && !strcmp(e, "0"));
     }
     return on;
@@ -231,7 +231,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
 
         static int serial_compute = -1;
         if (serial_compute < 0) {
-            const char *v = getenv("WINMAC_METAL_SERIAL_COMPUTE");
+            const char *v = getenv("SVX_METAL_SERIAL_COMPUTE");
             if (!v || !v[0]) serial_compute = 1;
             else if (strcmp(v, "pipeline") == 0) serial_compute = 2;
             else if (strcmp(v, "direct") == 0) serial_compute = 3;
@@ -240,7 +240,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
         }
         static int direct_ind_c = -1;
         if (direct_ind_c < 0) {
-            const char *v = getenv("WINMAC_METAL_DIRECT_INDIRECT_COMPUTE");
+            const char *v = getenv("SVX_METAL_DIRECT_INDIRECT_COMPUTE");
             direct_ind_c = (v && v[0]) ? atoi(v) : 0;
         }
         static id<MTLDepthStencilState> default_depth = nil;
@@ -749,7 +749,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
     blas_cb_count = 0; \
 } while (0)
 
-        // WINMAC_MTL4_EARLY_COMMIT: after so long of encoding, the part so far is committed at the next render pass or
+        // SVX_MTL4_EARLY_COMMIT: after so long of encoding, the part so far is committed at the next render pass or
         // barrier (or where no encoder is open) and the rest goes on in the next ring slot, so the GPU starts while the
         // rest is encoded. The queue runs the parts in order, as for the other cuts within a submission.
         const u64 ec_ns = mtl4_early_commit_ns();
@@ -1531,13 +1531,13 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                     }
                 }
                 // Pre-pass batched indirect draw clamping & rectangle expansion.
-                // When WINMAC_MTL4_HOIST_DRAW_CLAMPS=1 (default), hoist indirect draw clamps
+                // When SVX_MTL4_HOIST_DRAW_CLAMPS=1 (default), hoist indirect draw clamps
                 // across consecutive render passes with no intervening buffer writers so back-to-back
                 // render passes stay TBDR-pipelined without compute encoder interruptions.
                 if (has_indirect_draws && clamped_at && scratch) {
                     static int hoist_draws = -1;
                     if (hoist_draws < 0) {
-                        const char *e = getenv("WINMAC_MTL4_HOIST_DRAW_CLAMPS");
+                        const char *e = getenv("SVX_MTL4_HOIST_DRAW_CLAMPS");
                         hoist_draws = (!e || strcmp(e, "0") != 0) ? 1 : 0;
                     }
                     // Scan current pass first; only hoist into subsequent passes if this pass has
@@ -2213,7 +2213,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                     groups.height = (groups.height + 3) / 4;
                     threads = MTLSizeMake(32, 32, 1);
                 }
-                // `WINMAC_METAL_AMBIENT_SMOOTH`: the shade first, into a texture of its own; ambient_raise reads it smoothed.
+                // `SVX_METAL_AMBIENT_SMOOTH`: the shade first, into a texture of its own; ambient_raise reads it smoothed.
                 id<MTLTexture> opened = nil, small = nil;
                 if (o[0] == 4 && ambient_open && o[1] && o[2]) {
                     __unsafe_unretained id<MTLTexture> lit = OBJ(o[1]);
@@ -2545,7 +2545,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                 break;
             }
             case K_RT_DECODE: {
-#ifdef WINMAC_HAVE_RT_DIAG
+#ifdef SVX_HAVE_RT_DIAG
                 if (len != 10 || o[0] > 4 || !o[1] || !o[3]) { ok = 0; break; }
                 id<MTLComputePipelineState> dp = rt_decode_pipeline(o[0]);
                 __unsafe_unretained id<MTLBuffer> dsrc = OBJ(o[1]), dout = OBJ(o[3]);
@@ -2567,7 +2567,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                 if (!dlimit) {
                     u64 rk = atomic_fetch_add(&rt_emptied, 1);
                     if (rk < 20 || rk % 1000 == 0)
-                        fprintf(stderr, "winmac_metal: a decode pass's title memory is no longer mapped: decoded as zeros (%llu so far)\n", rk + 1);
+                        fprintf(stderr, "silvex_metal: a decode pass's title memory is no longer mapped: decoded as zeros (%llu so far)\n", rk + 1);
                 }
                 struct rt_decode_args da = {
                     (uint32_t)o[5], (uint32_t)o[6], (uint32_t)(o[2] & 15),
@@ -2580,7 +2580,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                 id<MTLComputePipelineState> tiled = nil;
                 u64 dst = o[4], end = dst + 12 * dthreads, table = 0;
                 u64 groups = (dthreads + 63) / 64, width = 64;
-#ifdef WINMAC_HAVE_RT_DIAG
+#ifdef SVX_HAVE_RT_DIAG
                 if ((o[0] == 2 || o[0] == 3) && rt_overlap && alias_vis && !gt_level && !rt_split &&
                     native_run_next(w + at, a->words - at, NativeIndexWords) &&
                     o[NativeIndexWords] == o[0] && o[NativeIndexWords + 1] == o[1] && o[NativeIndexWords + 3] == o[3] &&
@@ -2617,7 +2617,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                 [at_c setAddress:dsrc.gpuAddress + dat atIndex:0];
                 [at_c setAddress:dout.gpuAddress + dst atIndex:1];
                 [at_c setAddress:args atIndex:2];
-#ifdef WINMAC_HAVE_RT_DIAG
+#ifdef SVX_HAVE_RT_DIAG
                 [at_c setAddress:rdiag.gpuAddress atIndex:3];
 #endif
                 [ce4 dispatchThreadgroups:MTLSizeMake(groups, 1, 1) threadsPerThreadgroup:MTLSizeMake(width, 1, 1)];
@@ -2649,7 +2649,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                 M4_PREP_DISPATCH();
                 if (!ok) break;
                 M4_GT_OWNED(GT_POSITIONS);
-#ifdef WINMAC_HAVE_RT_DIAG
+#ifdef SVX_HAVE_RT_DIAG
                 // The copies that follow for the same pool, in one dispatch. The plan ends at the first one whose source
                 // or place is not proven to fit; that one and the rest take the way below.
                 if (rt_overlap && alias_vis && !gt_level && !rt_split && a->words - at >= 2 * NativePosWords
@@ -2668,7 +2668,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                         rt_packed = 1;
                         static _Atomic int told;
                         if (!atomic_exchange(&told, 1))
-                            fprintf(stderr, "winmac_metal: ray tracing positions: %u copies in one dispatch of %u groups\n", plan.jobs, grid.groups);
+                            fprintf(stderr, "silvex_metal: ray tracing positions: %u copies in one dispatch of %u groups\n", plan.jobs, grid.groups);
                         [at_c setAddress:ppool.gpuAddress atIndex:3];
                         // All of them: the groups that hold several tiles find the others at the end of the list.
                         [at_c setAddress:M4_TLAB(tiles, plan.groups * sizeof(*tiles)) atIndex:4];
@@ -2693,7 +2693,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                     M4_RESET_C();
                     rt_packed = 0;
                 }
-#ifdef WINMAC_HAVE_RT_DIAG
+#ifdef SVX_HAVE_RT_DIAG
                 id<MTLBuffer> rdiag = rt_diag_buffer();
                 if (!rdiag) { ok = 0; break; }
 #endif
@@ -2702,7 +2702,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                 [at_c setAddress:(g[9] ? (((id<MTLBuffer>)OBJ(g[9])).gpuAddress + g[10]) : (pvb.gpuAddress + pvat)) atIndex:2];
                 [at_c setAddress:ppool.gpuAddress + o[1] atIndex:3];
                 [at_c setAddress:M4_TLAB(&pa, sizeof(pa)) atIndex:4];
-#ifdef WINMAC_HAVE_RT_DIAG
+#ifdef SVX_HAVE_RT_DIAG
                 [at_c setAddress:rdiag.gpuAddress atIndex:5];
 #endif
                 [ce4 dispatchThreadgroups:MTLSizeMake((NSUInteger)((ptriangles + 63) / 64), 1, 1)
@@ -2712,7 +2712,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                 break;
             }
             case K_RAIN_RESOLVE: {
-                // WINMAC_RAIN_LAYER (wire-overlay.h): the layer of the raindrops over the upscaled output.
+                // SVX_RAIN_LAYER (wire-overlay.h): the layer of the raindrops over the upscaled output.
                 if (len != 9) { ok = 0; break; }
                 id<MTLTexture> layer_tex = o[0] ? OBJ(o[0]) : nil;
                 id<MTLTexture> dst_tex = o[1] ? OBJ(o[1]) : nil;
@@ -2739,7 +2739,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                 break;
             }
             case K_SMOOTH_CONES: {
-                // WINMAC_CONES_SMOOTH (cones-smooth.h): the contact darkening's noise, right after its pass.
+                // SVX_CONES_SMOOTH (cones-smooth.h): the contact darkening's noise, right after its pass.
                 if (len != 6) { ok = 0; break; }
                 id<MTLTexture> cones = o[0] ? OBJ(o[0]) : nil, cones_depth = o[1] ? OBJ(o[1]) : nil;
                 id<MTLTexture> between = cones && cones_depth ? cones_between(cones) : nil;
@@ -2767,7 +2767,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                 break;
             }
             case K_WIRE_RESOLVE: {
-                // WINMAC_WIRE_OVERLAY (wire-overlay.h): darkens the upscaled output by the wire coverage.
+                // SVX_WIRE_OVERLAY (wire-overlay.h): darkens the upscaled output by the wire coverage.
                 if (len != 12) { ok = 0; break; }
                 id<MTLTexture> cov_tex = o[0] ? OBJ(o[0]) : nil;
                 id<MTLTexture> wire_tex = o[1] ? OBJ(o[1]) : nil;
@@ -2865,19 +2865,19 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                 static int env_auto_exp = 0, env_preserve_motion = 0;
                 if (!env_init) {
                     env_init = 1;
-                    const char *pm = getenv("WINMAC_METALFX_FG_PRESERVE");
+                    const char *pm = getenv("SVX_METALFX_FG_PRESERVE");
                     env_preserve_motion = pm && strcmp(pm, "1") == 0;
-                    const char *s = getenv("WINMAC_METALFX_SHARPNESS");
+                    const char *s = getenv("SVX_METALFX_SHARPNESS");
                     if (s && s[0]) env_sharp = strtof(s, NULL);
-                    const char *ae = getenv("WINMAC_METALFX_AUTO_EXPOSURE");
+                    const char *ae = getenv("SVX_METALFX_AUTO_EXPOSURE");
                     if (ae && strcmp(ae, "1") == 0) env_auto_exp = 1;
-                    const char *js = getenv("WINMAC_METALFX_JITTER_SIGN");
+                    const char *js = getenv("SVX_METALFX_JITTER_SIGN");
                     if (js && js[0]) {
                         if (strcmp(js, "-1") == 0 || strcmp(js, "--") == 0) { env_j_sign_x = -1.0f; env_j_sign_y = -1.0f; }
                         else if (strcmp(js, "+-") == 0) { env_j_sign_x = 1.0f; env_j_sign_y = -1.0f; }
                         else if (strcmp(js, "-+") == 0) { env_j_sign_x = -1.0f; env_j_sign_y = 1.0f; }
                     }
-                    const char *ms = getenv("WINMAC_METALFX_MV_SIGN");
+                    const char *ms = getenv("SVX_METALFX_MV_SIGN");
                     if (ms && ms[0]) {
                         if (strcmp(ms, "-1") == 0 || strcmp(ms, "--") == 0) { env_mv_sign_x = -1.0f; env_mv_sign_y = -1.0f; }
                         else if (strcmp(ms, "+-") == 0) { env_mv_sign_x = 1.0f; env_mv_sign_y = -1.0f; }
@@ -2907,7 +2907,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                 int up_after = up_cas_on || (umode == 0 && use_sharp > 0.001f && up_detail()); // the step after MetalFX is not its plain sharpening
                 struct up_frame uf = { color_view, depth_tex, motion_tex, (uflags & 0x20ull) ? nil : exp_tex, reactive_tex, dst_tex, in_w, in_h, out_w, out_h, jx, jy, mvx, mvy,
                                        pre_exp, use_sharp, cam_near, cam_far, cam_dt,
-                                       // as for MetalFX below: a title without an exposure gets 1, or its own one with WINMAC_METALFX_AUTO_EXPOSURE=1
+                                       // as for MetalFX below: a title without an exposure gets 1, or its own one with SVX_METALFX_AUTO_EXPOSURE=1
                                        (uflags & ~0x20ull) | (env_auto_exp && ((uflags & 0x20ull) || !exp_tex) ? 0x20ull : 0), reset != 0 };
                 if (up_now != UP_METALFX) {
                     if (!cb_retain) cb_retain = [NSMutableArray new];
@@ -2945,16 +2945,16 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                     want.cfg_flags = (uint64_t)((auto_exp ? 1u : 0u) | (disp_mv ? 2u : 0u) | (jit_mv ? 4u : 0u) | (dyn_res ? 8u : 0u) | (use_reactive ? 16u : 0u));
                     int just_created = up_left;
                     int want_fsr4 = 0;
-#ifdef WINMAC_HAVE_FSR4
+#ifdef SVX_HAVE_FSR4
                     want_fsr4 = fsr4_requested() && !atomic_load(&fsr4_failed);
 #endif
-#ifdef WINMAC_HAVE_FSR4
+#ifdef SVX_HAVE_FSR4
                     // FSR 4 in line on this command buffer, as the Metal 4 MetalFX scaler below: no Metal 3 command
                     // buffer, so no shared-event hand-off to the Metal 3 queue and back, which is where a frame stopped
-                    // for about 4 s (#452). WINMAC_FSR4_MTL4_INLINE=0 keeps the hand-off. A reactive mask, or a frame
+                    // for about 4 s (#452). SVX_FSR4_MTL4_INLINE=0 keeps the hand-off. A reactive mask, or a frame
                     // the port refuses, takes the hand-off path below as before.
                     static int fsr4_inline = -1;
-                    if (fsr4_inline < 0) { const char *e = getenv("WINMAC_FSR4_MTL4_INLINE"); fsr4_inline = !(e && strcmp(e, "0") == 0); }
+                    if (fsr4_inline < 0) { const char *e = getenv("SVX_FSR4_MTL4_INLINE"); fsr4_inline = !(e && strcmp(e, "0") == 0); }
                     if (want_fsr4 && fsr4_inline && !use_reactive) {
                         if (!cb_retain) cb_retain = [NSMutableArray new];
                         id<MTLTexture> out_tex = ensure_mfx_out(out_w, out_h, MTLTextureUsageShaderWrite, cb_retain);
@@ -2988,7 +2988,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                                     exp_r16 = unit_exp;
                                 }
                             }
-                            // WINMAC_METALFX_TEMPORAL_CLAMP=1 here too: FSR 4 in line reads the same colour.
+                            // SVX_METALFX_TEMPORAL_CLAMP=1 here too: FSR 4 in line reads the same colour.
                             id<MTLTexture> temporal_color = color_view;
                             if (mfx_temporal_clamp_enabled()
                                 && color_view.pixelFormat == MTLPixelFormatRGBA16Float
@@ -3025,8 +3025,8 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                             static int previous_fsr4_i;
                             static char fsr4_stream;
                             u64 current_f4i = atomic_load(&fsr4_presents);
-                            if (!previous_fsr4_i || current_f4i != previous_f4i + 1) winmac_fsr4_invalidate();
-                            WinMacFSR4Frame ff;
+                            if (!previous_fsr4_i || current_f4i != previous_f4i + 1) silvex_fsr4_invalidate();
+                            SilvexFSR4Frame ff;
                             memset(&ff, 0, sizeof(ff));
                             ff.owner = &fsr4_stream;
                             ff.color = temporal_color;
@@ -3054,7 +3054,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                                 gt_cur->kind = 0; gt_cur->calls = 1;
                                 gt_cur->pipe = GT_MFX_TEMPORAL; gt_cur->pipes = 1; gt_cur->last_pipe = GT_MFX_TEMPORAL;
                             }
-                            int inline_fsr4 = winmac_fsr4_encode_mtl4(cb4, mtl4_queue, device, &ff);
+                            int inline_fsr4 = silvex_fsr4_encode_mtl4(cb4, mtl4_queue, device, &ff);
                             if (gt4_heap && gt_cur) {
                                 [cb4 writeTimestampIntoHeap:(id<MTL4CounterHeap>)gt4_heap atIndex:(NSUInteger)(2 * gt_n + 1)];
                                 gt_n++; gt_cur = NULL;
@@ -3067,7 +3067,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                             mtl4_last_was_render = 0;
                             if (inline_fsr4) {
                                 if (atomic_fetch_add(&fsr4_encoded, 1) == 0)
-                                    fprintf(stderr, "winmac_metal: first FSR 4 frame encoded %ux%u -> %ux%u (in line on the Metal 4 queue)\n",
+                                    fprintf(stderr, "silvex_metal: first FSR 4 frame encoded %ux%u -> %ux%u (in line on the Metal 4 queue)\n",
                                             in_w, in_h, out_w, out_h);
                                 id<MTLComputePipelineState> fp = mfx_finish_pipeline(dst_rgb9e5 ? 1 : 0);
                                 if (fp) {
@@ -3093,7 +3093,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                     }
 #endif
                     // Prefer inline MTL4FXTemporalScaler (zero cross-queue hops) unless FSR 4 is requested.
-#if WINMAC_HAVE_MTL4FX
+#if SVX_HAVE_MTL4FX
                     if (!want_fsr4 && mtl4_fx_enabled()) {
                         id<MTL4FXTemporalScaler> ts4 = (id<MTL4FXTemporalScaler>)mtl4_get_temporal_scaler(want, &cb_retain, &just_created);
                         if (ts4) {
@@ -3207,7 +3207,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                                 mtl4_need_queue_bar = 1;
                                 mtl4_rfence_armed = 0;
                                 mtl4_last_was_render = 0;
-                                // `WINMAC_METALFX_CALM` (mfx-calm.h): what blinks is held, then the rest goes on as before.
+                                // `SVX_METALFX_CALM` (mfx-calm.h): what blinks is held, then the rest goes on as before.
                                 static u64 upscaled4, calmed4;
                                 upscaled4++;
                                 float calm = (uflags & 0x8ull) != 0 && (depth_tex.usage & MTLTextureUsageShaderRead) != 0
@@ -3325,7 +3325,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                             && (!use_reactive || (reactive_tex.usage & req_reactive) == req_reactive);
                         if (!cb_retain) cb_retain = [NSMutableArray new];
                         MTLTextureUsage out_usage = mfx_temporal.outputTextureUsage;
-#ifdef WINMAC_HAVE_FSR4
+#ifdef SVX_HAVE_FSR4
                         int try_fsr4 = fsr4_requested() && !atomic_load(&fsr4_failed);
                         if (try_fsr4) out_usage |= MTLTextureUsageShaderWrite;
 #endif
@@ -3412,15 +3412,15 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                             id<MTLCommandBuffer> mfx_cb = [queue commandBuffer];
                             mtl4_sync_to_m3(mfx_cb);
                             int encoded_fsr4 = 0;
-#ifdef WINMAC_HAVE_FSR4
+#ifdef SVX_HAVE_FSR4
                             static u64 previous_f4;
                             static int previous_fsr4_m4;
                             u64 current_f4 = atomic_load(&fsr4_presents);
                             if (try_fsr4) {
-                                if (!previous_fsr4_m4 || current_f4 != previous_f4 + 1) winmac_fsr4_invalidate();
-                                encoded_fsr4 = winmac_fsr4_encode(mfx_cb, mfx_temporal, uflags);
+                                if (!previous_fsr4_m4 || current_f4 != previous_f4 + 1) silvex_fsr4_invalidate();
+                                encoded_fsr4 = silvex_fsr4_encode(mfx_cb, mfx_temporal, uflags);
                                 if (encoded_fsr4 && atomic_fetch_add(&fsr4_encoded, 1) == 0)
-                                    fprintf(stderr, "winmac_metal: first FSR 4 frame encoded %ux%u -> %ux%u\n", in_w, in_h, out_w, out_h);
+                                    fprintf(stderr, "silvex_metal: first FSR 4 frame encoded %ux%u -> %ux%u\n", in_w, in_h, out_w, out_h);
                             }
                             if (!encoded_fsr4 && previous_fsr4_m4) mfx_temporal.reset = YES;
                             previous_fsr4_m4 = encoded_fsr4;
@@ -3437,7 +3437,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                                 mtl4_slow_note(encoded_fsr4 ? "fsr4 on the Metal 3 queue" : "metalfx on the Metal 3 queue", mfx_commit_ns,
                                                done.kernelStartTime, done.kernelEndTime, done.GPUStartTime, done.GPUEndTime);
                                 if (done.status == MTLCommandBufferStatusError) {
-#ifdef WINMAC_HAVE_FSR4
+#ifdef SVX_HAVE_FSR4
                                     if (encoded_fsr4) atomic_store(&fsr4_failed, 1);
 #endif
                                     if (error_word) atomic_fetch_add(error_word, 1);
@@ -3571,7 +3571,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                     want.in_w = color_view.width; want.in_h = color_view.height;
                     want.out_w = out_w; want.out_h = out_h;
                     want.mode = cm;
-#if WINMAC_HAVE_MTL4FX
+#if SVX_HAVE_MTL4FX
                     if (mtl4_fx_enabled()) {
                         id<MTL4FXSpatialScaler> ss4 = (id<MTL4FXSpatialScaler>)mtl4_get_spatial_scaler(want, &cb_retain);
                         if (ss4 && (color_view.usage & ss4.colorTextureUsage) == ss4.colorTextureUsage) {

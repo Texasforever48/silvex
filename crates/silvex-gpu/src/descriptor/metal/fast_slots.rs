@@ -1,4 +1,4 @@
-//! mac: `WINMAC_METAL_FAST_SLOTS=1` (off unless set): the slots of a view heap that are given a constant buffer view or a
+//! mac: `SVX_METAL_FAST_SLOTS=1` (off unless set): the slots of a view heap that are given a constant buffer view or a
 //! raw or structured view of placed memory, written straight from the title's record, and those given a texture view
 //! whose entry is kept, written from a thread's own copy of it.
 //!
@@ -23,13 +23,13 @@ use super::*;
 use std::cell::RefCell;
 use std::sync::OnceLock;
 
-/// `WINMAC_METAL_FAST_SLOTS=1`.
+/// `SVX_METAL_FAST_SLOTS=1`.
 pub(super) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_FAST_SLOTS");
+        let on = crate::switch::on("SVX_METAL_FAST_SLOTS");
         if on {
-            tracing::info!("WINMAC_METAL_FAST_SLOTS=1: slots given a constant, raw or structured buffer view are written from their records");
+            tracing::info!("SVX_METAL_FAST_SLOTS=1: slots given a constant, raw or structured buffer view are written from their records");
         }
         on
     })
@@ -616,7 +616,7 @@ impl MetalHeap {
         let places = t.places(self as *const MetalHeap as usize);
         let Thread { places: all, kept, counts, drops, .. } = t;
         let places = &mut all[places];
-        // `WINMAC_METAL_LATE_ENTRIES`: a slot that newly shows a texture may have to wait for its upload.
+        // `SVX_METAL_LATE_ENTRIES`: a slot that newly shows a texture may have to wait for its upload.
         let mut kept = (!late_entries()).then(|| kept.get_or_insert_with(KeptTextures::new));
         let (forgot, frame) = (super::super::views_forgot(), crate::frame::current());
         // Held to the end: a wrap that goes waits, and then finds every slot made from it noted.

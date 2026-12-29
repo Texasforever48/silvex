@@ -35,7 +35,7 @@ type Packet = Box<[f32]>;
 
 pub(super) fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("WINMAC_SPATIAL_QUEUE").as_deref() == Ok("1"))
+    *ON.get_or_init(|| std::env::var("SVX_SPATIAL_QUEUE").as_deref() == Ok("1"))
 }
 
 // SAFETY: caller supplies a valid object format for the duration of this call.

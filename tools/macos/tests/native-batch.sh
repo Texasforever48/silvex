@@ -226,8 +226,8 @@ C
 } > "$tmp/gpu.m"
 /usr/bin/clang -arch arm64 -O1 -w -fobjc-arc -framework Foundation "$tmp/gpu.m" -o "$tmp/gpu"
 for tiles in 0 1 0 1; do
-    WINMAC_RT_POS_TILES=$tiles WINMAC_METAL4_CMD=1 WINMAC_METAL_NO_CACHE=1 \
-        "$tmp/gpu" "$bridge/arm64-unix/winmac_metal.dylib" "$([ $tiles = 1 ] && echo tiles || echo 'one by one')" 2> "$tmp/log" || { cat "$tmp/log"; exit 1; }
+    SVX_RT_POS_TILES=$tiles SVX_METAL4_CMD=1 SVX_METAL_NO_CACHE=1 \
+        "$tmp/gpu" "$bridge/arm64-unix/silvex_metal.dylib" "$([ $tiles = 1 ] && echo tiles || echo 'one by one')" 2> "$tmp/log" || { cat "$tmp/log"; exit 1; }
     ! grep -qE 'mtl4 .* failed|MTL4CommandQueueError|unavailable' "$tmp/log" || { cat "$tmp/log"; exit 1; }
     [ $tiles = 0 ] || {
         grep 'ray tracing positions:' "$tmp/log" || {

@@ -29,18 +29,18 @@ pub use registry::{HleExport, HleModule, registry};
 /// preserved instead of unwinding into a corrupted stack.
 pub fn abort_lost_return(site: &'static str) -> ! {
     tracing::error!(site, "fatal: lost return frame; aborting process");
-    winmac_core::logging::shutdown();
+    silvex_core::logging::shutdown();
     std::process::abort()
 }
-// mac (`WINMAC_METAL_RT`): the hooks of the title's ray-tracing structure builder, for the front end.
+// mac (`SVX_METAL_RT`): the hooks of the title's ray-tracing structure builder, for the front end.
 #[cfg(windows)]
-pub use winmac_gpu::bvh;
-pub use winmac_gpu::console;
-// The mip handles (`WINMAC_MIPS_ON_CARD`), for the front end's replacements.
-pub use winmac_gpu::mips;
+pub use silvex_gpu::bvh;
+pub use silvex_gpu::console;
+// The mip handles (`SVX_MIPS_ON_CARD`), for the front end's replacements.
+pub use silvex_gpu::mips;
 
-use winmac_loader::{ImportResolver, Provenance, Resolution};
-use winmac_pe::ImportSymbol;
+use silvex_loader::{ImportResolver, Provenance, Resolution};
+use silvex_pe::ImportSymbol;
 
 /// Resolves a title's imports against our runtime and the host.
 #[derive(Debug, Default)]

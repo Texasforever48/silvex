@@ -1,4 +1,4 @@
-//! Metal-adapted performance advisor (`F11`) and long-frame hitch logger (`WINMAC_HITCH_MS`).
+//! Metal-adapted performance advisor (`F11`) and long-frame hitch logger (`SVX_HITCH_MS`).
 //!
 //! Uses Apple Silicon unified memory telemetry (`metal::governor::figures()`)
 //! and per-frame timing samples to identify the active limiter and surface
@@ -36,9 +36,9 @@ impl Limiter {
     pub const fn hint(self) -> &'static str {
         match self {
             Self::Balanced => "Headroom looks healthy.",
-            Self::Memory => "Near working set limit; try WINMAC_SET=16gb or lower WINMAC_OUTPUT.",
-            Self::FrameTime => "Sustained >33 ms frames; try WINMAC_OUTPUT=1280x720 or balanced upscale.",
-            Self::Hitching => "P95 frame spikes detected; check WINMAC_HITCH_MS logs or shader cache.",
+            Self::Memory => "Near working set limit; try SVX_SET=16gb or lower SVX_OUTPUT.",
+            Self::FrameTime => "Sustained >33 ms frames; try SVX_OUTPUT=1280x720 or balanced upscale.",
+            Self::Hitching => "P95 frame spikes detected; check SVX_HITCH_MS logs or shader cache.",
         }
     }
 }
@@ -119,7 +119,7 @@ static STATE: Mutex<State> = Mutex::new(State::new());
 fn hitch_threshold_ms() -> Option<f64> {
     static MS: OnceLock<Option<f64>> = OnceLock::new();
     *MS.get_or_init(|| {
-        std::env::var("WINMAC_HITCH_MS")
+        std::env::var("SVX_HITCH_MS")
             .ok()
             .and_then(|v| v.trim().parse::<f64>().ok())
             .filter(|&v| v.is_finite() && v > 0.0)
@@ -129,7 +129,7 @@ fn hitch_threshold_ms() -> Option<f64> {
 fn auto_alerts_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        std::env::var("WINMAC_PERF_ALERTS")
+        std::env::var("SVX_PERF_ALERTS")
             .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true"))
     })
 }
@@ -164,7 +164,7 @@ pub fn toggle() -> bool {
     now
 }
 
-/// Records one presented frame, logging hitches above `WINMAC_HITCH_MS` and
+/// Records one presented frame, logging hitches above `SVX_HITCH_MS` and
 /// refreshing the `F11` advisor panel when visible (or on auto-alert).
 pub(crate) fn record_frame(frame: u64, present_ms: f64) {
     let now = Instant::now();
@@ -189,7 +189,7 @@ pub(crate) fn record_frame(frame: u64, present_ms: f64) {
                 metal_target_mb = mem.target >> 20,
                 metal_budget_mb = mem.budget >> 20,
                 limiter = summary.limiter.label(),
-                "hitch: frame exceeded WINMAC_HITCH_MS"
+                "hitch: frame exceeded SVX_HITCH_MS"
             );
         }
     }
@@ -223,7 +223,7 @@ fn build_panel(summary: Summary, hitches: u64) -> Panel {
             summary.mem.target as f64 / (1024.0 * 1024.0 * 1024.0),
         )
     } else {
-        "Metal mem: governor inactive (set WINMAC_METAL_GOVERNOR=1)".to_owned()
+        "Metal mem: governor inactive (set SVX_METAL_GOVERNOR=1)".to_owned()
     };
     let rows = vec![
         Row {

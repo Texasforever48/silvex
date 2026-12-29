@@ -1,5 +1,5 @@
 [package]
-name = "winmac-game"
+name = "silvex-game"
 description = "Everything specific to the title: its containers, build identities, patches."
 version.workspace = true
 edition.workspace = true
@@ -8,8 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-winmac-core.workspace = true
-winmac-formats.workspace = true
+silvex-core.workspace = true
+silvex-formats.workspace = true
 tracing.workspace = true
 memchr.workspace = true
 miniz_oxide.workspace = true
@@ -17,7 +17,7 @@ serde.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 thiserror.workspace = true
-winmac-loader.workspace = true
+silvex-loader.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
 
 [lints]

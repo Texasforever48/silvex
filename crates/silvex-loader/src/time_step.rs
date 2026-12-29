@@ -23,7 +23,7 @@
 //! exposure after a cut stays white for tens of frames
 //!.
 //!
-//! `WINMAC_TIME_STEP_MAX=<seconds>` (over 1/15, up to 2) makes the two
+//! `SVX_TIME_STEP_MAX=<seconds>` (over 1/15, up to 2) makes the two
 //! loads read a larger constant. The 1/15 itself is read by more than sixty
 //! other instructions and is left alone: each load's displacement is pointed
 //! at a float the title's read-only data already holds, the one nearest to
@@ -36,7 +36,7 @@
 //! (docs/asset-policy.md).
 
 /// The switch.
-pub const SWITCH: &str = "WINMAC_TIME_STEP_MAX";
+pub const SWITCH: &str = "SVX_TIME_STEP_MAX";
 
 /// The length of a load and where its displacement is; the displacement
 /// counts from the load's end.

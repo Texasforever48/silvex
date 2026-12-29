@@ -19,7 +19,7 @@
 //! they are the same for every build, so two builds can be compared on one
 //! machine.
 //!
-//! `cargo test --release -p winmac-gpu --lib list_calls -- --ignored --nocapture`
+//! `cargo test --release -p silvex-gpu --lib list_calls -- --ignored --nocapture`
 //! (`LIST_BENCH_THREADS`, `LIST_BENCH_DRAWS`, `LIST_BENCH_FRAMES` change the
 //! shape). Run it alone: other tests switch the device to the newer layouts,
 //! which move list slots.

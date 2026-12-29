@@ -6,15 +6,15 @@ mod speaker;
 #[cfg(windows)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(windows)]
-use winmac_gpu::dualsense;
+use silvex_gpu::dualsense;
 
 #[cfg(windows)]
 pub(super) fn requested() -> bool {
     let flag = |k| std::env::var(k).ok();
-    flag("WINMAC_DUALSENSE_AUDIO").as_deref() == Some("1")
-        && flag("WINMAC_DUALSENSE").as_deref() == Some("1")
-        && flag("WINMAC_DUALSENSE_FEEDBACK").as_deref() != Some("0")
-        && flag("WINMAC_HOST_PADS").as_deref() != Some("0")
+    flag("SVX_DUALSENSE_AUDIO").as_deref() == Some("1")
+        && flag("SVX_DUALSENSE").as_deref() == Some("1")
+        && flag("SVX_DUALSENSE_FEEDBACK").as_deref() != Some("0")
+        && flag("SVX_HOST_PADS").as_deref() != Some("0")
 }
 
 fn selected(groups: usize, count: u32, id: u16, group: usize) -> bool {
@@ -83,7 +83,7 @@ unsafe extern "system" fn output(group: usize) -> usize {
 /// # Safety
 /// Called only for the bound title image before any title thread runs.
 #[cfg(windows)]
-pub(super) unsafe fn install(image: &winmac_loader::LoadedImage) -> anyhow::Result<()> {
+pub(super) unsafe fn install(image: &silvex_loader::LoadedImage) -> anyhow::Result<()> {
     const STEP: u32 = 0x4e5_9960;
     const ENTRY: &[u8] = &[
         0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0xa0, 0, 0, 0, 0x48, 0x8b, 0xb1, 0xb0, 7, 0, 0,
@@ -102,7 +102,7 @@ pub(super) unsafe fn install(image: &winmac_loader::LoadedImage) -> anyhow::Resu
     image.code_address(STEP + ENTRY.len() as u32 - 1)?;
     BASE.store(image.base(), Ordering::Release);
     // SAFETY: full non-relative instructions, exact ABI and pre-start install.
-    unsafe { winmac_loader::detour(entry, ENTRY, &[], output as *const () as usize, &ORIGINAL)? };
+    unsafe { silvex_loader::detour(entry, ENTRY, &[], output as *const () as usize, &ORIGINAL)? };
     dualsense::Observer::Audio.installed();
     // SAFETY: still before startup on the same verified image. Leave the
     // independent haptic observer available if speaker checks fail.

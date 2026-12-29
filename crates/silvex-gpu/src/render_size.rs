@@ -1,10 +1,10 @@
-//! mac: `WINMAC_RENDER_SIZE_LOG=1` (off by default), log only. Plain std,
+//! mac: `SVX_RENDER_SIZE_LOG=1` (off by default), log only. Plain std,
 //! so its tests run everywhere.
 //!
 //! Whether the title's dynamic resolution changes the size it draws the 3D
 //! scene at. On Series X it makes its targets for
 //! the largest render size (the upscaler's +0x94, `max(2/3, scale)`,
-//! `winmac-loader` `resolution.rs`) and draws at 2560x1440 for a 3840x2160
+//! `silvex-loader` `resolution.rs`) and draws at 2560x1440 for a 3840x2160
 //! output; a dynamic resolution would draw a smaller viewport into the same
 //! targets on some frames.
 //!
@@ -32,7 +32,7 @@ use std::fmt::Write as _;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-const NAME: &str = "WINMAC_RENDER_SIZE_LOG";
+const NAME: &str = "SVX_RENDER_SIZE_LOG";
 
 /// How often the line is written.
 const EVERY: Duration = Duration::from_secs(5);

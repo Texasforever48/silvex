@@ -21,8 +21,8 @@ use std::mem::offset_of;
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-use winmac_formats::gfx;
-use winmac_loader::{LoadedImage, SlotError};
+use silvex_formats::gfx;
+use silvex_loader::{LoadedImage, SlotError};
 
 use super::{
     Exported, HookOffsets, ICON_CLASS, LIVE_PLATFORM, LOOK_MARKERS, LOOK_PROBE, Refusal, Style,
@@ -296,7 +296,7 @@ pub unsafe fn install(
         // to, whose first bytes are checked against the entry, which holds
         // whole instructions with no relative operand; no title thread
         // runs, per the caller.
-        unsafe { winmac_loader::detour(at, offsets.class_lookup_entry, &[], lookup, &CLASS_LOOKUP) }
+        unsafe { silvex_loader::detour(at, offsets.class_lookup_entry, &[], lookup, &CLASS_LOOKUP) }
             .map_err(|e| e.to_string())
     });
     if let Err(error) = placed {
@@ -341,7 +341,7 @@ impl<'a> InMemory<'a> {
 /// title's screen stayed black (measured on the supported build).
 fn address_text(movie: &[u8], name: &str) -> Option<CString> {
     CString::new(format!(
-        "memory:${:016X},{},0:winmac:{name}",
+        "memory:${:016X},{},0:silvex:{name}",
         movie.as_ptr().addr(),
         movie.len()
     ))
@@ -889,7 +889,7 @@ mod tests {
             Some(InMemory {
                 address: movie.as_ptr().addr(),
                 len: 9,
-                tag: "winmac:our.movie",
+                tag: "silvex:our.movie",
             })
         );
     }
@@ -1037,7 +1037,7 @@ mod tests {
         let served = ask(3, &name, &one);
         assert_eq!(served.len(), 1);
         let ours = InMemory::parse(&served[0]).unwrap();
-        assert_eq!(ours.tag, "winmac:our.movie");
+        assert_eq!(ours.tag, "silvex:our.movie");
         assert_ne!(ours.address, icons.as_ptr().addr());
         // Only a movie loaded by a movie is answered with the copy.
         assert_eq!(ask(2, &name, &one), [""; 0]);
@@ -1062,7 +1062,7 @@ mod tests {
         let symbols = ask(3, &name, &two);
         assert_eq!(symbols.len(), 1);
         assert_ne!(symbols, served);
-        assert_eq!(InMemory::parse(&symbols[0]).unwrap().tag, "winmac:our.movie");
+        assert_eq!(InMemory::parse(&symbols[0]).unwrap().tag, "silvex:our.movie");
         // The title's own console pictures are served as our copy too, so that
         // it carries every look's alternate classes.
         want(None);

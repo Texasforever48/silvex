@@ -1,18 +1,18 @@
 use std::{env, path::PathBuf, process::Command};
 
-// Only a build with WINMAC_HELPER_DXC set runs the compiler. CI never sets it,
+// Only a build with SVX_HELPER_DXC set runs the compiler. CI never sets it,
 // so the DXC path is not built or tested there: it is checked by hand with the
 // ignored test `hardware_uses_precompiled_clamp` (see docs/macos.md).
 fn main() {
-    println!("cargo:rustc-check-cfg=cfg(winmac_dxc_clamp)");
-    println!("cargo:rustc-check-cfg=cfg(winmac_dxc_metal)");
-    println!("cargo:rerun-if-env-changed=WINMAC_HELPER_DXC");
+    println!("cargo:rustc-check-cfg=cfg(silvex_dxc_clamp)");
+    println!("cargo:rustc-check-cfg=cfg(silvex_dxc_metal)");
+    println!("cargo:rerun-if-env-changed=SVX_HELPER_DXC");
     println!("cargo:rerun-if-env-changed=DXC_EXE");
     println!("cargo:rerun-if-changed=src/indirect-clamp.hlsl");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-    let Some(compiler) = env::var_os("WINMAC_HELPER_DXC") else {
+    let Some(compiler) = env::var_os("SVX_HELPER_DXC") else {
         return;
     };
     let compiler = PathBuf::from(compiler);
@@ -58,7 +58,7 @@ fn main() {
         let status = Command::new(&compiler)
             .args(["-T", "cs_6_6", "-E", "main", "-Fo"])
             .arg(out_dir.join(dst))
-            .args([src, "-HV", "2021", "-O3", "-DWINMAC_VIEW_HEAP_SIZE=2097152u"])
+            .args([src, "-HV", "2021", "-O3", "-DSVX_VIEW_HEAP_SIZE=2097152u"])
             .status()
             .expect("start the configured DXC compiler");
         assert!(status.success(), "DXC failed for {src}");
@@ -79,7 +79,7 @@ fn main() {
     ] {
         compile(profile, entry, std::path::Path::new("src/metal/draw-test.hlsl"), dst);
     }
-    println!("cargo:rustc-cfg=winmac_dxc_metal");
+    println!("cargo:rustc-cfg=silvex_dxc_metal");
     compile("cs_6_0", "main", std::path::Path::new("src/indirect-clamp.hlsl"), "indirect-clamp.dxil");
-    println!("cargo:rustc-cfg=winmac_dxc_clamp");
+    println!("cargo:rustc-cfg=silvex_dxc_clamp");
 }

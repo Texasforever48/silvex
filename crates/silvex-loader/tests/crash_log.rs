@@ -9,14 +9,14 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
     EXCEPTION_POINTERS, RaiseException,
 };
 
-const TEST_LOG: &str = "WINMAC_TEST_CRASH_LOG";
+const TEST_LOG: &str = "SVX_TEST_CRASH_LOG";
 
 #[test]
 fn first_chance_breakpoint_logging() {
     if let Some(log) = std::env::var_os(TEST_LOG) {
-        winmac_loader::log_crashes_to(PathBuf::from(log));
-        winmac_loader::note_title_output("synthetic title output");
-        winmac_loader::report_crashes();
+        silvex_loader::log_crashes_to(PathBuf::from(log));
+        silvex_loader::note_title_output("synthetic title output");
+        silvex_loader::report_crashes();
 
         unsafe extern "system" fn handle_breakpoint(info: *mut EXCEPTION_POINTERS) -> i32 {
             // SAFETY: the system passes valid exception pointers.
@@ -43,9 +43,9 @@ fn first_chance_breakpoint_logging() {
         child
             .args(["--exact", "first_chance_breakpoint_logging", "--nocapture"])
             .env(TEST_LOG, &log)
-            .env_remove("WINMAC_CRASH_BREAKPOINTS");
+            .env_remove("SVX_CRASH_BREAKPOINTS");
         if opt_in {
-            child.env("WINMAC_CRASH_BREAKPOINTS", "1");
+            child.env("SVX_CRASH_BREAKPOINTS", "1");
         }
         let output = child.output().unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);

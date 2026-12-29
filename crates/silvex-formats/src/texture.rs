@@ -34,7 +34,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 /// mac (the GPU layer's
-/// `WINMAC_NMT_TEX=micro`): whole 256-byte micro tiles of a subresource
+/// `SVX_NMT_TEX=micro`): whole 256-byte micro tiles of a subresource
 /// are detiled one at a time ([`Layout::detile_microtiles`]). Off unless
 /// turned on.
 static MICROTILES: AtomicBool = AtomicBool::new(false);
@@ -2598,7 +2598,7 @@ mod tests {
     }
 
     /// Compare throughput of `changed_runs` vs `walk_changed` on 1 MiB chunks:
-    /// `cargo test --release -p winmac-formats changed_runs_throughput -- --ignored --nocapture`.
+    /// `cargo test --release -p silvex-formats changed_runs_throughput -- --ignored --nocapture`.
     #[test]
     #[ignore = "benchmark"]
     fn changed_runs_throughput() {
@@ -2659,7 +2659,7 @@ mod tests {
     }
 
     /// Active bytes copied per second on synthetic surfaces:
-    /// `cargo test --release -p winmac-formats detile_throughput -- --ignored --nocapture`.
+    /// `cargo test --release -p silvex-formats detile_throughput -- --ignored --nocapture`.
     #[test]
     #[ignore = "benchmark"]
     fn detile_throughput() {

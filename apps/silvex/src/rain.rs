@@ -10,7 +10,7 @@
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use winmac_game::hooks::{Weather, WeatherGlobals};
+use silvex_game::hooks::{Weather, WeatherGlobals};
 
 
 const WEATHER_TYPE_COUNT: usize = 0x0AB4_5E80;
@@ -556,7 +556,7 @@ static STATE: Mutex<State> = Mutex::new(State {
 static ORIG_UPDATE_DYNAMIC: AtomicUsize = AtomicUsize::new(0);
 
 fn supported() -> Option<Weather> {
-    winmac_game::hooks::hooks().weather
+    silvex_game::hooks::hooks().weather
 }
 
 fn valid_image(base: usize, size: usize, w: &Weather) -> bool {
@@ -721,11 +721,11 @@ extern "system" fn hook_update_dynamic() {
     unsafe { tick() };
 }
 
-/// Install before the title starts when `WINMAC_RAIN_FIX=1` is set.
+/// Install before the title starts when `SVX_RAIN_FIX=1` is set.
 /// Shares the built-in weather hook if it was installed.
 pub(crate) fn install(base: usize, size: usize, weather_hooked: bool) {
     let default_on =
-        std::env::var("WINMAC_RAIN_FIX").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"));
+        std::env::var("SVX_RAIN_FIX").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"));
     if !default_on {
         return;
     }
@@ -739,7 +739,7 @@ pub(crate) fn install(base: usize, size: usize, weather_hooked: bool) {
         // SAFETY: mapped function bounds checked above. The
         // loader checks all displaced bytes before writing the detour.
         if let Err(e) = unsafe {
-            winmac_loader::detour(
+            silvex_loader::detour(
                 base + f.rva,
                 f.entry,
                 f.rip_relative,
@@ -756,7 +756,7 @@ pub(crate) fn install(base: usize, size: usize, weather_hooked: bool) {
         globals: w.globals,
         default_on,
     });
-    println!("rain fix       on (free-roam rain restored; WINMAC_RAIN_FIX=1)");
+    println!("rain fix       on (free-roam rain restored; SVX_RAIN_FIX=1)");
     tracing::info!(enabled = default_on, "rain fix: installed");
 }
 

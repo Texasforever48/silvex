@@ -2,7 +2,7 @@
 //! quitting it or launching a new game first constrains it (its
 //! constrained-change routines run), then suspends it (its suspend routines
 //! run, and it has a second to save) and then ends the process. Closing the
-//! title's window does the same here; a new launch then starts `winmac`
+//! title's window does the same here; a new launch then starts `silvex`
 //! again, which waits for this process to be gone.
 #![allow(non_snake_case)]
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
@@ -94,10 +94,10 @@ pub extern "system" fn UnregisterAppConstrainedChangeNotification(registration: 
 }
 
 /// The window procedure a title window had before ours.
-const TITLE_PROC: PCWSTR = w!("winmac.wndproc");
+const TITLE_PROC: PCWSTR = w!("silvex.wndproc");
 
 /// The stand-in window shown for a title window (a property of the title's).
-const STAND_IN: PCWSTR = w!("winmac.standin");
+const STAND_IN: PCWSTR = w!("silvex.standin");
 
 // The window the player sees is never the title's. A title makes its window
 // on one of its own threads and reads its messages only when that thread
@@ -195,7 +195,7 @@ pub extern "system" fn CreateWindowExA(
 /// title: 3840x2160 on a Series X), which can exceed the host's screen.
 /// A top-level window larger than the work area is shrunk to fit, keeping
 /// its proportions, and centred; what it shows is scaled to it (the swap
-/// chain stretches). `WINMAC_WINDOW_MAX=WIDTHxHEIGHT` applies a smaller
+/// chain stretches). `SVX_WINDOW_MAX=WIDTHxHEIGHT` applies a smaller
 /// limit without changing the title's render targets.
 fn fit(parent: HWND, x: i32, y: i32, width: i32, height: i32) -> (i32, i32, i32, i32) {
     let mut area = RECT::default();
@@ -223,12 +223,12 @@ fn parse_window_limit(value: &str) -> Option<(i32, i32)> {
 fn window_limit() -> Option<(i32, i32)> {
     static LIMIT: std::sync::OnceLock<Option<(i32, i32)>> = std::sync::OnceLock::new();
     *LIMIT.get_or_init(|| {
-        let value = std::env::var_os("WINMAC_WINDOW_MAX")?;
+        let value = std::env::var_os("SVX_WINDOW_MAX")?;
         let parsed = value.to_str().and_then(parse_window_limit);
         if parsed.is_none() {
             tracing::warn!(
                 ?value,
-                "ignoring invalid WINMAC_WINDOW_MAX; expected positive WIDTHxHEIGHT"
+                "ignoring invalid SVX_WINDOW_MAX; expected positive WIDTHxHEIGHT"
             );
         }
         parsed
@@ -296,7 +296,7 @@ fn stand_in(title: HWND, ex_style: u32, style: u32, x: i32, y: i32, width: i32, 
     let icon = unsafe { wm::GetClassLongPtrW(title, wm::GCLP_HICON) };
     let (sender, receiver) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new()
-        .name("winmac-window".into())
+        .name("silvex-window".into())
         .spawn(move || {
             let window = make_stand_in(ex_style, style, (x, y, width, height), icon);
             let _ = sender.send(window as usize);
@@ -316,10 +316,10 @@ fn stand_in(title: HWND, ex_style: u32, style: u32, x: i32, y: i32, width: i32, 
     unsafe { wm::SetPropW(title, STAND_IN, window) };
 }
 
-/// Whether `WINMAC_WINDOW_SECONDARY` asks for a display: `1` (the only
+/// Whether `SVX_WINDOW_SECONDARY` asks for a display: `1` (the only
 /// non-primary one) or `x,y` (the one holding that desktop point).
 pub fn secondary_asked() -> bool {
-    std::env::var("WINMAC_WINDOW_SECONDARY")
+    std::env::var("SVX_WINDOW_SECONDARY")
         .is_ok_and(|v| v == "1" || secondary_point(&v).is_some())
 }
 
@@ -329,7 +329,7 @@ fn secondary_point(v: &str) -> Option<(i32, i32)> {
     Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
 }
 
-/// The work area of the display `WINMAC_WINDOW_SECONDARY=x,y` names, or
+/// The work area of the display `SVX_WINDOW_SECONDARY=x,y` names, or
 /// none if no display holds that point.
 fn work_area_at(x: i32, y: i32) -> Option<RECT> {
     use windows_sys::Win32::Foundation::POINT;
@@ -350,11 +350,11 @@ fn work_area_at(x: i32, y: i32) -> Option<RECT> {
     }
 }
 
-/// Select the display `WINMAC_WINDOW_SECONDARY` asks for: with `x,y` the
+/// Select the display `SVX_WINDOW_SECONDARY` asks for: with `x,y` the
 /// one holding that point (for layouts with several extra displays), else
 /// exactly one non-primary monitor, or refuse an ambiguous layout.
 fn secondary_work_area() -> Option<RECT> {
-    if let Some((x, y)) = std::env::var("WINMAC_WINDOW_SECONDARY")
+    if let Some((x, y)) = std::env::var("SVX_WINDOW_SECONDARY")
         .ok()
         .as_deref()
         .and_then(secondary_point)
@@ -408,8 +408,8 @@ fn make_stand_in(
     icon: usize,
 ) -> HWND {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-    const CLASS: PCWSTR = w!("WinMac.title");
-    let title: Vec<_> = winmac_gpu::window_title().encode_utf16().chain([0]).collect();
+    const CLASS: PCWSTR = w!("Silvex.title");
+    let title: Vec<_> = silvex_gpu::window_title().encode_utf16().chain([0]).collect();
     // SAFETY: registers our class (again is harmless) and creates a window
     // of it.
     unsafe {
@@ -605,11 +605,11 @@ fn constrain_then_suspend(constrain: &[Registration], suspend: &[Registration]) 
     }
 }
 
-/// Set in the environment of a relaunched `winmac`: an inherited handle
+/// Set in the environment of a relaunched `silvex`: an inherited handle
 /// of the process it replaces.
-const RELAUNCHED_FROM: &str = "WINMAC_RELAUNCHED_FROM";
+const RELAUNCHED_FROM: &str = "SVX_RELAUNCHED_FROM";
 
-/// Starts `winmac` again with `args` (after the title has suspended); the
+/// Starts `silvex` again with `args` (after the title has suspended); the
 /// new process waits until this one has ended.
 pub(crate) fn relaunch(args: Vec<std::ffi::OsString>) {
     use windows_sys::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
@@ -640,7 +640,7 @@ pub(crate) fn relaunch(args: Vec<std::ffi::OsString>) {
     }
 }
 
-/// In a relaunched `winmac`: waits (30 s at most) for the process it
+/// In a relaunched `silvex`: waits (30 s at most) for the process it
 /// replaces to be gone, so the two never share the title's files.
 pub fn wait_for_previous() {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
@@ -664,7 +664,7 @@ pub fn wait_for_previous() {
 fn end() {
     // Compiled host pipelines kept for the next run.
     #[cfg(windows)]
-    winmac_gpu::pipeline::save_pipeline_cache();
+    silvex_gpu::pipeline::save_pipeline_cache();
     // SAFETY: ends this process, as the console ends a suspended title.
     unsafe { TerminateProcess(GetCurrentProcess(), 0) };
 }
@@ -934,9 +934,9 @@ mod tests {
                 wm::GetDesktopWindow()
             );
             assert_eq!(wm::IsWindowVisible(hwnd), 0);
-            let mut text = vec![0u16; winmac_gpu::window_title().len() + 2];
+            let mut text = vec![0u16; silvex_gpu::window_title().len() + 2];
             let n = wm::GetWindowTextW(stand_in, text.as_mut_ptr(), text.len() as i32);
-            assert_eq!(String::from_utf16_lossy(&text[..n as usize]), winmac_gpu::window_title());
+            assert_eq!(String::from_utf16_lossy(&text[..n as usize]), silvex_gpu::window_title());
         }
         assert_ne!(thread_of(stand_in), thread_of(hwnd));
         assert!(!answers(hwnd, 200), "The title's thread is not reading");
@@ -980,9 +980,9 @@ mod tests {
             assert_eq!(wm::IsWindowVisible(hwnd), 0);
             // Renaming the hidden window leaves the visible caption alone.
             wm::SetWindowTextW(hwnd, w!("renamed"));
-            let mut text = vec![0u16; winmac_gpu::window_title().len() + 2];
+            let mut text = vec![0u16; silvex_gpu::window_title().len() + 2];
             let n = wm::GetWindowTextW(stand_in, text.as_mut_ptr(), text.len() as i32);
-            assert_eq!(String::from_utf16_lossy(&text[..n as usize]), winmac_gpu::window_title());
+            assert_eq!(String::from_utf16_lossy(&text[..n as usize]), silvex_gpu::window_title());
             wm::DestroyWindow(hwnd);
         }
     }

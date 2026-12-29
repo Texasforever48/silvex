@@ -5,9 +5,9 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use winmac_shader::emit::UserData;
-use winmac_shader::emit::root::{ParamKind, Visibility};
-use winmac_shader::native::RootType;
+use silvex_shader::emit::UserData;
+use silvex_shader::emit::root::{ParamKind, Visibility};
+use silvex_shader::native::RootType;
 
 use crate::pipeline::metal::MetalPipeline;
 use crate::shader_replace::{Positions, SLOT_RTAS, SLOT_SHIFTS, SLOT_TABLES};
@@ -67,9 +67,9 @@ pub(crate) struct StagePlan {
     /// The slots it reads of the title's tables: the table's root parameter and the slot's byte offset in it, each once,
     /// in the program's order.
     pub(super) tables: Box<[(u8, u64)]>,
-    /// `WINMAC_METAL_RT=only`: it walks the console's structures with no replacement taken: its dispatches are dropped.
+    /// `SVX_METAL_RT=only`: it walks the console's structures with no replacement taken: its dispatches are dropped.
     pub(super) walks: bool,
-    /// A replaced program (`WINMAC_SHADER_REPLACE`) whose binds are counted for the log.
+    /// A replaced program (`SVX_SHADER_REPLACE`) whose binds are counted for the log.
     replaced: bool,
     binds: AtomicU32,
 }
@@ -101,7 +101,7 @@ impl StagePlan {
             let views = binding.root_cbvs.iter().chain(&binding.root_srvs).chain(&binding.root_uavs);
             let title_slot = views.clone().find(|(_, at)| *at == index).map(|(slot, _)| *slot);
             steps.push(Step::Address(match (title_slot, param.kind) {
-                (Some(winmac_shader::emit::VIEW_STRIDES), ParamKind::Srv) => Address::Strides,
+                (Some(silvex_shader::emit::VIEW_STRIDES), ParamKind::Srv) => Address::Strides,
                 (Some(SLOT_TABLES), ParamKind::Srv) => Address::Lists,
                 (Some(SLOT_SHIFTS), ParamKind::Srv) => Address::Shifts,
                 (Some(s), ParamKind::Srv) => match crate::shader_replace::structure_view(host, s) {

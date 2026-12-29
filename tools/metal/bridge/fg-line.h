@@ -1,4 +1,4 @@
-// `WINMAC_METALFX_FG_LINE=1` (off unless set): 3x and 4x show their frames from a thread of their own.
+// `SVX_METALFX_FG_LINE=1` (off unless set): 3x and 4x show their frames from a thread of their own.
 //
 // A layer has three drawables, and 4x shows four frames for each rendered one. The submit worker took them one by one
 // with `submit_lock` held, so in every frame it stood in nextDrawable until the screen had shown an earlier one, and
@@ -28,7 +28,7 @@ static BOOL fg_line_setup(MTLPixelFormat format)
 {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        const char *e = getenv("WINMAC_METALFX_FG_LINE");
+        const char *e = getenv("SVX_METALFX_FG_LINE");
         if (!e || strcmp(e, "1") || !fg_many()) return;
         NSError *err = nil;
         id<MTLLibrary> lib = [device newLibraryWithSource:@
@@ -50,16 +50,16 @@ static BOOL fg_line_setup(MTLPixelFormat format)
         id<MTLRenderPipelineState> pso = lib ? [device newRenderPipelineStateWithDescriptor:pd error:&err] : nil;
         id<MTLCommandQueue> gpu = [device newCommandQueue];
         if (!pso || !gpu) {
-            fprintf(stderr, "winmac_metal: WINMAC_METALFX_FG_LINE is off: %s\n", err.localizedDescription.UTF8String ?: "no queue");
+            fprintf(stderr, "silvex_metal: SVX_METALFX_FG_LINE is off: %s\n", err.localizedDescription.UTF8String ?: "no queue");
             return;
         }
         for (int i = 0; i < FG_LINE_TEX; i++) fg_line_sem[i] = dispatch_semaphore_create(1);
-        fg_line_queue = dispatch_queue_create("winmac.fg-line", dispatch_queue_attr_make_with_qos_class(
+        fg_line_queue = dispatch_queue_create("silvex.fg-line", dispatch_queue_attr_make_with_qos_class(
             DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
         fg_line_format = format;
         fg_line_gpu = gpu;
         fg_line_copy = pso;
-        fprintf(stderr, "winmac_metal: 3x and 4x show their frames from a thread of their own (WINMAC_METALFX_FG_LINE)\n");
+        fprintf(stderr, "silvex_metal: 3x and 4x show their frames from a thread of their own (SVX_METALFX_FG_LINE)\n");
     });
     return fg_line_copy && fg_line_format == format;
 }
@@ -139,7 +139,7 @@ static void fg_line_show(CAMetalLayer *to, id<MTLTexture> t, int place, id<MTLSh
             if (made) fg_note_shown(); else atomic_store(&fg_line_real_ns, now_ns());
             u64 n = atomic_fetch_add(&fg_line_shown, 1) + 1;
             if (n % 600 == 0)
-                fprintf(stderr, "winmac_metal: display line: %llu frames shown, %llu left out\n", n, atomic_load(&fg_line_dropped));
+                fprintf(stderr, "silvex_metal: display line: %llu frames shown, %llu left out\n", n, atomic_load(&fg_line_dropped));
         }
     });
 }

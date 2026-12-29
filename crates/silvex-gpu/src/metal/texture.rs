@@ -1,4 +1,4 @@
-//! mac: title textures as Metal textures (`WINMAC_GPU=metal`).
+//! mac: title textures as Metal textures (`SVX_GPU=metal`).
 //!
 //! One Metal texture per texture memory (`crate::resource::memory_key`), as
 //! the D3D12 path has one host texture per memory: title textures at the
@@ -90,7 +90,7 @@ pub(crate) struct MetalTexture {
     /// The GPU writes it (render target, depth, unordered access): never
     /// uploaded from title memory.
     pub(crate) target: bool,
-    /// mac (`WINMAC_MIPS_ON_CARD`): a mip handle's texture ([`for_handle`]),
+    /// mac (`SVX_MIPS_ON_CARD`): a mip handle's texture ([`for_handle`]),
     /// fed by the handles' uploads alone.
     pub(crate) card: bool,
     /// Set if an aliased resource later uses this texture as a GPU target/UAV.
@@ -98,7 +98,7 @@ pub(crate) struct MetalTexture {
     /// Its `MTLTextureUsage`: render targets and shader writes need theirs.
     pub(crate) usage: u64,
     pub(crate) memory: usize,
-    layout: Option<winmac_formats::texture::Layout>,
+    layout: Option<silvex_formats::texture::Layout>,
     /// Per-subresource byte spans `(start, end)` in tiled memory (`slice * mips + mip`).
     spans: Vec<(usize, usize)>,
     /// Per-subresource content hash last uploaded (0: never, 1: all zeros) and
@@ -125,7 +125,7 @@ pub(crate) struct MetalTexture {
     tracked_bit: AtomicU32,
     /// The bytes from `memory` the tracker is for ([`tracked_bytes`]).
     tracked_len: std::sync::atomic::AtomicUsize,
-    /// mac (`WINMAC_FINAL_RANGES`): the generation of the final
+    /// mac (`SVX_FINAL_RANGES`): the generation of the final
     /// range its bytes were last taken from (0: none; `crate::finals`).
     final_gen: AtomicU64,
     /// An upload was tried (made, or failed: not tried again until the
@@ -154,17 +154,17 @@ pub(crate) struct MetalTexture {
     slot_levels: [AtomicU32; 4],
     views: RwLock<HashMap<ViewKey, Object>>,
     /// Finest mip levels the title has that this texture leaves out
-    /// (`WINMAC_METAL_TEX_MIP_DROP`, memory on small Macs): level `n` of the
+    /// (`SVX_METAL_TEX_MIP_DROP`, memory on small Macs): level `n` of the
     /// title is level `n - drop` here. `width`, `height` and `mips` stay the
     /// title's.
     pub(crate) drop: u32,
-    /// `WINMAC_METAL_TEX_MIP_DROP`'s part of `drop` ([`mip_drop`]); the rest
+    /// `SVX_METAL_TEX_MIP_DROP`'s part of `drop` ([`mip_drop`]); the rest
     /// is [`view_drop`]'s.
     floor: u32,
-    /// `WINMAC_METAL_TEX_VIEW_LEVELS`: the frame a view first asked for a
+    /// `SVX_METAL_TEX_VIEW_LEVELS`: the frame a view first asked for a
     /// finer level than it has (`u64::MAX`: none has), for [`refit`].
     finer_since: AtomicU64,
-    /// `WINMAC_METAL_TEX_VIEW_LEVELS`: the texture of the same memory with
+    /// `SVX_METAL_TEX_VIEW_LEVELS`: the texture of the same memory with
     /// other levels that is to take this one's place ([`resize`]), and on it,
     /// the frame it was first found uploaded (`u64::MAX`: not yet).
     next: Mutex<Option<Arc<MetalTexture>>>,
@@ -178,14 +178,14 @@ pub(crate) struct MetalTexture {
     /// of a view of it (`crate::descriptor::metal`'s view caches) is not
     /// used again.
     evicted: AtomicBool,
-    /// mac (`WINMAC_METAL_TARGET_EVICT`): a target whose last resource the
+    /// mac (`SVX_METAL_TARGET_EVICT`): a target whose last resource the
     /// title released while its frame reset ran ([`frame_reset_begins`]);
     /// a look-up takes the mark off again.
     reset_orphan: AtomicBool,
     /// The title asked for a view in another format, and it was made without pixel-format-view usage: the next
     /// look-up makes it again with that usage ([`lacks`]).
     wants_views: AtomicBool,
-    /// mac (`WINMAC_METAL_ALIAS_SHARE`): the alias pool's heap it is
+    /// mac (`SVX_METAL_ALIAS_SHARE`): the alias pool's heap it is
     /// placed in, held so that the heap lives as long as the texture, and
     /// which placement of the pool its place is of (`super::poolheap`);
     /// `None`: memory of its own.
@@ -207,15 +207,15 @@ unsafe impl Send for MetalTexture {}
 // SAFETY: as above.
 unsafe impl Sync for MetalTexture {}
 
-/// `WINMAC_DEPTH_TWIN_POOL=1`: opt-in pool of up to 64 released writable depth
+/// `SVX_DEPTH_TWIN_POOL=1`: opt-in pool of up to 64 released writable depth
 /// twin planes reused across depth textures of matching shape/format, drained
 /// under memory pressure in `evict_unused`.
 fn depth_twin_pool_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_DEPTH_TWIN_POOL");
+        let on = crate::switch::on("SVX_DEPTH_TWIN_POOL");
         if on {
-            tracing::info!("WINMAC_DEPTH_TWIN_POOL=1: pooling up to 64 writable depth twin planes");
+            tracing::info!("SVX_DEPTH_TWIN_POOL=1: pooling up to 64 writable depth twin planes");
         }
         on
     })
@@ -396,12 +396,12 @@ pub(crate) fn forget_at(memory: u64) {
     drop(evicted);
 }
 
-/// mac (`WINMAC_METAL_TARGET_EVICT=1`, off unless set): lets go of the
+/// mac (`SVX_METAL_TARGET_EVICT=1`, off unless set): lets go of the
 /// render targets the title has done with. A target is otherwise kept for
 /// good ([`forget_at`] keeps it, the pass below skips it), which is right
 /// while the title makes and releases the resources of its alias pool over
 /// the same memory frame after frame, and wrong after its frame reset (a
-/// change in the settings menu that "resets", `winmac_hle::settings`): the
+/// change in the settings menu that "resets", `silvex_hle::settings`): the
 /// title gives its targets back and makes them all again, the old ones stay
 /// beside the new, and the render-target heaps go from 1.76 to 3.1 to 3.2
 /// GiB at each reset measured (three sessions on a 24 GB M5 Pro, 6
@@ -441,24 +441,24 @@ pub(crate) fn frame_reset_begins() {
 fn target_evict() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_TARGET_EVICT");
+        let on = crate::switch::on("SVX_METAL_TARGET_EVICT");
         if on {
-            tracing::info!("WINMAC_METAL_TARGET_EVICT: a render target the title gave up at its frame reset is released");
+            tracing::info!("SVX_METAL_TARGET_EVICT: a render target the title gave up at its frame reset is released");
         }
         on
     })
 }
 
-/// mac (`WINMAC_METAL_TARGET_EVICT_ANY=1`, set by the launcher, `0` turns it off; needs `WINMAC_METAL_TARGET_EVICT`): a target whose
+/// mac (`SVX_METAL_TARGET_EVICT_ANY=1`, set by the launcher, `0` turns it off; needs `SVX_METAL_TARGET_EVICT`): a target whose
 /// resource the title released at any time, not only in a frame reset's window, may go. Nothing opens that window
 /// (`frame_reset_begins` has no caller), so without it no target is ever let go: each cutscene or new area left its
 /// render targets behind (1920x1088 colour targets 6 -> 19 alive, none freed, in a 75 min Series X session).
 fn target_evict_any() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_TARGET_EVICT_ANY");
+        let on = crate::switch::on("SVX_METAL_TARGET_EVICT_ANY");
         if on {
-            tracing::info!("WINMAC_METAL_TARGET_EVICT_ANY=1: a render target the title released at any time may be released");
+            tracing::info!("SVX_METAL_TARGET_EVICT_ANY=1: a render target the title released at any time may be released");
         }
         on
     })
@@ -591,7 +591,7 @@ fn evict_dead_targets(frame: u64) {
         frame,
         targets = evicted.len(),
         mib = bytes >> 20,
-        "metal: render targets the title has done with released (WINMAC_METAL_TARGET_EVICT)"
+        "metal: render targets the title has done with released (SVX_METAL_TARGET_EVICT)"
     );
     drop(evicted);
 }
@@ -613,7 +613,7 @@ pub(super) fn targets_in(ranges: &[(usize, usize)]) -> (usize, usize, usize, usi
     (targets, inside, placed, STALE.lock().unwrap_or_else(|e| e.into_inner()).len())
 }
 
-/// mac (`WINMAC_METAL_ALIAS_SHARE`): textures placed in the alias pool's
+/// mac (`SVX_METAL_ALIAS_SHARE`): textures placed in the alias pool's
 /// heap for a placement of the pool the title has given back
 /// (`super::poolheap::stale`), out of [`TEXTURES`] and kept here while a
 /// heap slot's view or a list on its way still holds them.
@@ -694,7 +694,7 @@ fn evict_stale_pool() {
             gone,
             waiting,
             held = ?held,
-            "metal alias pool: textures of a placement the title gave back let go (WINMAC_METAL_ALIAS_SHARE)"
+            "metal alias pool: textures of a placement the title gave back let go (SVX_METAL_ALIAS_SHARE)"
         );
     }
 }
@@ -731,15 +731,15 @@ fn evict_remade() {
 /// The textures are looked through once in so many frames.
 pub(crate) const SWEEP: u64 = 15;
 
-/// `WINMAC_METAL_SWEEP_SPREAD=1` (off unless set): the look through the textures for [`evict_unused`] is spread over the
+/// `SVX_METAL_SWEEP_SPREAD=1` (off unless set): the look through the textures for [`evict_unused`] is spread over the
 /// [`SWEEP`] frames, a part of them in each, in place of all in one. With some 50,000 kept it held back that frame's
 /// present for 4 to 8 ms (M5 Pro, family 10, four drives), and with it the title's next frame.
 pub(crate) fn sweep_spread_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_SWEEP_SPREAD");
+        let on = crate::switch::on("SVX_METAL_SWEEP_SPREAD");
         if on {
-            tracing::info!("WINMAC_METAL_SWEEP_SPREAD=1: the textures are looked through a part a frame");
+            tracing::info!("SVX_METAL_SWEEP_SPREAD=1: the textures are looked through a part a frame");
         }
         on
     })
@@ -768,7 +768,7 @@ fn sweep_took(step: usize, since: std::time::Instant) {
 /// Evicts cold, unreferenced non-target `MetalTexture`s (`live_slots == 0`) from
 /// `TEXTURES`, releasing their backing slots in `tex_heaps` back to Metal.
 ///
-/// mac (`WINMAC_METAL_GOVERNOR=1`, `super::governor`): while the device's
+/// mac (`SVX_METAL_GOVERNOR=1`, `super::governor`): while the device's
 /// memory is past the governor's target the fixed thresholds below do not
 /// hold the pass back: the longest unused go until what was let go covers
 /// the excess, whatever the sum of the unused.
@@ -826,7 +826,7 @@ pub(crate) fn evict_unused(frame: u64, part: Option<u64>) {
         let [tidy, look, go] = SWEEP_US.each_ref().map(|us| us.swap(0, Ordering::Relaxed) as f64 / 1000.0);
         tracing::info!(frame, spread = part.is_some(), tidy_ms = tidy, look_ms = look, let_go_ms = go, unused = cands.len(), "texture sweep: the longest of each step in one frame");
     }
-    if std::env::var_os("WINMAC_METAL_MEMLOG").is_some() && frame.is_multiple_of(60) {
+    if std::env::var_os("SVX_METAL_MEMLOG").is_some() && frame.is_multiple_of(60) {
         tracing::info!(frame, live_mb = live_b >> 20, unused_mb = unused_b >> 20, cold = cands.len(), "metal textures: live slots / unused (evict_unused)");
         if view_levels() {
             tracing::info!(
@@ -836,10 +836,10 @@ pub(crate) fn evict_unused(frame: u64, part: Option<u64>) {
                 grown = VIEW_GROWN.load(Ordering::Relaxed),
                 shrunk = VIEW_SHRUNK.load(Ordering::Relaxed),
                 given_up = VIEW_GIVEN_UP.load(Ordering::Relaxed),
-                "metal textures: made from their views' first level (WINMAC_METAL_TEX_VIEW_LEVELS; counts since the start)"
+                "metal textures: made from their views' first level (SVX_METAL_TEX_VIEW_LEVELS; counts since the start)"
             );
         }
-        if crate::switch::on("WINMAC_METAL_MIP_CENSUS") {
+        if crate::switch::on("SVX_METAL_MIP_CENSUS") {
             mip_census(frame);
         }
     }
@@ -892,7 +892,7 @@ pub(crate) fn evict_unused(frame: u64, part: Option<u64>) {
     }
     sweep_took(2, began);
 }
-/// Diagnostics (`WINMAC_METAL_MIP_CENSUS=1` with `WINMAC_METAL_MEMLOG`, after the line above): what the
+/// Diagnostics (`SVX_METAL_MIP_CENSUS=1` with `SVX_METAL_MEMLOG`, after the line above): what the
 /// sampled textures heap slots view would take if each were made from the
 /// finest level a view of the title's has named ([`note_viewed_mip`]), beside
 /// what they take now and what their whole chains would. Sizes are the
@@ -904,7 +904,7 @@ pub(crate) fn evict_unused(frame: u64, part: Option<u64>) {
 /// same by the finest level whose memory holds anything (not unmapped or all
 /// zeros in every slice when last looked at; `unknown`: never looked at, or
 /// being looked at now, counted whole). `cut`: textures whose views
-/// name a level `WINMAC_METAL_TEX_MIP_DROP` left out, and the MB those
+/// name a level `SVX_METAL_TEX_MIP_DROP` left out, and the MB those
 /// levels would add.
 fn mip_census(frame: u64) {
     const LEVELS: usize = 7;
@@ -1117,7 +1117,7 @@ fn mip_census(frame: u64) {
             coarse_whole += u32::from(made[4] != 0);
         }
         let slots: [u32; 4] = std::array::from_fn(|i| t.slot_levels[i].load(Ordering::Relaxed));
-        // `WINMAC_METAL_TEX_VIEW_LEVELS`: textures a heap slot shows from a
+        // `SVX_METAL_TEX_VIEW_LEVELS`: textures a heap slot shows from a
         // level they lack (above `MIP_DROP`'s own): `waiting` within the
         // frames a finer view must stand, `stuck` past them (the slot was not
         // looked at again, or the texture not made again).
@@ -1204,7 +1204,7 @@ fn mip_census(frame: u64) {
 
 /// A texture in [`VIEWED`], with a copy of its tracker's bit (`u32::MAX`:
 /// none known) so that a clean texture is passed over without reading the
-/// texture itself (`WINMAC_METAL_VIEWED_SCAN`).
+/// texture itself (`SVX_METAL_VIEWED_SCAN`).
 struct ViewedEntry {
     tex: Arc<MetalTexture>,
     bit: AtomicU32,
@@ -1224,7 +1224,7 @@ static VIEWED: RwLock<Vec<ViewedEntry>> = RwLock::new(Vec::new());
 static TRACKERS_TAKEN: AtomicU64 = AtomicU64::new(0);
 static TRACKERS_SWEPT: AtomicU64 = AtomicU64::new(0);
 
-/// `WINMAC_METAL_VIEWED_SCAN=1`: [`refresh_viewed`]
+/// `SVX_METAL_VIEWED_SCAN=1`: [`refresh_viewed`]
 /// goes through [`VIEWED`] under its read lock, passing over each texture
 /// whose tracker's bit it keeps and the write watch calls clean, and takes
 /// the write lock to drop the textures no slot views only every eighth
@@ -1232,16 +1232,16 @@ static TRACKERS_SWEPT: AtomicU64 = AtomicU64::new(0);
 /// taken into the frame's first pass rather than dropped from the queue.
 ///
 /// A bit kept for a texture whose tracker was since taken off (a dead
-/// texture's, or one made again wider, `WINMAC_METAL_TRACK_LEVELS`) may
+/// texture's, or one made again wider, `SVX_METAL_TRACK_LEVELS`) may
 /// name another texture's tracker by now: any tracker taken off since the
 /// last sweep ([`TRACKERS_TAKEN`]) makes the next pass a sweep, which reads
 /// every texture's bit again.
 fn viewed_scan() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_VIEWED_SCAN");
+        let on = crate::switch::on("SVX_METAL_VIEWED_SCAN");
         if on {
-            tracing::info!("WINMAC_METAL_VIEWED_SCAN=1: the viewed textures are scanned under a read lock, the dead ones swept every 8 frames");
+            tracing::info!("SVX_METAL_VIEWED_SCAN=1: the viewed textures are scanned under a read lock, the dead ones swept every 8 frames");
         }
         on
     })
@@ -1309,7 +1309,7 @@ pub(crate) fn note_view_made(t: &MetalTexture, level: Option<u32>) {
 
 /// Records that a live descriptor-heap slot now views `t` (and lists `t` in
 /// [`VIEWED`] once if it is CPU-fed). A copy never uploaded is uploaded
-/// before the next submission, and with `WINMAC_METAL_LATE_ENTRIES` also
+/// before the next submission, and with `SVX_METAL_LATE_ENTRIES` also
 /// one whose memory was written or went unwatched since its upload
 /// ([`queue_upload`]). Whether the slot waits for an upload (always false
 /// without the switch).
@@ -1335,7 +1335,7 @@ pub(crate) fn add_slot(t: &Arc<MetalTexture>) -> bool {
     false
 }
 
-/// `WINMAC_METAL_LATE_ENTRIES`: queues the upload
+/// `SVX_METAL_LATE_ENTRIES`: queues the upload
 /// of a CPU-fed copy never uploaded, or whose memory was written or went
 /// unwatched since (while no slot viewed it the frame's first pass passed it
 /// over), for before the next submission. Whether a slot viewing it now
@@ -1428,7 +1428,7 @@ pub(crate) fn refresh_untried(frame: u64, stream: &mut Stream) -> Vec<Staging> {
         std::mem::take(&mut *q)
     };
     let mut work: Vec<DirtyWork> = Vec::new();
-    // `WINMAC_METAL_LATE_ENTRIES`: copies queued as stale ([`queue_upload`]) too.
+    // `SVX_METAL_LATE_ENTRIES`: copies queued as stale ([`queue_upload`]) too.
     let late = crate::descriptor::metal::late_entries();
     if late {
         let stale = todo
@@ -1440,7 +1440,7 @@ pub(crate) fn refresh_untried(frame: u64, stream: &mut Stream) -> Vec<Staging> {
     let untried = |t: &Arc<MetalTexture>| {
         (late || !t.tried.load(Ordering::Relaxed) || t.needs_mip_upload.load(Ordering::Acquire)) && !t.gpu_written.load(Ordering::Relaxed)
     };
-    // `WINMAC_WATCH_BATCHES`: taken together, as a
+    // `SVX_WATCH_BATCHES`: taken together, as a
     // frame's textures are.
     if crate::watch::batches() {
         let todo: Vec<Arc<MetalTexture>> = todo.into_iter().filter(untried).collect();
@@ -1553,7 +1553,7 @@ pub(crate) fn refresh_viewed(frame: u64, stream: &mut Stream) -> Vec<Staging> {
                         out.push(t.clone());
                     }
                 }
-                // mac (`WINMAC_FINAL_RANGES`): held from a final range, it is
+                // mac (`SVX_FINAL_RANGES`): held from a final range, it is
                 // looked at when the range is another or gone.
                 FINAL => {
                     e.bit.store(u32::MAX, Ordering::Relaxed);
@@ -1635,7 +1635,7 @@ pub(crate) fn refresh_viewed(frame: u64, stream: &mut Stream) -> Vec<Staging> {
     };
     // Drop write-watch trackers for textures no longer viewed or now GPU-written
     // outside all descriptor/VIEWED locks so dead textures leave `GUARDS`.
-    // `WINMAC_WATCH_BATCHES`: in one hold of the
+    // `SVX_WATCH_BATCHES`: in one hold of the
     // guard lock (`Tracked::drop_many`).
     if crate::watch::batches() {
         let trackers: Vec<crate::watch::Tracked> = to_detach.iter().filter_map(|t| t.take_tracked()).collect();
@@ -1650,7 +1650,7 @@ pub(crate) fn refresh_viewed(frame: u64, stream: &mut Stream) -> Vec<Staging> {
     }
     // Phase 1 (single-threaded): attach trackers and take dirty pages without
     // spawning a multi-thread convoy on `watch::PROTECT_SYSCALL`. From
-    // `WINMAC_WATCH_TAKE_MANY`: in shared holds of the
+    // `SVX_WATCH_TAKE_MANY`: in shared holds of the
     // guard lock (`Tracked::take_many`), so hundreds of dirty textures that
     // share pages do not each take `GUARDS` for themselves.
     let mut work: Vec<DirtyWork> = Vec::with_capacity(todo.len());
@@ -1762,14 +1762,14 @@ fn take_dirty_together(todo: Vec<Arc<MetalTexture>>, frame: u64, work: &mut Vec<
         if len == 0 {
             continue;
         }
-        let slices = if layout.desc.dimension == winmac_formats::texture::Dimension::Tex3d { 1 } else { t.depth_or_layers };
+        let slices = if layout.desc.dimension == silvex_formats::texture::Dimension::Tex3d { 1 } else { t.depth_or_layers };
         let mips = t.mips.min(layout.mips.len() as u32);
         if slices.saturating_mul(mips) == 0 {
             continue;
         }
         let tried = t.tried.load(Ordering::Relaxed);
         let mip_needed = t.needs_mip_upload.swap(false, Ordering::AcqRel);
-        // mac (`WINMAC_FINAL_RANGES`): in a final range it has
+        // mac (`SVX_FINAL_RANGES`): in a final range it has
         // no tracker and is taken once per generation.
         match t.final_look(layout, tried, mip_needed, frame) {
             FinalLook::No => {}
@@ -1787,7 +1787,7 @@ fn take_dirty_together(todo: Vec<Arc<MetalTexture>>, frame: u64, work: &mut Vec<
             }
         }
         // mac: a view names a finer level than the tracker covers: it is
-        // made again, wider (`WINMAC_METAL_TRACK_LEVELS`).
+        // made again, wider (`SVX_METAL_TRACK_LEVELS`).
         if track_levels()
             && t.tracked_state.load(Ordering::Acquire) == 1
             && t.tracked_now(layout) > t.tracked_len.load(Ordering::Relaxed)
@@ -1796,7 +1796,7 @@ fn take_dirty_together(todo: Vec<Arc<MetalTexture>>, frame: u64, work: &mut Vec<
         }
         eligible.push((t, memory, len, tried, mip_needed));
     }
-    // `WINMAC_WATCH_STRIPES`: the trackers of the
+    // `SVX_WATCH_STRIPES`: the trackers of the
     // textures that have none yet are made in one hold of the guard lock.
     if crate::watch::tracks_together() {
         track_together(&eligible);
@@ -1986,7 +1986,7 @@ pub(crate) fn texture_as_viewed(resource: This, dxgi: u32, level: Option<u32>) -
 }
 
 /// `t`, the texture of `resource`, as one that can be viewed in Metal format `format`: itself, or one made again with
-/// pixel-format-view usage where `t` was made without it (`WINMAC_METAL_VIEW_USAGE`).
+/// pixel-format-view usage where `t` was made without it (`SVX_METAL_VIEW_USAGE`).
 pub(crate) fn viewable(t: Arc<MetalTexture>, resource: This, format: u64) -> Arc<MetalTexture> {
     if t.ask_view(format) { texture(resource).unwrap_or(t) } else { t }
 }
@@ -2055,7 +2055,7 @@ fn texture_of(memory: usize, desc: &ResourceDesc, want: Option<u32>) -> Option<A
 
         {
             let mut s = table.0.write().unwrap_or_else(|e| e.into_inner());
-            // mac (`WINMAC_METAL_ALIAS_SHARE`): one placed for a placement of the alias pool the title has given back is not
+            // mac (`SVX_METAL_ALIAS_SHARE`): one placed for a placement of the alias pool the title has given back is not
             // this resource's: it leaves the table ([`STALE`] keeps it while something holds it) and one is made below in
             // the heap of the pool as it is now.
             if s.map.get(&key).is_some_and(|t| of_old_pool(t))
@@ -2090,7 +2090,7 @@ fn texture_of(memory: usize, desc: &ResourceDesc, want: Option<u32>) -> Option<A
                         learn_viewed(desc, t);
                     }
                     // mac: one made without shader write that now needs it
-                    // (`WINMAC_METAL_RT_COMPRESS`), counted and told at 1, 2, 4, ...
+                    // (`SVX_METAL_RT_COMPRESS`), counted and told at 1, 2, 4, ...
                     if rt_compress() && needed & !t.usage & 2 != 0 && t.usage & 4 != 0 {
                         let n = RT_REMADE.fetch_add(1, Ordering::Relaxed) + 1;
                         if n.is_power_of_two() {
@@ -2099,7 +2099,7 @@ fn texture_of(memory: usize, desc: &ResourceDesc, want: Option<u32>) -> Option<A
                                 width = t.width,
                                 height = t.height,
                                 format = t.format,
-                                "metal: a render target is made again with shader write for a resource placed over it (WINMAC_METAL_RT_COMPRESS)"
+                                "metal: a render target is made again with shader write for a resource placed over it (SVX_METAL_RT_COMPRESS)"
                             );
                         }
                     }
@@ -2213,7 +2213,7 @@ fn usage_for(desc: &ResourceDesc) -> u64 {
 /// `MTLTextureUsagePixelFormatView`.
 const VIEWS: u64 = 0x10;
 
-/// mac, `WINMAC_METAL_VIEW_USAGE` (0 unless set; no fps measured on any Apple family yet): which textures are made
+/// mac, `SVX_METAL_VIEW_USAGE` (0 unless set; no fps measured on any Apple family yet): which textures are made
 /// without `MTLTextureUsagePixelFormatView`, a usage the GPU's lossless compression of a colour texture does not go
 /// with. `1`: depth textures with no stencil. `2`: also render targets of a format with one reading (not a
 /// typeless one, not RGB9E5). `3`: such render targets and also textures the title's shaders write, which Apple
@@ -2224,27 +2224,27 @@ const VIEWS: u64 = 0x10;
 /// Such a texture can only be viewed in its own format or its sRGB twin. When the title asks for another
 /// ([`MetalTexture::ask_view`]) it is made again with the usage: what the GPU had drawn into it is lost once, and
 /// textures of its class made later have the usage from the start ([`learn_viewed`]).
-/// `WINMAC_METAL_VIEW_KEEP=<DXGI format>,...` gives it to these formats from the start.
+/// `SVX_METAL_VIEW_KEEP=<DXGI format>,...` gives it to these formats from the start.
 fn view_usage() -> u8 {
     static ON: OnceLock<u8> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_METAL_VIEW_USAGE").ok().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(0).min(3);
+        let on = std::env::var("SVX_METAL_VIEW_USAGE").ok().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(0).min(3);
         if on != 0 {
             let what = match on {
                 1 => "depth textures without stencil",
                 2 => "depth textures without stencil and typed render targets",
                 _ => "typed render targets and typed textures shaders write",
             };
-            tracing::info!(keep = ?view_keep(), "WINMAC_METAL_VIEW_USAGE={on}: no pixel-format-view usage on {what}");
+            tracing::info!(keep = ?view_keep(), "SVX_METAL_VIEW_USAGE={on}: no pixel-format-view usage on {what}");
         }
         on
     })
 }
 
-/// `WINMAC_METAL_VIEW_KEEP`: DXGI formats whose textures keep pixel-format-view usage.
+/// `SVX_METAL_VIEW_KEEP`: DXGI formats whose textures keep pixel-format-view usage.
 fn view_keep() -> &'static [u32] {
     static KEEP: OnceLock<Vec<u32>> = OnceLock::new();
-    KEEP.get_or_init(|| formats_of(&std::env::var("WINMAC_METAL_VIEW_KEEP").unwrap_or_default()))
+    KEEP.get_or_init(|| formats_of(&std::env::var("SVX_METAL_VIEW_KEEP").unwrap_or_default()))
 }
 
 fn formats_of(list: &str) -> Vec<u32> {
@@ -2299,7 +2299,7 @@ fn learn_viewed(desc: &ResourceDesc, t: &MetalTexture) {
             flags = desc.flags,
             width = t.width,
             height = t.height,
-            "metal: a texture is made again with pixel-format-view usage, its contents lost once (WINMAC_METAL_VIEW_USAGE); WINMAC_METAL_VIEW_KEEP with this DXGI format avoids it"
+            "metal: a texture is made again with pixel-format-view usage, its contents lost once (SVX_METAL_VIEW_USAGE); SVX_METAL_VIEW_KEEP with this DXGI format avoids it"
         );
     }
 }
@@ -2366,7 +2366,7 @@ pub(super) fn described(desc: &ResourceDesc, more: u64) -> Option<Described> {
     // upfront so aliased UAVs never force a remake, while leaving depth/stencil
     // and read-only sampled textures without ShaderWrite so Apple Silicon keeps
     // lossless compression (and never requests invalid depth ShaderWrite).
-    // With `WINMAC_METAL_RT_COMPRESS=1` a target
+    // With `SVX_METAL_RT_COMPRESS=1` a target
     // The title did not make for unordered access gets no shader write
     // ahead of need, so that the GPU keeps its lossless compression of
     // render targets; one a shader does write later is made again with it
@@ -2397,10 +2397,10 @@ fn make(memory: usize, desc: &ResourceDesc, more: u64, want: Option<u32>) -> Opt
     make_as(memory, desc, more, want, None)
 }
 
-/// mac (`WINMAC_MIPS_ON_CARD`): a mip handle's texture (`super::mipcard`),
+/// mac (`SVX_MIPS_ON_CARD`): a mip handle's texture (`super::mipcard`),
 /// of the levels of `desc` from `first` on. It has no title memory: nothing
 /// is tracked, checked or uploaded from memory for it, no view rule or
-/// `WINMAC_METAL_TEX_MIP_DROP` changes its levels, and it is in no table;
+/// `SVX_METAL_TEX_MIP_DROP` changes its levels, and it is in no table;
 /// its bytes come by the handles' uploads and card copies alone.
 pub(crate) fn for_handle(desc: &ResourceDesc, first: u32) -> Option<MetalTexture> {
     make_as(0, desc, 0, None, Some(first))
@@ -2439,7 +2439,7 @@ fn make_as(memory: usize, desc: &ResourceDesc, more: u64, want: Option<u32>, car
     };
     let est_bytes = est_bytes >> (2 * drop);
     if !target {
-        // mac (`WINMAC_METAL_GOVERNOR`): counted with the device's use until the governor's next look.
+        // mac (`SVX_METAL_GOVERNOR`): counted with the device's use until the governor's next look.
         super::governor::growing(est_bytes);
     }
     let args = TextureArgs {
@@ -2456,7 +2456,7 @@ fn make_as(memory: usize, desc: &ResourceDesc, more: u64, want: Option<u32>, car
         storage: 2,
         ..Default::default()
     };
-    // mac (`WINMAC_METAL_ALIAS_SHARE`): a target of the title's alias pool is placed in the pool's heap,
+    // mac (`SVX_METAL_ALIAS_SHARE`): a target of the title's alias pool is placed in the pool's heap,
     // over the targets the title has share its pages (`super::poolheap`).
     let placed = if target && drop == 0 { super::poolheap::place(memory, &args) } else { None };
     let placed = placed.and_then(|(heap, offset, placement)| match m.placed_texture(heap.handle(), offset, &args) {
@@ -2524,7 +2524,7 @@ fn make_as(memory: usize, desc: &ResourceDesc, more: u64, want: Option<u32>, car
     })
 }
 
-/// `WINMAC_METAL_TEX_VIEW_LEVELS=1` (off unless set): a sampled texture is
+/// `SVX_METAL_TEX_VIEW_LEVELS=1` (off unless set): a sampled texture is
 /// made from the first level the title's views of it name, not whole.
 ///
 /// The title views a streamed texture whose finest levels are not in memory
@@ -2543,10 +2543,10 @@ fn make_as(memory: usize, desc: &ResourceDesc, more: u64, want: Option<u32>, car
 /// and no heap slot shows a finer one ([`note_slot_level`]), a smaller one
 /// is. The old one lives while slots show it. Levels 3 and coarser count as
 /// one (the slots' counts do), so at most three levels are left out for it.
-/// mac: `WINMAC_METAL_TRACK_LEVELS=1` (off by default). A texture's
+/// mac: `SVX_METAL_TRACK_LEVELS=1` (off by default). A texture's
 /// tracker covered its whole chain in title memory, `layout.size` bytes,
 /// though no level finer than the first its views name (and none
-/// `WINMAC_METAL_TEX_MIP_DROP` leaves out) is ever uploaded. The smaller a
+/// `SVX_METAL_TEX_MIP_DROP` leaves out) is ever uploaded. The smaller a
 /// level, the nearer the texture's start it lies, and of a streamed texture
 /// The title has memory for the smaller ones only: what follows is another
 /// texture's, or the title's own objects, and every write to those stopped
@@ -2559,15 +2559,15 @@ fn make_as(memory: usize, desc: &ResourceDesc, more: u64, want: Option<u32>, car
 fn track_levels() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_TRACK_LEVELS");
+        let on = crate::switch::on("SVX_METAL_TRACK_LEVELS");
         if on {
-            tracing::info!("WINMAC_METAL_TRACK_LEVELS=1: a texture's tracker covers the levels that are uploaded, not its whole chain");
+            tracing::info!("SVX_METAL_TRACK_LEVELS=1: a texture's tracker covers the levels that are uploaded, not its whole chain");
         }
         on
     })
 }
 
-/// mac (`WINMAC_FINAL_RANGES`): a texture's `tracked_state`
+/// mac (`SVX_FINAL_RANGES`): a texture's `tracked_state`
 /// while its bytes are held from a final range: no tracker, and no checksum
 /// in turn as for untracked memory (2).
 const FINAL: u8 = 3;
@@ -2597,7 +2597,7 @@ const FINAL_CHECKED: usize = 6;
 const FINAL_CHANGED: usize = 7;
 static FINAL_COUNTS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
 
-/// The final ranges' line for textures (`WINMAC_FINAL_RANGES`; nothing
+/// The final ranges' line for textures (`SVX_FINAL_RANGES`; nothing
 /// without it), `frames` since the last.
 pub(crate) fn finals_line(frames: f64) -> Option<String> {
     if !crate::finals::on() {
@@ -2608,9 +2608,9 @@ pub(crate) fn finals_line(frames: f64) -> Option<String> {
     });
     let per = |i: usize| c[i] as f64 / frames;
     Some(format!(
-        "final ranges (WINMAC_FINAL_RANGES), textures per frame: {:.2} came into a final range ({:.2} gave their tracker \
+        "final ranges (SVX_FINAL_RANGES), textures per frame: {:.2} came into a final range ({:.2} gave their tracker \
          up), {:.2} left one, {:.2} taken whole for a new generation, {:.2} for levels a view newly names, {:.0} looks \
-         found one held; the check (WINMAC_FINAL_RANGES_CHECK): {:.1} checksums a frame, {} textures since the start \
+         found one held; the check (SVX_FINAL_RANGES_CHECK): {:.1} checksums a frame, {} textures since the start \
          whose bytes changed while final (expected 0)",
         per(FINAL_ENTERED),
         per(FINAL_TRACKERS_GONE),
@@ -2723,7 +2723,7 @@ pub(crate) fn pool_census(w: crate::streamed::Windows) -> PoolTextures {
 /// or with `narrow` those of the levels that are uploaded, from the finer
 /// of the first level a view names (`viewed`; `u8::MAX`: none yet) and the
 /// first one the texture has (`drop`).
-fn tracked_bytes(layout: &winmac_formats::texture::Layout, narrow: bool, viewed: u8, drop: u32, mips: u32) -> usize {
+fn tracked_bytes(layout: &silvex_formats::texture::Layout, narrow: bool, viewed: u8, drop: u32, mips: u32) -> usize {
     if !narrow {
         return layout.size as usize;
     }
@@ -2731,7 +2731,7 @@ fn tracked_bytes(layout: &winmac_formats::texture::Layout, narrow: bool, viewed:
     layout.bytes_from(viewed.max(drop)) as usize
 }
 
-/// `WINMAC_METAL_RT_COMPRESS=1` (off unless set):
+/// `SVX_METAL_RT_COMPRESS=1` (off unless set):
 /// a render target not made for unordered access is made without shader
 /// write. Metal fixes a texture's usage when it is made and an Apple GPU
 /// compresses a render target losslessly only without that usage; every
@@ -2742,9 +2742,9 @@ fn tracked_bytes(layout: &winmac_formats::texture::Layout, narrow: bool, viewed:
 fn rt_compress() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_RT_COMPRESS");
+        let on = crate::switch::on("SVX_METAL_RT_COMPRESS");
         if on {
-            tracing::info!("WINMAC_METAL_RT_COMPRESS=1: render targets not made for unordered access get no shader write ahead of need");
+            tracing::info!("SVX_METAL_RT_COMPRESS=1: render targets not made for unordered access get no shader write ahead of need");
         }
         on
     })
@@ -2757,9 +2757,9 @@ static RT_REMADE: AtomicU64 = AtomicU64::new(0);
 fn view_levels() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_TEX_VIEW_LEVELS");
+        let on = crate::switch::on("SVX_METAL_TEX_VIEW_LEVELS");
         if on {
-            tracing::info!("WINMAC_METAL_TEX_VIEW_LEVELS=1: sampled 2D textures are made from the first level their views name");
+            tracing::info!("SVX_METAL_TEX_VIEW_LEVELS=1: sampled 2D textures are made from the first level their views name");
         }
         on
     })
@@ -2996,12 +2996,12 @@ pub(crate) fn take_deferred() -> bool {
 }
 
 /// How many of the finest mip levels a new texture leaves out: 0 unless
-/// `WINMAC_METAL_TEX_MIP_DROP=<n>` is set and the texture is a plain sampled
+/// `SVX_METAL_TEX_MIP_DROP=<n>` is set and the texture is a plain sampled
 /// 2D one of at least 1024 texels with at least 4 levels left after the drop.
 /// Each level dropped takes 3/4 of its memory.
 fn mip_drop(memory: usize, desc: &ResourceDesc, kind: u64, samples: u32, more: u64, target: bool, mips: u32) -> u32 {
     static N: OnceLock<u32> = OnceLock::new();
-    let n = *N.get_or_init(|| std::env::var("WINMAC_METAL_TEX_MIP_DROP").ok().and_then(|v| v.parse().ok()).unwrap_or(0).min(3));
+    let n = *N.get_or_init(|| std::env::var("SVX_METAL_TEX_MIP_DROP").ok().and_then(|v| v.parse().ok()).unwrap_or(0).min(3));
     if n == 0 || target || more != 0 || samples != 1 || !matches!(kind, kind::TWO | kind::TWO_ARRAY) {
         return 0;
     }
@@ -3258,7 +3258,7 @@ impl StagingBatch {
 /// GPU copied from it.
 pub(crate) struct Staging {
     _chunks: Vec<StagingChunk>,
-    /// Late entries the GPU writes from it (`WINMAC_METAL_LATE_ENTRIES`).
+    /// Late entries the GPU writes from it (`SVX_METAL_LATE_ENTRIES`).
     _late: Option<crate::descriptor::metal::Published>,
     /// GPU-ordered page-table patches written from this staging memory.
     _page_patches: Option<super::pages::PagePatchPublished>,
@@ -3297,8 +3297,8 @@ thread_local! {
 /// Per subresource of `layout` (`mips` per array slice; 3D textures have 1
 /// slice), the byte span `[from, to)` in tiled memory rounded out to tile
 /// alignment.
-fn subresource_spans(layout: &winmac_formats::texture::Layout, slices: u32, mips: u32) -> Vec<(usize, usize)> {
-    use winmac_formats::texture::Dimension;
+fn subresource_spans(layout: &silvex_formats::texture::Layout, slices: u32, mips: u32) -> Vec<(usize, usize)> {
+    use silvex_formats::texture::Dimension;
     let d = &layout.desc;
     let block = layout.alignment.max(256);
     let count = slices.saturating_mul(mips);
@@ -3316,7 +3316,7 @@ fn subresource_spans(layout: &winmac_formats::texture::Layout, slices: u32, mips
         .unwrap_or_default()
 }
 
-/// `WINMAC_METAL_CLEAN_VERIFY=1` (or `alternate`:
+/// `SVX_METAL_CLEAN_VERIFY=1` (or `alternate`:
 /// 30-second off, on, on, off blocks from the first present): a dirty page
 /// last seen all zero is compared with zeros before it is hashed, and a
 /// recheck that finds no page changed, with every viewed subresource
@@ -3327,22 +3327,22 @@ static CLEAN_PLAN_SKIPS: AtomicU64 = AtomicU64::new(0);
 /// 0 off, 1 on, 2 alternating; and the first present's time.
 static VERIFY_MODE: OnceLock<(u8, std::time::Instant)> = OnceLock::new();
 
-/// Whether `WINMAC_METAL_CLEAN_VERIFY` is set (known from the first present).
+/// Whether `SVX_METAL_CLEAN_VERIFY` is set (known from the first present).
 pub(crate) fn clean_verify_set() -> bool {
     VERIFY_MODE.get().is_some_and(|&(mode, _)| mode != 0)
 }
 
 /// Sets the mode for the next frame ([`VERIFY_FAST`]) and says the one
-/// just done; `None` without `WINMAC_METAL_CLEAN_VERIFY`.
+/// just done; `None` without `SVX_METAL_CLEAN_VERIFY`.
 pub(crate) fn advance_verify_mode(now: std::time::Instant) -> Option<bool> {
     let &(mode, start) = VERIFY_MODE.get_or_init(|| {
-        let mode = match std::env::var("WINMAC_METAL_CLEAN_VERIFY").as_deref() {
+        let mode = match std::env::var("SVX_METAL_CLEAN_VERIFY").as_deref() {
             Ok("1") => 1,
             Ok("alternate") => 2,
             _ => 0,
         };
         if mode != 0 {
-            tracing::info!(mode, "WINMAC_METAL_CLEAN_VERIFY: zero pages compared before hashing, clean rechecks skip the upload plan (2: alternating 30 s blocks)");
+            tracing::info!(mode, "SVX_METAL_CLEAN_VERIFY: zero pages compared before hashing, clean rechecks skip the upload plan (2: alternating 30 s blocks)");
         }
         (mode, now)
     });
@@ -3693,7 +3693,7 @@ impl MetalTexture {
             self.ask_view(format);
             let n = VIEW_REFUSED.fetch_add(1, Ordering::Relaxed) + 1;
             if n.is_power_of_two() {
-                tracing::warn!(n, of = self.format, view = format, "metal: a view of another format of a texture made without pixel-format-view usage is refused (WINMAC_METAL_VIEW_USAGE)");
+                tracing::warn!(n, of = self.format, view = format, "metal: a view of another format of a texture made without pixel-format-view usage is refused (SVX_METAL_VIEW_USAGE)");
             }
             return None;
         }
@@ -3947,16 +3947,16 @@ impl MetalTexture {
     }
 
     /// The bytes a tracker made now is for ([`tracked_bytes`]).
-    fn tracked_now(&self, layout: &winmac_formats::texture::Layout) -> usize {
+    fn tracked_now(&self, layout: &silvex_formats::texture::Layout) -> usize {
         let mips = self.mips.min(layout.mips.len() as u32);
         tracked_bytes(layout, track_levels(), self.min_viewed_mip.load(Ordering::Acquire), self.drop, mips)
     }
 
-    /// mac (`WINMAC_FINAL_RANGES`): the generation of the final
+    /// mac (`SVX_FINAL_RANGES`): the generation of the final
     /// range that holds all the bytes a tracker of this texture would be
     /// for, if one does (`crate::finals`; the range is kept at the address
     /// the GPU is given, in the pager's window B).
-    fn final_cover(&self, layout: &winmac_formats::texture::Layout) -> Option<u64> {
+    fn final_cover(&self, layout: &silvex_formats::texture::Layout) -> Option<u64> {
         let at = crate::streamed::bound(self.memory);
         crate::finals::covering(at, at + self.tracked_now(layout))
     }
@@ -3974,7 +3974,7 @@ impl MetalTexture {
     /// state is [`FINAL`]; out of one again the state is 0, and the tracker
     /// then made starts with every page changed, so what was written
     /// meanwhile is found by the pages' hashes.
-    fn final_look(&self, layout: &winmac_formats::texture::Layout, tried: bool, mip_needed: bool, frame: u64) -> FinalLook {
+    fn final_look(&self, layout: &silvex_formats::texture::Layout, tried: bool, mip_needed: bool, frame: u64) -> FinalLook {
         if !crate::finals::on() {
             return FinalLook::No;
         }
@@ -4029,7 +4029,7 @@ impl MetalTexture {
                         height = self.height,
                         format = self.console_format,
                         generation,
-                        "final ranges (WINMAC_FINAL_RANGES_CHECK): a texture's bytes changed while its streamed chunk was \
+                        "final ranges (SVX_FINAL_RANGES_CHECK): a texture's bytes changed while its streamed chunk was \
                          final; it is uploaded again"
                     );
                 }
@@ -4123,12 +4123,12 @@ impl MetalTexture {
         }
         let tried = self.tried.load(Ordering::Relaxed);
         let mip_needed = self.needs_mip_upload.swap(false, Ordering::AcqRel);
-        let slices = if layout.desc.dimension == winmac_formats::texture::Dimension::Tex3d { 1 } else { self.depth_or_layers };
+        let slices = if layout.desc.dimension == silvex_formats::texture::Dimension::Tex3d { 1 } else { self.depth_or_layers };
         let mips = self.mips.min(layout.mips.len() as u32);
         if slices.saturating_mul(mips) == 0 {
             return None;
         }
-        // mac (`WINMAC_FINAL_RANGES`): in a final range it has
+        // mac (`SVX_FINAL_RANGES`): in a final range it has
         // no tracker and is taken once per generation.
         match self.final_look(layout, tried, mip_needed, frame) {
             FinalLook::No => {}
@@ -4145,7 +4145,7 @@ impl MetalTexture {
             }
         }
         // mac: a view names a finer level than the tracker covers: it is
-        // made again, wider (`WINMAC_METAL_TRACK_LEVELS`).
+        // made again, wider (`SVX_METAL_TRACK_LEVELS`).
         if track_levels()
             && self.tracked_state.load(Ordering::Acquire) == 1
             && self.tracked_now(layout) > self.tracked_len.load(Ordering::Relaxed)
@@ -4206,7 +4206,7 @@ impl MetalTexture {
             return;
         };
         let (memory, len) = (self.memory, layout.size as usize);
-        let slices = if layout.desc.dimension == winmac_formats::texture::Dimension::Tex3d { 1 } else { self.depth_or_layers };
+        let slices = if layout.desc.dimension == silvex_formats::texture::Dimension::Tex3d { 1 } else { self.depth_or_layers };
         let mips = self.mips.min(layout.mips.len() as u32);
         let sub_count = slices.saturating_mul(mips) as usize;
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -4778,7 +4778,7 @@ mod tests {
 
     /// Time the page hash as the refresh runs it on dirty pages: an 89 MB
     /// memory in 64 KiB pages (a 4096x4096 RGBA8 texture with its mips).
-    /// `tools/macos/test-wine.sh --release -p winmac-gpu --lib page_hash_throughput -- --ignored --nocapture`
+    /// `tools/macos/test-wine.sh --release -p silvex-gpu --lib page_hash_throughput -- --ignored --nocapture`
     #[test]
     #[ignore = "a timing"]
     fn page_hash_throughput() {
@@ -4794,13 +4794,13 @@ mod tests {
         eprintln!("page hash: {:?} for 89 MB (median of 11)", times[5]);
     }
 
-    /// `WINMAC_METAL_TRACK_LEVELS`: a tracker is for the levels that are
+    /// `SVX_METAL_TRACK_LEVELS`: a tracker is for the levels that are
     /// uploaded: from the finer of the first level a view names and the
     /// first the texture has; all of the texture without the switch, with
     /// no view yet and nothing dropped, and for a view of level 0.
     #[test]
     fn a_tracker_covers_the_levels_that_are_uploaded() {
-        use winmac_formats::texture::{Desc, Dimension, Layout, Swizzle};
+        use silvex_formats::texture::{Desc, Dimension, Layout, Swizzle};
         let desc = Desc {
             dimension: Dimension::Tex2d,
             width: 1024,
@@ -4863,7 +4863,7 @@ mod tests {
         assert_ne!(b, 0);
     }
 
-    /// `WINMAC_WATCH_TAKE_MANY`: textures taken
+    /// `SVX_WATCH_TAKE_MANY`: textures taken
     /// together upload what each alone would: both at first, none while
     /// their memory stays the same, then the one the title wrote, though
     /// both lie on the 64 KiB block the write opened.
@@ -4871,7 +4871,7 @@ mod tests {
     fn textures_taken_together_upload_what_each_alone_would() {
         let name = "textures_taken_together_upload_what_each_alone_would";
         let Some(m) = super::super::metal() else {
-            println!("SKIPPED {name}: no Metal bridge (WINMAC_METAL_DLL, WINEDLLPATH)");
+            println!("SKIPPED {name}: no Metal bridge (SVX_METAL_DLL, WINEDLLPATH)");
             return;
         };
         const RGBA8_UNORM: u32 = 28;
@@ -4944,7 +4944,7 @@ mod tests {
     fn bc_compressed_textures_detile_and_upload_all_mips_including_sub_block_tails() {
         let name = "bc_compressed_textures_detile_and_upload_all_mips_including_sub_block_tails";
         let Some(m) = super::super::metal() else {
-            println!("SKIPPED {name}: no Metal bridge (WINMAC_METAL_DLL, WINEDLLPATH)");
+            println!("SKIPPED {name}: no Metal bridge (SVX_METAL_DLL, WINEDLLPATH)");
             return;
         };
         // BC7_UNORM (98), BC1_UNORM (71), BC3_UNORM (77) including non-power-of-two and 1x1/2x2 mips.
@@ -4984,7 +4984,7 @@ mod tests {
         }
     }
 
-    /// `WINMAC_FINAL_RANGES`: a texture whose bytes lie in a
+    /// `SVX_FINAL_RANGES`: a texture whose bytes lie in a
     /// final range has no tracker and is taken once per generation, whatever
     /// is written there; a remapping has it looked at again; out of the range
     /// it is tracked as ever, and what was written meanwhile is found.
@@ -4992,7 +4992,7 @@ mod tests {
     fn a_texture_in_a_final_range_has_no_tracker_and_is_taken_once_per_generation() {
         let name = "a_texture_in_a_final_range_has_no_tracker_and_is_taken_once_per_generation";
         let Some(m) = super::super::metal() else {
-            println!("SKIPPED {name}: no Metal bridge (WINMAC_METAL_DLL, WINEDLLPATH)");
+            println!("SKIPPED {name}: no Metal bridge (SVX_METAL_DLL, WINEDLLPATH)");
             return;
         };
         let _turn = crate::finals::TEST_TURN.lock().unwrap_or_else(|e| e.into_inner());

@@ -1,5 +1,5 @@
 //! macOS port: the title's write-combined heap, committed as it is used
-//! (`WINMAC_WC_HEAP_DEMAND=1`; off unless set).
+//! (`SVX_WC_HEAP_DEMAND=1`; off unless set).
 //!
 //! The title commits the whole heap at start
 //! (`xmem_init_memtype_heaps`: 1,277 MiB as a Series S, 2,199 MiB as a
@@ -9,7 +9,7 @@
 //!
 //! Here every commit of title memory is one Metal buffer over its pages,
 //! kept resident: the whole heap was wired from the start, written or not.
-//! A count late in a run of the scripted scene (`WINMAC_METAL_ZERO_SCAN`)
+//! A count late in a run of the scripted scene (`SVX_METAL_ZERO_SCAN`)
 //! found 952 of its 1,277 MiB never written.
 //!
 //! So the heap is only reserved ([`on_demand`], asked by
@@ -36,7 +36,7 @@ use windows_sys::Win32::System::Memory::{
 };
 
 /// The switch.
-pub const SWITCH: &str = "WINMAC_WC_HEAP_DEMAND";
+pub const SWITCH: &str = "SVX_WC_HEAP_DEMAND";
 
 /// How the title reserves its write-combined heap: `XMemVirtualAlloc(0,
 /// size, MEM_COMMIT | MEM_RESERVE | 2 MiB pages, 0x283, 0x2404)`, its only

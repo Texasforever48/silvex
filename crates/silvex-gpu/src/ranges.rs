@@ -91,7 +91,7 @@ impl Ranges {
 /// whether it starts at a title copy that changes what the list before it
 /// reads) is to be split into host submissions, so that no title copy
 /// changes what a list earlier in the same submission reads
-/// (`WINMAC_COPY_ORDER=split`; `crate::host::copy_order_parts`): the
+/// (`SVX_COPY_ORDER=split`; `crate::host::copy_order_parts`): the
 /// indices of the lists that start a new submission, in order.
 ///
 /// A submission's copies are all done before its first GPU command; a

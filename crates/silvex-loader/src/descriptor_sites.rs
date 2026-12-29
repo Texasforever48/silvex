@@ -1,6 +1,6 @@
 //! macOS port: the title's own code that writes descriptor records into its
 //! shader-visible heap tells the layer which slots it wrote
-//! (`WINMAC_HEAP_REPORTS`, read in `winmac-gpu`'s `descriptor::reports`;
+//! (`SVX_HEAP_REPORTS`, read in `silvex-gpu`'s `descriptor::reports`;
 //! off unless asked for).
 //!
 //! What the title does (the supported build): each
@@ -14,7 +14,7 @@
 //! stores and no other.
 //!
 //! Each store becomes a jump to code of ours that does the store, then, if
-//! its address lies in the heap `winmac-gpu` names in its cells, sets the
+//! its address lies in the heap `silvex-gpu` names in its cells, sets the
 //! slot's byte in a map of slots and its 128 slots' byte in a map of
 //! chunks, and jumps back. The flags are clobbered: at every site the next
 //! instructions are a `movzx` and a `cmp`, which sets them before any use
@@ -29,21 +29,21 @@
 //!
 //! All six windows are compared with the bytes expected before anything
 //! is written; if one differs (another build of the title, or a store
-//! already patched by `WINMAC_PATCH_MASKED=<rva>`) none is patched and
+//! already patched by `SVX_PATCH_MASKED=<rva>`) none is patched and
 //! the reason is returned.
 //!
 //! Which stores: the profile's `[descriptor_sites]`
-//! (`winmac_game::profile::DescriptorSites`), else [`SITES`]. A store that
+//! (`silvex_game::profile::DescriptorSites`), else [`SITES`]. A store that
 //! is not of the form the code is written for is refused, as is a window
 //! outside the image.
 //!
 //! Only offsets and short byte patterns of the build are stored here
 //! (docs/asset-policy.md).
 
-/// The switch (its forms are `winmac-gpu`'s).
-pub const SWITCH: &str = "WINMAC_HEAP_REPORTS";
+/// The switch (its forms are `silvex-gpu`'s).
+pub const SWITCH: &str = "SVX_HEAP_REPORTS";
 
-/// The cells the code reads, `#[repr(C)]` in `winmac-gpu`
+/// The cells the code reads, `#[repr(C)]` in `silvex-gpu`
 /// (`descriptor::reports::Marks`): the heap's first byte, its length in
 /// bytes (0: none, nothing is marked), the map of slots (a byte each), the
 /// map of chunks (a byte for 128 slots).
@@ -355,7 +355,7 @@ mod tests {
         }
     }
 
-    /// The cells `winmac-gpu` keeps, for a test.
+    /// The cells `silvex-gpu` keeps, for a test.
     #[cfg(windows)]
     #[repr(C)]
     struct Marks {

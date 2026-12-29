@@ -7,7 +7,7 @@
 //! sit in memory, so a byte window reaches only the copies that can
 //! hold it), [`bcpack`] (BCPack texture decompression) and [`xma`] (the XMA2
 //! audio decoder). Opus and the zlib streams used by hardware decompression
-//! are decoded in `winmac-hle`, with `opus-pure` and `miniz_oxide`.
+//! are decoded in `silvex-hle`, with `opus-pure` and `miniz_oxide`.
 
 /// Flash (ActionScript) byte code and movies, from earlier GPL-3.0-or-later projects (see NOTICE): the button prompts.
 pub mod abc;

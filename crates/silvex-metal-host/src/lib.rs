@@ -1,8 +1,8 @@
 //! The Mac side of WinMac's native Metal backend (see `docs/metal/`): an
 //! x86_64 dylib that Wine's process loads through `DYLD_INSERT_LIBRARIES`.
-//! When `WINMAC_METAL_BOX` names a file, a thread waits for `winmac.exe`
+//! When `SVX_METAL_BOX` names a file, a thread waits for `silvex.exe`
 //! to write the address of its shared memory there, checks it, and then
-//! executes the command ring (`winmac-metal-proto`) with Metal. On other
+//! executes the command ring (`silvex-metal-proto`) with Metal. On other
 //! systems the crate is empty.
 
 #[cfg(target_os = "macos")]

@@ -1,7 +1,7 @@
 //! End-to-end test of a native list under Wine: our
 //! emitter's smoke DXIL converted by Metal Shader Converter on the Mac side
 //! (`Cmd::MakeComputeDxil`, threadgroup size from its reflection), then a
-//! list encoded by `winmac_metal_proto::native::records` (what the game
+//! list encoded by `silvex_metal_proto::native::records` (what the game
 //! encodes) and run natively over title memory (NoCopy): a dispatch, a
 //! barrier, then two indirect dispatches of the title's records clamped on
 //! the GPU (one of 1 group reading what the first wrote, one of 0 groups
@@ -27,13 +27,13 @@ fn main() {
 #[cfg(windows)]
 mod win {
     use std::time::{Duration, Instant};
-    use winmac_metal_proto::native::{Env, Heaps, ListOp, Scratch, records};
-    use winmac_metal_proto::{BufferCopy, Client, Record, RootParam, ValueWrite};
+    use silvex_metal_proto::native::{Env, Heaps, ListOp, Scratch, records};
+    use silvex_metal_proto::{BufferCopy, Client, Record, RootParam, ValueWrite};
     use windows_sys::Win32::System::Memory::*;
 
     const T: Duration = Duration::from_secs(20);
     const MARK_NONE: u32 = u32::MAX;
-    /// `winmac_shader::emit::VIEW_WRITES_BYTES`.
+    /// `silvex_shader::emit::VIEW_WRITES_BYTES`.
     const VIEW_WRITES_BYTES: usize = (1 << 22 | 1 << 21) / 8 + 4 * (1 << 16) + 4;
     // The region's layout (byte offsets). The smoke shader's top-level
     // buffer (its reflection): user data at 0, view marks at 16, view

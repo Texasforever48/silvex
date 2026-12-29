@@ -4,8 +4,8 @@
 //! visit to any place, compiles nothing the pack lists.
 //!
 //! Each pack record becomes the creation stream the engine would hand the
-//! device for that pipeline (`winmac_game::pipelines`), which goes through
-//! the run's own code (`winmac_gpu::pipeline::Prebuild`): a pipeline is
+//! device for that pipeline (`silvex_game::pipelines`), which goes through
+//! the run's own code (`silvex_gpu::pipeline::Prebuild`): a pipeline is
 //! only ever used if its host description is the run's, byte for byte.
 //! Records whose states cannot be named, or whose shaders are refused, are
 //! counted by cause and skipped. The library is saved as it grows: an
@@ -19,10 +19,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use anyhow::Result;
-use winmac_game::pipelines::{self, Named, Unnamed};
-use winmac_game::{sgd5, shaderpack};
-use winmac_gpu::pipeline::{self, Prebuild};
-use winmac_shader::{Container, FourCC, HwStage, native_programs};
+use silvex_game::pipelines::{self, Named, Unnamed};
+use silvex_game::{sgd5, shaderpack};
+use silvex_gpu::pipeline::{self, Prebuild};
+use silvex_shader::{Container, FourCC, HwStage, native_programs};
 
 use crate::shader::{MAX_FILE, Source, sources};
 use crate::translate::lock;
@@ -78,11 +78,11 @@ enum Job {
 
 pub fn run(paths: &[PathBuf], threads: usize, recent: bool) -> Result<()> {
     let started = Instant::now();
-    let metal = std::env::var("WINMAC_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("metal"));
-    let cfg = winmac_core::Config::load()?;
+    let metal = std::env::var("SVX_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("metal"));
+    let cfg = silvex_core::Config::load()?;
     if metal {
         pipeline::enable_prebuild_mode();
-        winmac_gpu::use_metal_cache(cfg.cache_subdir("metal")?);
+        silvex_gpu::use_metal_cache(cfg.cache_subdir("metal")?);
     }
     pipeline::use_pipeline_cache(cfg.cache_subdir("pipelines")?);
     eprintln!(
@@ -96,7 +96,7 @@ pub fn run(paths: &[PathBuf], threads: usize, recent: bool) -> Result<()> {
     let paths: Vec<PathBuf> = paths
         .iter()
         .cloned()
-        .map(winmac_core::normalize_host_path)
+        .map(silvex_core::normalize_host_path)
         .collect();
     // The files that hold shaders (or the pack itself).
     let files: Vec<(PathBuf, Vec<u8>)> = paths
@@ -253,11 +253,11 @@ pub fn run(paths: &[PathBuf], threads: usize, recent: bool) -> Result<()> {
     };
     let mut jobs: Vec<Job> = (0..compute.len()).map(Job::Compute).collect();
     jobs.extend((0..graphics.len()).map(Job::Graphics));
-    // Diagnostics, `WINMAC_PREBUILD_KEYS=<file>`: make nothing, list each
+    // Diagnostics, `SVX_PREBUILD_KEYS=<file>`: make nothing, list each
     // record's key (what a run lists pipelines by) with its shaders and
-    // state as a run's `WINMAC_PIPELINE_LOG` has them, or why it is
+    // state as a run's `SVX_PIPELINE_LOG` has them, or why it is
     // skipped; and the records each source named states for.
-    let keys_only = std::env::var_os("WINMAC_PREBUILD_KEYS");
+    let keys_only = std::env::var_os("SVX_PREBUILD_KEYS");
     if keys_only.is_some() {
         let mut by: BTreeMap<(&str, &str), usize> = BTreeMap::new();
         for g in &graphics {
@@ -444,7 +444,7 @@ fn pack_compute(record: &shaderpack::Compute<'_>) -> Result<Prebuild, String> {
     if program_ids(&cs).as_slice() != [(id, HwStage::Cs)] {
         return Err("pack compute metadata does not describe the program".into());
     }
-    let instructions = winmac_shader::gfx10::decode(code).map_err(|_| "pack compute program does not decode")?;
+    let instructions = silvex_shader::gfx10::decode(code).map_err(|_| "pack compute program does not decode")?;
     if instructions.iter().any(|inst| inst.name() == Some("s_sethalt")) {
         return Err("pack compute program uses a wave halt".into());
     }

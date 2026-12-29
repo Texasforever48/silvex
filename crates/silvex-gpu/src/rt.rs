@@ -1,4 +1,4 @@
-//! mac (`WINMAC_METAL_RT=1`): the title's descriptions of its
+//! mac (`SVX_METAL_RT=1`): the title's descriptions of its
 //! ray-tracing structures as its calls into the console's builder give them (`crate::bvh`),
 //! read at the call into what the Metal backend builds (`crate::metal::rt`).
 //!
@@ -16,7 +16,7 @@
 //!   16) are decoded ahead of the build by passes of the layer's (the roadmap's
 //!   Stage 2; `crate::metal::rt`): [`geometry`] sizes the packed buffer with the rule
 //!   (`crate::bvh::packed_indices`) and checks that the positions' header, the 32 bytes
-//!   before the vertex buffer, can be read. With `WINMAC_METAL_RT_DECODE=0` such a geometry
+//!   before the vertex buffer, can be read. With `SVX_METAL_RT_DECODE=0` such a geometry
 //!   refuses its bottom level, counted by format ([`Refusal::Packed`],
 //!   [`Refusal::Quantised`]), as the roadmap's Stage 1 did.
 //! - The update flag is read and counted, and the structure is built in full.
@@ -106,10 +106,10 @@ pub(crate) enum Refusal {
     /// title memory.
     Header,
     /// mac: a geometry with the console's packed indices (index format 53), with the decode
-    /// passes off (`WINMAC_METAL_RT_DECODE=0`).
+    /// passes off (`SVX_METAL_RT_DECODE=0`).
     Packed,
     /// mac: a geometry with the console's quantised positions (vertex format 16), with the
-    /// decode passes off (`WINMAC_METAL_RT_DECODE=0`).
+    /// decode passes off (`SVX_METAL_RT_DECODE=0`).
     Quantised,
     /// mac: more geometries in a bottom level, or instances in a top level, than one build
     /// command or one read at the call takes ([`MOST_GEOMETRIES`], [`MOST_INSTANCES`]).
@@ -445,7 +445,7 @@ fn jobs(count: u32, descs: *const u8, step: u64) -> Vec<Job> {
 pub(crate) fn built(list: usize, n: u32, descs: *const u8) {
     count_call(C_CALL_BUILDS);
     let mut jobs = jobs(n, descs, 80);
-    // `WINMAC_METAL_RT=only`: the DLL does not answer the title's asks for a compacted size; the layer does,
+    // `SVX_METAL_RT=only`: the DLL does not answer the title's asks for a compacted size; the layer does,
     // for every description of the call, built or not: (the structure's name, where the answer goes).
     let asks: Vec<(u64, u64)> = if crate::mac_switches::metal_rt_only() {
         (0..u64::from(n.min(4096)))
@@ -460,7 +460,7 @@ pub(crate) fn built(list: usize, n: u32, descs: *const u8) {
     };
     for job in &mut jobs {
         if job.flags & 0x20 != 0 && (job.top || !crate::metal::rt::refit_on()) {
-            // An update is built in full, but a bottom level's under `WINMAC_METAL_RT_REFIT`, which
+            // An update is built in full, but a bottom level's under `SVX_METAL_RT_REFIT`, which
             // `crate::metal::rt` refits where it can.
             count(C_UPDATES, 1);
             job.flags &= !0x20;
@@ -556,7 +556,7 @@ fn metal_sizes(inputs: u64) -> Result<[u64; 3], Refusal> {
     crate::metal::rt::prebuild_sizes(false, h.flags, h.count, &described).ok_or(Refusal::NoCopy)
 }
 
-/// `WINMAC_METAL_RT=only`: in place of the DLL's
+/// `SVX_METAL_RT=only`: in place of the DLL's
 /// `GetRaytracingAccelerationStructurePrebuildInfo(inputs, stream, info)`: the sizes the title is
 /// told, Metal's; 0 for inputs the layer does not build (counted by why), which the title takes
 /// as no structure. A scratch of 0 is the title's word for no structure as much as a result of
@@ -579,10 +579,10 @@ pub(crate) fn prebuild(inputs: u64, stream: u64) -> [u64; 3] {
 }
 
 /// Result bytes told at prebuilds since the start: the console builder's (beside it, under
-/// `WINMAC_METAL_RT_SIZES`) and Metal's (that switch, or `only`); prebuilds compared.
+/// `SVX_METAL_RT_SIZES`) and Metal's (that switch, or `only`); prebuilds compared.
 pub(crate) static PREBUILT: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
 
-/// `WINMAC_METAL_RT_SIZES`: the console builder answered `console` for `inputs`; Metal's sizes
+/// `SVX_METAL_RT_SIZES`: the console builder answered `console` for `inputs`; Metal's sizes
 /// of them are added beside.
 pub(crate) fn prebuild_compared(inputs: u64, console: [u64; 3]) {
     if let Ok(metal) = metal_sizes(inputs) {

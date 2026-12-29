@@ -69,8 +69,8 @@ pub(super) use title::install;
 mod title {
     use super::{NOTCH_STRENGTH, Notch, Vehicle, brake};
     use std::sync::{Mutex, OnceLock, PoisonError};
-    use winmac_gpu::dualsense;
-    use winmac_loader::LoadedImage;
+    use silvex_gpu::dualsense;
+    use silvex_loader::LoadedImage;
 
     type Producer = extern "system" fn(usize, usize) -> u8;
     type Lookup = extern "system" fn(u32) -> usize;
@@ -165,12 +165,12 @@ mod title {
     /// during installation. The image remains loaded throughout play.
     pub(crate) unsafe fn install(image: &LoadedImage) {
         let flag = |name: &str| std::env::var(name).ok();
-        let opt_in = flag("WINMAC_DUALSENSE_NOTCH").as_deref() == Some("1");
+        let opt_in = flag("SVX_DUALSENSE_NOTCH").as_deref() == Some("1");
         if !super::requested(
             opt_in,
-            flag("WINMAC_DUALSENSE").as_deref() == Some("1"),
-            flag("WINMAC_DUALSENSE_FEEDBACK").as_deref() != Some("0"),
-            flag("WINMAC_HOST_PADS").as_deref() != Some("0"),
+            flag("SVX_DUALSENSE").as_deref() == Some("1"),
+            flag("SVX_DUALSENSE_FEEDBACK").as_deref() != Some("0"),
+            flag("SVX_HOST_PADS").as_deref() != Some("0"),
         ) {
             if opt_in {
                 println!(
@@ -184,8 +184,8 @@ mod title {
             Ok(()) => {
                 dualsense::Observer::Vehicle.installed();
                 println!("DualSense      vehicle R2 observer installed");
-                if flag("WINMAC_DUALSENSE_SPEED_LIMITER").as_deref() == Some("1") {
-                    let trace = flag("WINMAC_DUALSENSE_TRACE").as_deref() == Some("1");
+                if flag("SVX_DUALSENSE_SPEED_LIMITER").as_deref() == Some("1") {
+                    let trace = flag("SVX_DUALSENSE_TRACE").as_deref() == Some("1");
                     // SAFETY: same verified image and startup phase as place().
                     match unsafe { super::limiter::install(image, trace) } {
                         Ok(()) => {
@@ -196,10 +196,10 @@ mod title {
                         Err(e) => println!("DualSense      speed limiter unavailable ({e})"),
                     }
                 }
-                let brakes = flag("WINMAC_DUALSENSE_BRAKE").as_deref() == Some("1");
-                let expanded = flag("WINMAC_DUALSENSE_EFFECTS").as_deref() == Some("1");
+                let brakes = flag("SVX_DUALSENSE_BRAKE").as_deref() == Some("1");
+                let expanded = flag("SVX_DUALSENSE_EFFECTS").as_deref() == Some("1");
                 if brakes || expanded {
-                    let trace = flag("WINMAC_DUALSENSE_TRACE").as_deref() == Some("1");
+                    let trace = flag("SVX_DUALSENSE_TRACE").as_deref() == Some("1");
                     // SAFETY: same verified image and pre-launch phase as place().
                     match unsafe { brake::install(image, trace, expanded, brakes) } {
                         Ok(()) => {
@@ -236,7 +236,7 @@ mod title {
         // SAFETY: WinMac validates the original call before redirecting it.
         // Same arguments, return value and lifetime as the original function.
         unsafe {
-            winmac_loader::call_site(call, &[0xe8, a, b, c, d], producer as *const () as usize)?;
+            silvex_loader::call_site(call, &[0xe8, a, b, c, d], producer as *const () as usize)?;
         }
         Ok(())
     }

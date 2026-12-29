@@ -104,7 +104,7 @@ unsafe extern "system" fn camera(holder: usize) -> usize {
     unsafe {
         let cam = (map.camera)(holder);
         if let Some(vp) = map.viewport(cam) {
-            map.apply(cam, vp, winmac_gpu::dualsense::map_motion());
+            map.apply(cam, vp, silvex_gpu::dualsense::map_motion());
         }
         cam
     }
@@ -113,7 +113,7 @@ unsafe extern "system" fn camera(holder: usize) -> usize {
 /// # Safety
 /// The title image, bound and not running.
 #[cfg(windows)]
-pub(super) unsafe fn install(image: &winmac_loader::LoadedImage) -> anyhow::Result<()> {
+pub(super) unsafe fn install(image: &silvex_loader::LoadedImage) -> anyhow::Result<()> {
     const LOOKUP: u32 = 0x232_4020;
     const SITE: u32 = 0x232_2ec3;
     let checked = |rva, expected: &[u8]| -> anyhow::Result<usize> {
@@ -153,9 +153,9 @@ pub(super) unsafe fn install(image: &winmac_loader::LoadedImage) -> anyhow::Resu
         image.code_address(SITE + 4)?;
         anyhow::ensure!(MAP.set(map).is_ok(), "map lookup already installed");
         let [a, b, c, d] = (LOOKUP - SITE - 5).to_le_bytes();
-        winmac_loader::call_site(site, &[0xe8, a, b, c, d], camera as *const () as usize)?;
+        silvex_loader::call_site(site, &[0xe8, a, b, c, d], camera as *const () as usize)?;
     }
-    winmac_gpu::dualsense::Observer::Map.installed();
+    silvex_gpu::dualsense::Observer::Map.installed();
     Ok(())
 }
 

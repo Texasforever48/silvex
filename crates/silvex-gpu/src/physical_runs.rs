@@ -1,14 +1,14 @@
 //! mac: how much of the refreshed title memory lies in runs of consecutive
-//! pages of one physical section (`WINMAC_PHYSICAL_RUNS=1`, a count only,
-//! off by default): what aliasing the sections' pages (a `WINMAC_ALIAS_PHYSICAL`
+//! pages of one physical section (`SVX_PHYSICAL_RUNS=1`, a count only,
+//! off by default): what aliasing the sections' pages (a `SVX_ALIAS_PHYSICAL`
 //! not built yet, `notes/candidates-3.md`, "Physical-page mappings") could
-//! take off the copies. `winmac_hle`'s `xmem` tells each view of physical
+//! take off the copies. `silvex_hle`'s `xmem` tells each view of physical
 //! pages it maps and unmaps; a refreshed host copy is counted by whether its
 //! title buffer lies in one run of consecutive pages of one section (one view,
 //! or views side by side that continue each other), in physical pages that are
 //! not one run, or elsewhere.
 //!
-//! mac: also, with `WINMAC_ALIAS_PHYSICAL` set (`=count` for them alone),
+//! mac: also, with `SVX_ALIAS_PHYSICAL` set (`=count` for them alone),
 //! the counts that size stage 2 (`notes/alias-physical-design.md`, I0): the
 //! title's placeholder reservations and their sizes, its physical sections,
 //! the pages its calls map fresh, map over another page or unmap, and the
@@ -27,10 +27,10 @@ use std::sync::{Mutex, OnceLock};
 /// The 64 KiB page physical pages come in.
 const PAGE: usize = 64 << 10;
 
-/// Whether the count is on (`WINMAC_PHYSICAL_RUNS=1`).
+/// Whether the count is on (`SVX_PHYSICAL_RUNS=1`).
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_PHYSICAL_RUNS"))
+    *ON.get_or_init(|| crate::switch::on("SVX_PHYSICAL_RUNS"))
 }
 
 /// Views of physical pages by title address: their length, section and the
@@ -141,7 +141,7 @@ pub(crate) fn log(frames: f64) {
     stage2_log(frames);
 }
 
-/// The `physical runs` line (`WINMAC_PHYSICAL_RUNS=1`).
+/// The `physical runs` line (`SVX_PHYSICAL_RUNS=1`).
 fn runs_log(frames: f64) {
     let [run, scattered, other] = COUNTS.each_ref().map(|c| {
         c.each_ref()
@@ -149,7 +149,7 @@ fn runs_log(frames: f64) {
     });
     let views = VIEWS.lock().unwrap_or_else(|e| e.into_inner()).len();
     tracing::info!(
-        "physical runs (WINMAC_PHYSICAL_RUNS), per frame: refreshes of copies in one run of one section's pages \
+        "physical runs (SVX_PHYSICAL_RUNS), per frame: refreshes of copies in one run of one section's pages \
          {:.0} copies, {:.1} MB in {:.1} ms; in physical pages not one run {:.0} copies, {:.1} MB in {:.1} ms; \
          elsewhere {:.0} copies, {:.1} MB in {:.1} ms; {views} views mapped",
         run[0],
@@ -165,11 +165,11 @@ fn runs_log(frames: f64) {
 }
 
 // mac: stage 2's counts (`notes/alias-physical-design.md`, I0), with
-// `WINMAC_ALIAS_PHYSICAL` set: atomics and, per reservation, one entry.
+// `SVX_ALIAS_PHYSICAL` set: atomics and, per reservation, one entry.
 // `xmem` tells them under its own lock: a walk over the views a call
 // reaches, O(1) a page, nothing allocated.
 
-/// Whether stage 2's counts are kept: `WINMAC_ALIAS_PHYSICAL` is set
+/// Whether stage 2's counts are kept: `SVX_ALIAS_PHYSICAL` is set
 /// (`crate::mac_switches::alias_physical`). Read once; after that one load
 /// and a branch.
 #[inline]
@@ -177,7 +177,7 @@ pub fn counting() -> bool {
     crate::mac_switches::alias_physical() != crate::mac_switches::AliasPhysical::Off
 }
 
-/// Whether `WINMAC_ALIAS_PHYSICAL` asks for the GPU side (`=gpu`,
+/// Whether `SVX_ALIAS_PHYSICAL` asks for the GPU side (`=gpu`,
 /// `=gpu-tiles`, `=gpu-single`): `xmem` then tells `crate::alias_physical` its
 /// reservations, maps and unmaps. Read once; after that one load and a branch.
 #[inline]
@@ -330,7 +330,7 @@ pub fn section(len: usize, sign: i64) {
     SECTIONS[1].fetch_add(sign * len as i64, Relaxed);
 }
 
-// mac: `WINMAC_ALIAS_PHYSICAL=cpu` (I2): the heap backing's counts, at the
+// mac: `SVX_ALIAS_PHYSICAL=cpu` (I2): the heap backing's counts, at the
 // end of stage 2's line while the switch is on.
 
 /// Whether the switch is on (`crate::alias::physical_heap`).
@@ -470,7 +470,7 @@ fn reservations(all: &[(usize, usize)]) -> Reservations {
 /// Stage 2's line, per frame over `frames` frames: `window` the page counts
 /// since the last line, `total` since the start, `now` views, pages at two
 /// or more addresses, addresses past the first, sections and their bytes;
-/// `backing` [`BACKING`] while `WINMAC_ALIAS_PHYSICAL` is on; `gpu` the GPU
+/// `backing` [`BACKING`] while `SVX_ALIAS_PHYSICAL` is on; `gpu` the GPU
 /// side's (`crate::alias_physical::take_counts`) while it is on.
 fn stage2_line(
     window: [u64; 4],
@@ -502,7 +502,7 @@ fn stage2_line(
         section_bytes as f64 / 1e9,
     ) + &backing.map_or(String::new(), |[heaps, bytes, refused, retried, failed]| {
         format!(
-            "; WINMAC_ALIAS_PHYSICAL=cpu: {heaps} sections heap-backed {:.2} GB, {refused} heaps refused, {retried} \
+            "; SVX_ALIAS_PHYSICAL=cpu: {heaps} sections heap-backed {:.2} GB, {refused} heaps refused, {retried} \
              view remaps retried, {failed} failed",
             bytes as f64 / 1e9
         )
@@ -583,7 +583,7 @@ fn stage2_log(frames: f64) {
         "{}",
         stage2_line(window, total, now, &r, backing, gpu, frames)
     );
-    // mac: `WINMAC_ALIAS_PHYSICAL=verify`'s own line.
+    // mac: `SVX_ALIAS_PHYSICAL=verify`'s own line.
     #[cfg(windows)]
     if let Some(line) = crate::alias_verify::line(frames) {
         tracing::info!("{line}");
@@ -735,12 +735,12 @@ mod tests {
         assert!(line.contains("now 900 page addresses mapped in 12 views, 3 pages at two or more addresses (4 addresses past the first)"), "{line}");
         assert!(line.contains("1 placeholder reservations 5.37 GB (largest 5120 MB, 1 over 4 GiB, 0 below 4 GiB, 2 pieces below 4 GiB)"), "{line}");
         assert!(line.ends_with("; 1 sections 6.55 GB"), "{line}");
-        // No frames (a flip of `WINMAC_AB` can end a window early): per frame as one.
+        // No frames (a flip of `SVX_AB` can end a window early): per frame as one.
         assert!(
             stage2_line([3, 0, 0, 0], [3, 0, 0, 0], [0; 5], &r, None, None, 0.0)
                 .contains(": 3.0 pages mapped")
         );
-        // `WINMAC_ALIAS_PHYSICAL=cpu`: the heap backing's counts, at the end.
+        // `SVX_ALIAS_PHYSICAL=cpu`: the heap backing's counts, at the end.
         let on = stage2_line(
             [0; 4],
             [0; 4],
@@ -752,7 +752,7 @@ mod tests {
         );
         assert!(
             on.ends_with(
-                "; 0 sections 0.00 GB; WINMAC_ALIAS_PHYSICAL=cpu: 1 sections heap-backed 6.55 GB, 0 heaps refused, \
+                "; 0 sections 0.00 GB; SVX_ALIAS_PHYSICAL=cpu: 1 sections heap-backed 6.55 GB, 0 heaps refused, \
                  2 view remaps retried, 0 failed"
             ),
             "{on}"
@@ -1091,7 +1091,7 @@ mod tests {
         }
     }
 
-    /// Run r0 (27 November 21:37, `WINMAC_ALIAS_PHYSICAL=cpu`) counted, by
+    /// Run r0 (27 November 21:37, `SVX_ALIAS_PHYSICAL=cpu`) counted, by
     /// the world: 378,594 pages mapped fresh, 189,018 unmapped, 0 remapped,
     /// 86,846 views, 33,916 pages at two or more addresses; at its first frame
     /// line 113,594 fresh and 10,856 unmapped in 8 views. Its reservations:
@@ -1103,7 +1103,7 @@ mod tests {
     /// themselves (the reads before a call and the adds after it; the
     /// per-page `shown_delta`s are left in the totals) and the longest
     /// single call's. A measurement:
-    /// `cargo test --release -p winmac-gpu --lib boot_scale -- --ignored --nocapture`.
+    /// `cargo test --release -p silvex-gpu --lib boot_scale -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn boot_scale_counting_cost() {

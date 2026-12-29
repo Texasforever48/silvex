@@ -1,4 +1,4 @@
-//! Where every thread is: `WINMAC_STACKS=<seconds>[,<seconds>...]` prints
+//! Where every thread is: `SVX_STACKS=<seconds>[,<seconds>...]` prints
 //! each thread's unwound stack as `module+rva` that many seconds after
 //! [`dump_stacks_on_schedule`], to find what a title waits on.
 
@@ -22,26 +22,26 @@ use windows_sys::Win32::System::Threading::{
 use crate::crash::{MAX_FRAMES, locate, unwind_into};
 
 /// Prints every other thread's stack to stderr now: for a caller that has
-/// seen the title stand still (`winmac_gpu::watch_hitches`).
+/// seen the title stand still (`silvex_gpu::watch_hitches`).
 pub fn dump_stacks_now() {
     dump_stacks();
 }
 
-/// Reads `WINMAC_STACKS` and, if set, starts a thread that prints every
+/// Reads `SVX_STACKS` and, if set, starts a thread that prints every
 /// thread's stack at each listed time (seconds from now).
 #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
 pub fn dump_stacks_on_schedule() {
-    let Ok(list) = std::env::var("WINMAC_STACKS") else {
+    let Ok(list) = std::env::var("SVX_STACKS") else {
         return;
     };
     let times = schedule(&list);
     let start = std::time::Instant::now();
-    // `WINMAC_STACKS_FILE=<path>`: the dumps go to that file instead, in a
+    // `SVX_STACKS_FILE=<path>`: the dumps go to that file instead, in a
     // form that needs no lock another thread could hold (in a freeze
     // the dump thread never printed, as if a stuck thread held stderr, the
     // heap or the loader lock). The module table is written now, while
     // all is well; the dumps give raw addresses.
-    let raw = std::env::var_os("WINMAC_STACKS_FILE").and_then(|path| {
+    let raw = std::env::var_os("SVX_STACKS_FILE").and_then(|path| {
         let file = std::fs::File::create(path).ok()?;
         modules(&file);
         Some(file)
@@ -168,7 +168,7 @@ fn dump_raw(file: &std::fs::File, at: u64, ids: &mut Vec<u32>) {
     line(file, format_args!("dump at {at} s: done"));
 }
 
-/// The times in a `WINMAC_STACKS` list (seconds, comma-separated), in
+/// The times in a `SVX_STACKS` list (seconds, comma-separated), in
 /// order. Negative times are now; times no `Duration` holds (`inf`, `NaN`,
 /// `1e20`) are left out instead of panicking the dump thread.
 fn schedule(list: &str) -> Vec<std::time::Duration> {

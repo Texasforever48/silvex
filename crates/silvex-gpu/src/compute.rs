@@ -105,9 +105,9 @@ pub(crate) fn pipeline(
         })
     }?;
     // A pass of ours, by the name it was compiled under: what a frame
-    // replay's reports call it (`WINMAC_RECORD`).
+    // replay's reports call it (`SVX_RECORD`).
     // SAFETY: the caller's name, a string that ends with a NUL.
-    crate::host::name(&pso, || format!("winmac: {}", unsafe { name.display() }));
+    crate::host::name(&pso, || format!("silvex: {}", unsafe { name.display() }));
     Ok((root, pso))
 }
 

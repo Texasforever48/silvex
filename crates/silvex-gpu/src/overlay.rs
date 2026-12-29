@@ -1,5 +1,5 @@
 //! Panels of text the layer draws over the frame it presents: the settings
-//! menu (`winmac_hle::settings`) in the middle, and two places more (a
+//! menu (`silvex_hle::settings`) in the middle, and two places more (a
 //! performance panel in the top left corner and the pipelines' progress in
 //! the middle of the top; neither is on this line yet), each shown and
 //! hidden on its own. A drawn panel reaches the screen through [`mac`].
@@ -250,11 +250,11 @@ fn size(panel: &Panel, look: &Look) -> (u32, u32) {
     (width, height)
 }
 
-/// Optional `WINMAC_PANEL_SCALE=<1..=4>` override for overlay panel scaling.
+/// Optional `SVX_PANEL_SCALE=<1..=4>` override for overlay panel scaling.
 fn panel_scale_override() -> Option<u32> {
     static OVERRIDE: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
     *OVERRIDE.get_or_init(|| {
-        std::env::var("WINMAC_PANEL_SCALE")
+        std::env::var("SVX_PANEL_SCALE")
             .ok()
             .and_then(|v| v.trim().parse::<u32>().ok())
             .filter(|&s| (1..=4).contains(&s))
@@ -262,7 +262,7 @@ fn panel_scale_override() -> Option<u32> {
 }
 
 /// The largest whole scale at which the menu's panel fits the output, from
-/// `WINMAC_PANEL_SCALE` (when set) or one for each 1080 rows of it; 0 if it
+/// `SVX_PANEL_SCALE` (when set) or one for each 1080 rows of it; 0 if it
 /// does not fit at 1.
 fn scale(panel: &Panel, width: u32, height: u32) -> u32 {
     let (w, h) = size(panel, &Look::menu(1));

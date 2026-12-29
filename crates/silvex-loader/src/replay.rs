@@ -203,10 +203,10 @@ macro_rules! recording_jump {
 std::arch::global_asm!(
     concat!(
         "
-        .globl winmac_replay_thunk
-        .def winmac_replay_thunk; .scl 2; .type 32; .endef
-        .seh_proc winmac_replay_thunk
-    winmac_replay_thunk:
+        .globl silvex_replay_thunk
+        .def silvex_replay_thunk; .scl 2; .type 32; .endef
+        .seh_proc silvex_replay_thunk
+    silvex_replay_thunk:
         ",
         recording_jump!(),
         "
@@ -284,10 +284,10 @@ std::arch::global_asm!(
 std::arch::global_asm!(
     concat!(
         "
-        .globl winmac_replay_dirty_thunk
-        .def winmac_replay_dirty_thunk; .scl 2; .type 32; .endef
-        .seh_proc winmac_replay_dirty_thunk
-    winmac_replay_dirty_thunk:
+        .globl silvex_replay_dirty_thunk
+        .def silvex_replay_dirty_thunk; .scl 2; .type 32; .endef
+        .seh_proc silvex_replay_dirty_thunk
+    silvex_replay_dirty_thunk:
         ",
         recording_jump!(),
         "
@@ -322,8 +322,8 @@ std::arch::global_asm!(
 
 #[cfg(target_arch = "x86_64")]
 unsafe extern "C" {
-    fn winmac_replay_thunk();
-    fn winmac_replay_dirty_thunk();
+    fn silvex_replay_thunk();
+    fn silvex_replay_dirty_thunk();
 }
 
 /// The first whole instructions of the function at `target`, five bytes or
@@ -488,7 +488,7 @@ pub unsafe fn replay_install(functions: &[(usize, usize, u32)]) -> Vec<(usize, D
 #[cfg(target_arch = "x86_64")]
 impl Entry {
     fn thunk(&self) -> unsafe extern "C" fn() {
-        if self.dirty == 0 { winmac_replay_thunk } else { winmac_replay_dirty_thunk }
+        if self.dirty == 0 { silvex_replay_thunk } else { silvex_replay_dirty_thunk }
     }
 }
 

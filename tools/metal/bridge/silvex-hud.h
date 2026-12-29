@@ -27,7 +27,7 @@ static int silvex_hud_on(void)
 }
 
 static NSString *const SX_SOURCE = @
-    "#ifndef WINMAC_OUT_COLOUR\n"
+    "#ifndef SVX_OUT_COLOUR\n"
     "#define out_colour(c) (c)\n"
     "#endif\n"
     "struct V { float4 position [[position]]; float2 uv; uint name [[flat]]; };\n"
@@ -130,7 +130,7 @@ static id<MTLRenderPipelineState> silvex_hud_pipeline(MTLRenderPipelineDescripto
     d.vertexFunction = [library newFunctionWithName:@"sx_vertex"];
     d.fragmentFunction = [library newFunctionWithName:@"sx_fragment"];
     id<MTLRenderPipelineState> made = d.vertexFunction && d.fragmentFunction ? [device newRenderPipelineStateWithDescriptor:d error:&e] : nil;
-    if (!made) fprintf(stderr, "winmac_metal: Silvex counter unavailable: %s\n", e.localizedDescription.UTF8String ?: "no font");
+    if (!made) fprintf(stderr, "silvex_metal: Silvex counter unavailable: %s\n", e.localizedDescription.UTF8String ?: "no font");
     return made;
 }
 
@@ -176,9 +176,9 @@ static void silvex_fill_hud(struct fps_hud_uniform *hud, double real, double sho
 {
     char text[32];
     memset(hud, 0, sizeof *hud);
-    // WINMAC_METAL_HUD_SCALE=1 to 6, as for WinMac's counter: 2 is its normal size.
+    // SVX_METAL_HUD_SCALE=1 to 6, as for WinMac's counter: 2 is its normal size.
     static float scale;
-    if (!scale) { const char *e = getenv("WINMAC_METAL_HUD_SCALE"); int v = e ? atoi(e) : 0; scale = v >= 1 && v <= 6 ? (float)v / 2 : 1; }
+    if (!scale) { const char *e = getenv("SVX_METAL_HUD_SCALE"); int v = e ? atoi(e) : 0; scale = v >= 1 && v <= 6 ? (float)v / 2 : 1; }
     hud->rect[0] = hud->rect[1] = 24;
     hud->inv_target[2] = 2;
     hud->inv_target[3] = scale;

@@ -34,7 +34,7 @@ pub(crate) const EXPOSURE_US: f64 = 10.0;
 /// What a loaded image is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
-    /// The runtime's own executable (`winmac.exe`).
+    /// The runtime's own executable (`silvex.exe`).
     Runtime,
     /// An image of the title (the loader's prepared copies).
     Title,
@@ -464,7 +464,7 @@ pub(crate) fn render(
     };
     let _ = writeln!(
         out,
-        "Silvex profile (WINMAC_PROFILE={}){}",
+        "Silvex profile (SVX_PROFILE={}){}",
         h.file,
         if h.done { ", final" } else { ", so far" }
     );
@@ -480,7 +480,7 @@ pub(crate) fn render(
     );
     let _ = writeln!(
         out,
-        "threads: {} watched of {} seen (WINMAC_PROFILE_THREADS={}); a thread waiting in its last 4 samples is looked at every {} rounds; up to {} frames from {} KiB of stack",
+        "threads: {} watched of {} seen (SVX_PROFILE_THREADS={}); a thread waiting in its last 4 samples is looked at every {} rounds; up to {} frames from {} KiB of stack",
         h.threads_watched,
         h.threads_seen,
         if h.filter.is_empty() {
@@ -618,7 +618,7 @@ pub(crate) fn render(
         &|k| {
             [
                 "",
-                "runtime (winmac.exe)",
+                "runtime (silvex.exe)",
                 "title",
                 "system DLLs",
                 "outside every PE image (Wine's Unix side)",
@@ -905,15 +905,15 @@ mod tests {
     fn modules() -> Modules {
         Modules::new(vec![
             module("ntdll.dll", 0x6fff_ffc0_0000, 0x20_0000, Kind::System),
-            module("winmac.exe", 0x1_4000_0000, 0x300_0000, Kind::Runtime),
+            module("silvex.exe", 0x1_4000_0000, 0x300_0000, Kind::Runtime),
             module(
-                "winmac-image-0123456789abcdef.dll",
+                "silvex-image-0123456789abcdef.dll",
                 0x6fff_ed55_0000,
                 0x800_0000,
                 Kind::Title,
             ),
             // Listed twice (a second snapshot), and empty: both left out.
-            module("winmac.exe", 0x1_4000_0000, 0x300_0000, Kind::Runtime),
+            module("silvex.exe", 0x1_4000_0000, 0x300_0000, Kind::Runtime),
             module("empty.dll", 0x10_0000, 0, Kind::System),
         ])
     }
@@ -922,13 +922,13 @@ mod tests {
     fn modules_are_found_by_address_with_their_ends_exclusive() {
         let m = modules();
         assert_eq!(m.iter().count(), 3);
-        assert_eq!(m.find(0x1_4000_0000).unwrap().name, "winmac.exe");
-        assert_eq!(m.find(0x1_42ff_ffff).unwrap().name, "winmac.exe");
+        assert_eq!(m.find(0x1_4000_0000).unwrap().name, "silvex.exe");
+        assert_eq!(m.find(0x1_42ff_ffff).unwrap().name, "silvex.exe");
         assert!(m.find(0x1_4300_0000).is_none());
         assert!(m.find(0x1_3fff_ffff).is_none());
         assert!(m.find(0).is_none());
         assert_eq!(m.find(0x6fff_ed55_1234).unwrap().kind, Kind::Title);
-        assert_eq!(m.place(0x1_4012_3456), "winmac.exe+0x123456");
+        assert_eq!(m.place(0x1_4012_3456), "silvex.exe+0x123456");
         assert_eq!(m.place(0x7ff8_1d76_b400), "0x7ff81d76b400");
     }
 
@@ -1161,22 +1161,22 @@ mod tests {
         let text = render(&header, &m, &all, &threads, &marks, &|at| m.place(at));
         // 50 ms of the title's loop over two frames.
         assert!(
-            text.contains("     25.00  71.4%    25.00       50  winmac-image-0123456789abcdef.dll+0x1234c00 (function start)"),
+            text.contains("     25.00  71.4%    25.00       50  silvex-image-0123456789abcdef.dll+0x1234c00 (function start)"),
             "{text}"
         );
         assert!(
-            text.contains("winmac-image-0123456789abcdef.dll+0x1234c00\n"),
+            text.contains("silvex-image-0123456789abcdef.dll+0x1234c00\n"),
             "{text}"
         );
-        assert!(text.contains("<- winmac.exe+0x123455"), "{text}");
-        assert!(text.contains("runtime (winmac.exe)"), "{text}");
+        assert!(text.contains("<- silvex.exe+0x123455"), "{text}");
+        assert!(text.contains("runtime (silvex.exe)"), "{text}");
         assert!(text.contains("== 4 KiB pages"), "{text}");
         assert!(
-            text.contains("winmac-image-0123456789abcdef.dll+0x1234000\n"),
+            text.contains("silvex-image-0123456789abcdef.dll+0x1234000\n"),
             "{text}"
         );
         assert!(
-            text.contains("thread 1234 \"\" started at winmac-image-0123456789abcdef.dll+0x100"),
+            text.contains("thread 1234 \"\" started at silvex-image-0123456789abcdef.dll+0x100"),
             "{text}"
         );
         assert!(text.contains("frame 7 at 33.5 ms: 40 30 20"), "{text}");

@@ -1,5 +1,5 @@
 //! Exact shortcuts in the float lowering ([`Mac::fast_math`],
-//! `emit::Options::fast_math`, `WINMAC_FAST_MATH=1`): `max_min` and
+//! `emit::Options::fast_math`, `SVX_FAST_MATH=1`): `max_min` and
 //! `legacy_mul`, for this line's float mode.
 //!
 //! The console runs with IEEE mode off and reads 32-bit denormals as zeros.
@@ -41,7 +41,7 @@
 //! # Values known flushed
 //!
 //! Mac ([`Mac::fast_flush`], `emit::Options::fast_flush`,
-//! `WINMAC_FAST_FLUSH=1`; this line's, in the same spirit). The flush
+//! `SVX_FAST_FLUSH=1`; this line's, in the same spirit). The flush
 //! ([`Lower::ftz`]: five instructions on the bits) is the identity on a
 //! value that is no denormal, and some values the lowering makes cannot
 //! be one ([`Known::flushed`]):

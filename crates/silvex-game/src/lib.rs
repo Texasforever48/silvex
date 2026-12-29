@@ -5,9 +5,9 @@
 
 pub mod cityhash;
 pub mod hooks;
-// The title functions of mip streaming that name memory (`WINMAC_MIPS_ON_CARD`).
+// The title functions of mip streaming that name memory (`SVX_MIPS_ON_CARD`).
 pub mod mips;
-// The title's streaming pager's table (`WINMAC_PAGER_ARENA`).
+// The title's streaming pager's table (`SVX_PAGER_ARENA`).
 pub mod pager;
 pub mod pipelines;
 /// Keyboard key caps in place of the title's button pictures, from earlier GPL-3.0-or-later projects (see NOTICE).
@@ -23,7 +23,7 @@ pub mod subrender;
 pub struct KnownBuild {
     /// RPF9 archive the title needs during startup, relative to its executable.
     pub startup_archive: &'static str,
-    /// Turns off the title's hang watchdog (`WINMAC_NO_HANG_WATCHDOG=1`):
+    /// Turns off the title's hang watchdog (`SVX_NO_HANG_WATCHDOG=1`):
     /// once a second it crashes the title on purpose if a registered
     /// thread's heartbeat is older than its limit, or the main thread has
     /// not finished a frame for 30 checks, which a world load streamed from

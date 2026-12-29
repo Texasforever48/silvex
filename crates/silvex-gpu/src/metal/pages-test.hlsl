@@ -1,5 +1,5 @@
 // The title-memory page table as translated shaders read it (src/metal/tests.rs;
-// winmac_shader::emit, "Title memory"): thread i reads the dword at title
+// silvex_shader::emit, "Title memory"): thread i reads the dword at title
 // address (ud.y:ud.x) + 4i through the page table and writes it plus one at
 // (ud.w:ud.z) + 4i through the UAV of that page's pair, or 0xdead where its
 // read missed (the read still goes through the null view, as theirs do).

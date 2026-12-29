@@ -106,8 +106,8 @@ mod live {
         OnceLock,
         atomic::{AtomicU32, AtomicUsize, Ordering},
     };
-    use winmac_gpu::dualsense;
-    use winmac_loader::LoadedImage;
+    use silvex_gpu::dualsense;
+    use silvex_loader::LoadedImage;
 
     struct Api {
         manager: usize,
@@ -238,8 +238,8 @@ mod live {
                 )?),
             };
             anyhow::ensure!(API.set(api).is_ok(), "speaker mix already initialized");
-            winmac_loader::call_site(builder, &BUILD, voice as *const () as usize)?;
-            winmac_loader::call_site(init, &SETUP, setup as *const () as usize)?;
+            silvex_loader::call_site(builder, &BUILD, voice as *const () as usize)?;
+            silvex_loader::call_site(init, &SETUP, setup as *const () as usize)?;
         }
         Ok(())
     }

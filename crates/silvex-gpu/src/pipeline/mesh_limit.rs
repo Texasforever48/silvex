@@ -4,7 +4,7 @@
 //! each of its pipelines translates it again with the pixel shader, without the outputs that one never reads. The line
 //! after that link says what the pair takes, and warns if it is still too much.
 
-use winmac_shader::emit::METAL_MESH_OUTPUT_BYTES;
+use silvex_shader::emit::METAL_MESH_OUTPUT_BYTES;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Alone {
@@ -45,7 +45,7 @@ mod tests {
     #[test]
     fn without_linking_it_still_warns() {
         assert_eq!(alone(METAL_MESH_OUTPUT_BYTES + 4, None), Alone::Dropped);
-        // `WINMAC_LINK_MESH_OVER` above the program's size: its pipelines take it as it is.
+        // `SVX_LINK_MESH_OVER` above the program's size: its pipelines take it as it is.
         assert_eq!(alone(34_816, Some(40_000)), Alone::Dropped);
         assert_eq!(alone(METAL_MESH_OUTPUT_BYTES, None), Alone::Fits);
         assert_eq!(alone(28_000, Some(24_576)), Alone::Fits);

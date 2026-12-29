@@ -1,9 +1,9 @@
 //! Compiles the replacement shaders.
 //!
 //! The replacement shaders (`shaders/replace/`, its `README.md`, or the folder
-//! `WINMAC_SHADERS_DIR` names in its place) are loaded
+//! `SVX_SHADERS_DIR` names in its place) are loaded
 //! by the layer from `target/shader-replace/`, compiled
-//! (`winmac_gpu::shader_replace`). They are compiled here so that no build
+//! (`silvex_gpu::shader_replace`). They are compiled here so that no build
 //! of the program leaves them out or behind their sources: each
 //! `<16 hex>.<stage>.hlsl` into `<16 hex>.<stage>.dxil` when that is missing
 //! or older than the source or than any include (`*.hlsli`, `*.h` under
@@ -11,14 +11,14 @@
 //! copied beside the output. A file that fails, or is misnamed, fails the
 //! build.
 //!
-//! Mac: the compiler is the helper DXC `WINMAC_HELPER_DXC` names
+//! Mac: the compiler is the helper DXC `SVX_HELPER_DXC` names
 //! (`tools/macos/dxc-d3dmetal.sh`, over D3DMetal's `libdxcompiler`, which
 //! `DXC_LIB` names; `tools/macos/silvex.sh` sets both). Without it nothing
 //! is compiled, as `crates/silvex-gpu/build.rs` leaves its helper shaders
-//! out, and `WINMAC_SHADER_REPLACE` then finds no folder. Flags: `-T
+//! out, and `SVX_SHADER_REPLACE` then finds no folder. Flags: `-T
 //! cs_6_6` (or `ps_6_6`, `vs_6_6`, `ms_6_6`), `-E main`, `-HV 2021`, `-O3`
-//! and `-DWINMAC_VIEW_HEAP_SIZE=2097152u`: the Metal twin of the view heap
-//! holds 2^21 entries (`winmac_shader::emit::HEAP_VIEWS`), so the one
+//! and `-DSVX_VIEW_HEAP_SIZE=2097152u`: the Metal twin of the view heap
+//! holds 2^21 entries (`silvex_shader::emit::HEAP_VIEWS`), so the one
 //! variant made is the wide one, written to the folder itself (no
 //! 1,000,000-slot variant and no `-Od` variant are made).
 //!
@@ -80,9 +80,9 @@ fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str) -> Result<(), Stri
         .arg(&part)
         .arg(from)
         .args(["-HV", "2021", "-O3"])
-        .arg(format!("-DWINMAC_VIEW_HEAP_SIZE={HEAP_SIZE}u"))
+        .arg(format!("-DSVX_VIEW_HEAP_SIZE={HEAP_SIZE}u"))
         .output()
-        .map_err(|e| format!("dxc ({}) did not start: {e}; name the compiler in WINMAC_HELPER_DXC", dxc.display()))?;
+        .map_err(|e| format!("dxc ({}) did not start: {e}; name the compiler in SVX_HELPER_DXC", dxc.display()))?;
     if !run.status.success() {
         return Err(format!("{}:\n{}", from.display(), String::from_utf8_lossy(&run.stderr)));
     }
@@ -90,7 +90,7 @@ fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str) -> Result<(), Stri
 }
 
 fn parallel_jobs() -> usize {
-    if let Ok(val) = std::env::var("WINMAC_DXC_JOBS")
+    if let Ok(val) = std::env::var("SVX_DXC_JOBS")
         && let Ok(n) = val.trim().parse::<usize>()
     {
         return n.clamp(1, 16);
@@ -100,13 +100,13 @@ fn parallel_jobs() -> usize {
 
 fn replacements() {
     // Read at run time: `env!` would keep the folder the build script was compiled in, so a moved checkout
-    // would watch paths that no longer exist and Cargo would relink winmac on every build.
+    // would watch paths that no longer exist and Cargo would relink silvex on every build.
     let manifest = std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR for build scripts");
     let repo = PathBuf::from(manifest).join("..").join("..");
-    // The sources: the folder `WINMAC_SHADERS_DIR` names (yours, as the launcher takes it: `tools/macos/rays.sh`),
+    // The sources: the folder `SVX_SHADERS_DIR` names (yours, as the launcher takes it: `tools/macos/rays.sh`),
     // with its includes; else the repository's `shaders/replace`, where there is one.
-    println!("cargo:rerun-if-env-changed=WINMAC_SHADERS_DIR");
-    let given = std::env::var_os("WINMAC_SHADERS_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
+    println!("cargo:rerun-if-env-changed=SVX_SHADERS_DIR");
+    let given = std::env::var_os("SVX_SHADERS_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
     let (shaders, sources) = match given {
         Some(dir) => (dir.clone(), dir),
         None => (repo.join("shaders"), repo.join("shaders").join("replace")),
@@ -116,11 +116,11 @@ fn replacements() {
     let _ = std::fs::create_dir_all(&out);
     println!("cargo:rerun-if-changed={}", shaders.display());
     println!("cargo:rerun-if-changed={}", out.display());
-    println!("cargo:rerun-if-env-changed=WINMAC_HELPER_DXC");
+    println!("cargo:rerun-if-env-changed=SVX_HELPER_DXC");
     println!("cargo:rerun-if-env-changed=DXC_LIB");
-    println!("cargo:rerun-if-env-changed=WINMAC_DXC_JOBS");
+    println!("cargo:rerun-if-env-changed=SVX_DXC_JOBS");
     // Mac: only a build with the helper DXC compiles them.
-    let Some(compiler) = std::env::var_os("WINMAC_HELPER_DXC").filter(|d| !d.is_empty()).map(PathBuf::from) else {
+    let Some(compiler) = std::env::var_os("SVX_HELPER_DXC").filter(|d| !d.is_empty()).map(PathBuf::from) else {
         return;
     };
     let Ok(entries) = std::fs::read_dir(&sources) else {

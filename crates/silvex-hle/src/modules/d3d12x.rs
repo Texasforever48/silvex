@@ -1,11 +1,11 @@
 //! `d3d12_xs.dll`: virtual memory setup, device creation, root signature
 //! serialization. The device and everything it creates live in
-//! `winmac-gpu`.
+//! `silvex-gpu`.
 
 use std::ffi::c_void;
 
-use winmac_gpu::device;
-use winmac_gpu::object::{HRESULT, Iid, Object};
+use silvex_gpu::device;
+use silvex_gpu::object::{HRESULT, Iid, Object};
 
 use crate::{HleExport, HleModule};
 
@@ -18,11 +18,11 @@ extern "system" fn create_device(
     out: *mut *const Object,
 ) -> HRESULT {
     #[cfg(windows)]
-    winmac_gpu::resource::use_allocator(super::xmem::XMemAlloc, super::xmem::XMemFree);
+    silvex_gpu::resource::use_allocator(super::xmem::XMemAlloc, super::xmem::XMemFree);
     #[cfg(windows)]
-    winmac_gpu::resource::use_page_mapper(super::xmem::map_alias);
+    silvex_gpu::resource::use_page_mapper(super::xmem::map_alias);
     #[cfg(windows)]
-    winmac_gpu::on_failure(host_gpu_failed);
+    silvex_gpu::on_failure(host_gpu_failed);
     device::create(adapter, parameters, iid, out)
 }
 
@@ -31,7 +31,7 @@ extern "system" fn create_device(
 #[cfg(windows)]
 fn host_gpu_failed(what: &str) -> ! {
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
-    winmac_loader::log_crash(&format!("Silvex: host GPU failure: {what}"));
+    silvex_loader::log_crash(&format!("Silvex: host GPU failure: {what}"));
     const DXGI_ERROR_DEVICE_REMOVED: u32 = 0x887A_0005;
     // SAFETY: ends our own process.
     unsafe { TerminateProcess(GetCurrentProcess(), DXGI_ERROR_DEVICE_REMOVED) };
@@ -45,9 +45,9 @@ fn host_gpu_failed(what: &str) -> ! {
 pub fn use_shader_cache(dir: std::path::PathBuf) {
     #[cfg(windows)]
     {
-        winmac_gpu::use_metal_cache(dir.with_file_name("metal"));
-        winmac_gpu::pipeline::use_pipeline_cache(dir.with_file_name("pipelines"));
-        winmac_gpu::shader_cache::use_shader_cache(dir);
+        silvex_gpu::use_metal_cache(dir.with_file_name("metal"));
+        silvex_gpu::pipeline::use_pipeline_cache(dir.with_file_name("pipelines"));
+        silvex_gpu::shader_cache::use_shader_cache(dir);
     }
     #[cfg(not(windows))]
     let _ = dir;
@@ -68,16 +68,16 @@ pub(crate) fn module() -> HleModule {
             },
             HleExport {
                 name: "D3D12SerializeRootSignature",
-                address: winmac_gpu::root::serialize as *const () as usize,
+                address: silvex_gpu::root::serialize as *const () as usize,
             },
             HleExport {
                 name: "D3D12SerializeVersionedRootSignature",
-                address: winmac_gpu::root::serialize_versioned as *const () as usize,
+                address: silvex_gpu::root::serialize_versioned as *const () as usize,
             },
             // The AMD upscaler's (Series S).
             HleExport {
                 name: "D3D12CreateRootSignatureDeserializer",
-                address: winmac_gpu::root::create_deserializer as *const () as usize,
+                address: silvex_gpu::root::create_deserializer as *const () as usize,
             },
             // A data import: the title reads the id at this address.
             HleExport {
@@ -92,9 +92,9 @@ pub(crate) fn module() -> HleModule {
 mod tests {
     use super::*;
     use crate::{HleResolver, HostPolicy};
-    use winmac_loader::ImportResolver;
-    use winmac_loader::Resolution;
-    use winmac_pe::ImportSymbol;
+    use silvex_loader::ImportResolver;
+    use silvex_loader::Resolution;
+    use silvex_pe::ImportSymbol;
 
     #[test]
     fn the_interface_id_import_is_bound_to_data() {

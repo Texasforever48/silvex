@@ -1,5 +1,5 @@
 //! A least amount of indirect light: a stand-in for the title's ray-traced
-//! one. Off unless `WINMAC_AMBIENT=1`.
+//! one. Off unless `SVX_AMBIENT=1`.
 //!
 //! The title's indirect diffuse light comes from probes it fills
 //! by tracing rays. Where those do not run, or run on nothing, its program
@@ -17,8 +17,8 @@
 //!
 //! Notes for this line (Wine's HLSL compiler and D3DMetal; one host
 //! texture per texture memory):
-//! - Off by default, behind `WINMAC_AMBIENT=1`; the level is
-//!   `WINMAC_AMBIENT_LEVEL` (0.6 by default). Off, nothing here runs: the
+//! - Off by default, behind `SVX_AMBIENT=1`; the level is
+//!   `SVX_AMBIENT_LEVEL` (0.6 by default). Off, nothing here runs: the
 //!   title's containers are not searched for names and no pass is made.
 //! - The pass's root signature is built in code and its shader keeps to
 //!   what Wine's compiler takes (`crate::ambient_set::SOURCE`).
@@ -45,11 +45,11 @@ use crate::resource::HostTexture;
 
 pub(crate) use set::{CLOTH, DEPTH, DRAWS_SKY, ENDS_REFLECTIONS, LIGHT, REFLECTIONS, RESOLVES};
 
-/// Whether the stand-in is on: `WINMAC_AMBIENT=1` (off when unset, empty,
+/// Whether the stand-in is on: `SVX_AMBIENT=1` (off when unset, empty,
 /// `0` or `off`). Read once.
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| set::is_on(var("WINMAC_AMBIENT").as_deref()))
+    *ON.get_or_init(|| set::is_on(var("SVX_AMBIENT").as_deref()))
 }
 
 fn var(name: &str) -> Option<String> {
@@ -58,7 +58,7 @@ fn var(name: &str) -> Option<String> {
 
 /// Says what is on, once, when the host device is ready.
 pub(crate) fn announce() {
-    // The estimate in its place (`WINMAC_AMBIENT=estimate`).
+    // The estimate in its place (`SVX_AMBIENT=estimate`).
     if crate::ambient_estimate::on() {
         crate::ambient_estimate::announce();
     } else if on() {
@@ -106,11 +106,11 @@ pub(crate) fn role<'a>(hashes: impl Iterator<Item = &'a str>) -> u8 {
 /// The level; 0 is no indirect diffuse light at all.
 fn level() -> f32 {
     static LEVEL: OnceLock<f32> = OnceLock::new();
-    *LEVEL.get_or_init(|| set::level(var("WINMAC_AMBIENT_LEVEL").as_deref()))
+    *LEVEL.get_or_init(|| set::level(var("SVX_AMBIENT_LEVEL").as_deref()))
 }
 
-/// The light's colour: warm white, or what `WINMAC_AMBIENT_TINT=r,g,b`
-/// gives. With `WINMAC_AMBIENT_FILE=<file>` (diagnostics builds) the file's
+/// The light's colour: warm white, or what `SVX_AMBIENT_TINT=r,g,b`
+/// gives. With `SVX_AMBIENT_FILE=<file>` (diagnostics builds) the file's
 /// `level r g b` is read again twice a second, to tune both by eye in a
 /// running game.
 fn tint() -> [f32; 3] {
@@ -118,14 +118,14 @@ fn tint() -> [f32; 3] {
         return tint;
     }
     static SET: OnceLock<[f32; 3]> = OnceLock::new();
-    *SET.get_or_init(|| set::tint(var("WINMAC_AMBIENT_TINT").as_deref()))
+    *SET.get_or_init(|| set::tint(var("SVX_AMBIENT_TINT").as_deref()))
 }
 
-/// The level and colour last read from `WINMAC_AMBIENT_FILE`, if any.
+/// The level and colour last read from `SVX_AMBIENT_FILE`, if any.
 static LIVE: Mutex<Option<(f32, [f32; 3])>> = Mutex::new(None);
 
 /// The most a reflection may hold, as a part of the ambient light's level:
-/// `WINMAC_AMBIENT_REFLECT=<part>` (0.5 by default; 0 leaves the title's
+/// `SVX_AMBIENT_REFLECT=<part>` (0.5 by default; 0 leaves the title's
 /// reflections alone); a ninth number in the file sets it in a running game.
 ///
 /// Without rays the reflections are the sky's, unoccluded, wherever a
@@ -141,7 +141,7 @@ fn keep() -> f32 {
         return live;
     }
     static SET: OnceLock<f32> = OnceLock::new();
-    *SET.get_or_init(|| set::keep(var("WINMAC_AMBIENT_REFLECT").as_deref()))
+    *SET.get_or_init(|| set::keep(var("SVX_AMBIENT_REFLECT").as_deref()))
 }
 
 static KEEP: Mutex<Option<f32>> = Mutex::new(None);
@@ -187,7 +187,7 @@ pub(crate) fn light_now() -> (f32, [f32; 3], Option<[f32; 3]>, Option<std::sync:
 }
 
 /// Same level, tint and sky-following parameters as [`light_now`], without the
-/// D3D12 sky texture (for the Metal backend's `WINMAC_AMBIENT=estimate`).
+/// D3D12 sky texture (for the Metal backend's `SVX_AMBIENT=estimate`).
 pub(crate) fn light_settings() -> (f32, [f32; 3], Option<[f32; 3]>) {
     (live_level().unwrap_or_else(level), tint(), follow())
 }
@@ -198,7 +198,7 @@ pub(crate) fn light_settings() -> (f32, [f32; 3], Option<[f32; 3]>) {
 /// lum1, pr1, av1, 2026-11-25), with sky means of 0.001 at night and 0.65
 /// at dawn; one level for all hours either drowned the title's own shadows
 /// or left what the sun does not reach black. On unless
-/// `WINMAC_AMBIENT_SKY=off`, which keeps the constant; `gain,least,power`
+/// `SVX_AMBIENT_SKY=off`, which keeps the constant; `gain,least,power`
 /// sets it; a file of two or three numbers, or six or seven with the
 /// shading's, does so in a running game.
 /// shortcut: the sky's mean stands in for the light the title's traced
@@ -213,13 +213,13 @@ fn follow() -> Option<[f32; 3]> {
         return live;
     }
     static SET: OnceLock<Option<[f32; 3]>> = OnceLock::new();
-    *SET.get_or_init(|| set::follow(var("WINMAC_AMBIENT_SKY").as_deref()))
+    *SET.get_or_init(|| set::follow(var("SVX_AMBIENT_SKY").as_deref()))
 }
 
 static FOLLOW: Mutex<Option<Option<[f32; 3]>>> = Mutex::new(None);
 
 /// How much less of the light reaches creases and corners, worked out from
-/// the depth image alone (`set::shade`, `WINMAC_AMBIENT_SHADE=s,r,n,t`).
+/// the depth image alone (`set::shade`, `SVX_AMBIENT_SHADE=s,r,n,t`).
 /// The file's values after its first four replace them.
 /// shortcut: stands in for the occlusion the title's traced probes carry.
 fn shade() -> [f32; 4] {
@@ -227,12 +227,12 @@ fn shade() -> [f32; 4] {
         return live;
     }
     static SET: OnceLock<[f32; 4]> = OnceLock::new();
-    *SET.get_or_init(|| set::shade(var("WINMAC_AMBIENT_SHADE").as_deref()))
+    *SET.get_or_init(|| set::shade(var("SVX_AMBIENT_SHADE").as_deref()))
 }
 
 static SHADE: Mutex<Option<[f32; 4]>> = Mutex::new(None);
 
-/// The level from `WINMAC_AMBIENT_FILE`, if it gave one; starts the thread
+/// The level from `SVX_AMBIENT_FILE`, if it gave one; starts the thread
 /// that reads the file (diagnostics builds).
 fn live_level() -> Option<f32> {
     static STARTED: std::sync::Once = std::sync::Once::new();
@@ -240,8 +240,8 @@ fn live_level() -> Option<f32> {
         if !cfg!(feature = "diagnostics") {
             return;
         }
-        let Some(file) = std::env::var_os("WINMAC_AMBIENT_FILE") else { return };
-        let _ = std::thread::Builder::new().name("winmac-ambient".into()).spawn(move || {
+        let Some(file) = std::env::var_os("SVX_AMBIENT_FILE") else { return };
+        let _ = std::thread::Builder::new().name("silvex-ambient".into()).spawn(move || {
             loop {
                 // Not `read_to_string`: it asks for the file's metadata,
                 // which can hang a thread under Wine (`crate::read_file`).

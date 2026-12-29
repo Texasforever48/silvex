@@ -1,5 +1,5 @@
 //! mac: the lander
-//! (`WINMAC_LANDER=1`, or `=verify`; off by default, and nothing changes
+//! (`SVX_LANDER=1`, or `=verify`; off by default, and nothing changes
 //! without it): a thread of its own lands a
 //! submission the GPU has run, in the order its finish always had, while
 //! the submitting thread prepares the next; who could see what it owes
@@ -60,10 +60,10 @@ pub(crate) enum Mode {
     /// On, and each landing's written pages compared with title memory at
     /// the next hand-over ([`verify_at_give`]).
     Verify,
-    /// mac (`WINMAC_LANDER=2`, `super::relay`): several submissions in
+    /// mac (`SVX_LANDER=2`, `super::relay`): several submissions in
     /// the air, landed in send order.
     Relay,
-    /// mac (`WINMAC_LANDER=verify2`, `super::relay::verifying`): the plain
+    /// mac (`SVX_LANDER=verify2`, `super::relay::verifying`): the plain
     /// finish (the lander off), with the relay's bookkeeping beside it.
     VerifyRelay,
 }
@@ -73,8 +73,8 @@ pub(crate) enum Mode {
 #[cfg(test)]
 pub(crate) static FORCED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-/// `WINMAC_LANDER`: `1` or `verify`; only with `WINMAC_ASYNC_SUBMIT=1`
-/// and not with `WINMAC_FLIGHTS` (which finishes beside the next one its
+/// `SVX_LANDER`: `1` or `verify`; only with `SVX_ASYNC_SUBMIT=1`
+/// and not with `SVX_FLIGHTS` (which finishes beside the next one its
 /// own way).
 pub(crate) fn mode() -> Mode {
     #[cfg(test)]
@@ -91,7 +91,7 @@ pub(crate) fn mode() -> Mode {
     }
     static MODE: OnceLock<Mode> = OnceLock::new();
     *MODE.get_or_init(|| {
-        let asked = match std::env::var("WINMAC_LANDER").as_deref() {
+        let asked = match std::env::var("SVX_LANDER").as_deref() {
             Ok("1") => Mode::On,
             Ok("verify") => Mode::Verify,
             Ok("2") => Mode::Relay,
@@ -102,18 +102,18 @@ pub(crate) fn mode() -> Mode {
             return Mode::Off;
         }
         if !super::unwaited::on() || super::unwaited::flights::on() {
-            tracing::warn!("WINMAC_LANDER: needs WINMAC_ASYNC_SUBMIT=1 and no WINMAC_FLIGHTS; off");
+            tracing::warn!("SVX_LANDER: needs SVX_ASYNC_SUBMIT=1 and no SVX_FLIGHTS; off");
             return Mode::Off;
         }
         // mac (R2): the relay frees lock words and changes tiles only with
         // nothing in the air, which these switches do after every submission.
         if matches!(asked, Mode::Relay | Mode::VerifyRelay) && (super::free_locks::on() || crate::alias_physical::on()) {
-            tracing::warn!("WINMAC_LANDER=2|verify2: not with WINMAC_FREE_LOCKS or WINMAC_ALIAS_PHYSICAL=gpu; off");
+            tracing::warn!("SVX_LANDER=2|verify2: not with SVX_FREE_LOCKS or SVX_ALIAS_PHYSICAL=gpu; off");
             return Mode::Off;
         }
         if asked == Mode::VerifyRelay {
             tracing::info!(
-                "WINMAC_LANDER=verify2: the plain finish, with the relay's bookkeeping beside it (what each \
+                "SVX_LANDER=verify2: the plain finish, with the relay's bookkeeping beside it (what each \
                  submission may write as the relay plans it, against what it wrote; title writes under where the \
                  relay would still be landing)"
             );
@@ -121,14 +121,14 @@ pub(crate) fn mode() -> Mode {
         }
         if asked == Mode::Relay {
             tracing::info!(
-                "WINMAC_LANDER=2: several submissions on the host GPU at once, landed in send order by a thread \
+                "SVX_LANDER=2: several submissions on the host GPU at once, landed in send order by a thread \
                  of their own; the title is told after each landing"
             );
             return asked;
         }
         tracing::info!(
             verify = asked == Mode::Verify,
-            "WINMAC_LANDER: what a submission's shaders wrote is copied back by a thread of its own \
+            "SVX_LANDER: what a submission's shaders wrote is copied back by a thread of its own \
              while the next is prepared; the title is told after it"
         );
         asked
@@ -474,7 +474,7 @@ fn lander_thread() -> bool {
     static MADE: OnceLock<bool> = OnceLock::new();
     *MADE.get_or_init(|| {
         std::thread::Builder::new()
-            .name("winmac lander".into())
+            .name("silvex lander".into())
             .spawn(|| {
                 IS_LANDER.with(|l| l.set(true));
                 loop {
@@ -490,7 +490,7 @@ fn lander_thread() -> bool {
                     land(work);
                 }
             })
-            .inspect_err(|e| tracing::warn!(error = %e, "WINMAC_LANDER: no thread to land on; landed inline"))
+            .inspect_err(|e| tracing::warn!(error = %e, "SVX_LANDER: no thread to land on; landed inline"))
             .is_ok()
     })
 }
@@ -873,7 +873,7 @@ pub(crate) fn verify_at_give() {
         tracing::warn!(
             differing,
             compared = found.compared,
-            "WINMAC_LANDER=verify: pages a landing wrote differ from their copy"
+            "SVX_LANDER=verify: pages a landing wrote differ from their copy"
         );
     }
 }
@@ -978,7 +978,7 @@ fn compare(check: &Checked, details: bool) -> Found {
                          from its own start)"
                     };
                     tracing::info!(
-                        "WINMAC_LANDER=verify: a page {what}: copy {start:#x}+{len:#x} (views marked {}), bytes \
+                        "SVX_LANDER=verify: a page {what}: copy {start:#x}+{len:#x} (views marked {}), bytes \
                          [{a:#x}, {b:#x}) of page {:#x}{}; {}; {} bytes differ, the first at +{:#x}: copy {} title {}; \
                          untracked bytes {untracked}; guards: read-only {protected}, a write under way {busy}, left \
                          open {open}, {holders} trackers, {aliases} other addresses; {}; at the landing's end {at_end}; \
@@ -1114,7 +1114,7 @@ fn line(frames: f64) -> String {
     };
     let verify = if relay { verify + &super::relay::line_part(frames) } else { verify };
     format!(
-        "lander (WINMAC_LANDER) per frame: {:.1} landings, landing {:.1} ms on its thread, the look {:.1} ms \
+        "lander (SVX_LANDER) per frame: {:.1} landings, landing {:.1} ms on its thread, the look {:.1} ms \
          on the finishing thread, {:.1} refreshes cut around a landing, {:.1} landed inline, {:.1} pages landed \
          outside the write set (title memory by page table, must be 0); waits for a landing {:.1} in {:.1} ms: \
          {waits}{verify}",

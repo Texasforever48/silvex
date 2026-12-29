@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 impl MetalHeap {
     pub(crate) fn sync_batches(&self, ranges: &[(u32, u32)], start: u64, step: u64) {
         static ASSIST: OnceLock<bool> = OnceLock::new();
-        let assist = *ASSIST.get_or_init(|| crate::switch::on("WINMAC_METAL_HEAP_ASSIST"));
+        let assist = *ASSIST.get_or_init(|| crate::switch::on("SVX_METAL_HEAP_ASSIST"));
         dispatch(ranges, assist, pool::get, |batch| {
             self.sync_ranges(batch, start, step)
         });
@@ -137,7 +137,7 @@ mod tests {
     #[ignore = "release timing with the Metal bridge and heap thread pool"]
     fn metal_heap_sync_timing() {
         use std::time::Instant;
-        let pool = pool::get().expect("set WINMAC_HEAP_LOCKS=1 and WINMAC_HEAP_SYNC_THREADS=4");
+        let pool = pool::get().expect("set SVX_HEAP_LOCKS=1 and SVX_HEAP_SYNC_THREADS=4");
         let heap = MetalHeap::new(true, 32768).expect("load the Metal bridge");
         let record = sampler();
         println!(

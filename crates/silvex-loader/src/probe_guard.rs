@@ -7,7 +7,7 @@
 //! threads wait for it, and its watchdog ends the run about 30 s later
 //! (notes/PLAN.md, "Cause of the stall found").
 //!
-//! `WINMAC_GUARD_LOOKUP=1` replaces the loop's last two instructions
+//! `SVX_GUARD_LOOKUP=1` replaces the loop's last two instructions
 //! (`inc eax; jmp <loop head>`) with a jump to a small trampoline. It does
 //! the same, counts the passes in the upper half of r10 (the loop reads only
 //! r10d, which the function loaded with a 32-bit move), and after [`LIMIT`]
@@ -16,7 +16,7 @@
 //! alive, not a fix for the missing key.
 //!
 //! Where it patches: the profile's `[probe_guard]`
-//! (`winmac_game::profile::ProbeGuard`), else [`built_in`]. Either is
+//! (`silvex_game::profile::ProbeGuard`), else [`built_in`]. Either is
 //! checked against what the trampoline is written for ([`fits`]) and
 //! compared with the image before anything is written.
 //!
@@ -183,7 +183,7 @@ pub fn watch() {
     }
     let at = at as usize;
     let site = SITE_AT.load(std::sync::atomic::Ordering::Relaxed);
-    let _ = std::thread::Builder::new().name("winmac lookup guard".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("silvex lookup guard".into()).spawn(move || {
         let mut seen = 0;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
@@ -194,7 +194,7 @@ pub fn watch() {
                 tracing::warn!(
                     total,
                     new = total.wrapping_sub(seen),
-                    "The title's lookup (its probe loop at +{site:#x}) gave up: its key is not in the table (WINMAC_GUARD_LOOKUP)"
+                    "The title's lookup (its probe loop at +{site:#x}) gave up: its key is not in the table (SVX_GUARD_LOOKUP)"
                 );
                 seen = total;
             }

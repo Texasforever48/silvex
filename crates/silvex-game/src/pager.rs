@@ -1,5 +1,5 @@
 //! The title's streaming pager: the functions `apps/silvex` `pager.rs`
-//! replaces whole (`WINMAC_PAGER_ARENA`), the title functions its
+//! replaces whole (`SVX_PAGER_ARENA`), the title functions its
 //! replacements call and the title's globals they use, by offset in the
 //! image. The replacements are there; this is their built-in table, which
 //! the profile's `[pager]` takes the place of (`apps/silvex` `tables.rs`).

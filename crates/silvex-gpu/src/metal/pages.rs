@@ -1,5 +1,5 @@
-//! mac: the title-memory page table on Metal (`WINMAC_GPU=metal`), to the
-//! contract of `winmac_shader::emit` ("Title memory"): per 64 KiB page
+//! mac: the title-memory page table on Metal (`SVX_GPU=metal`), to the
+//! contract of `silvex_shader::emit` ("Title memory"): per 64 KiB page
 //! below 2^40, the resource-heap index of a pair of raw views (SRV, then
 //! UAV) of the memory holding the page, and the low dword of that memory's
 //! title address; level 1 names a block of pages per 256 MiB region.
@@ -36,7 +36,7 @@ use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicUsize, Ordering}
 use std::sync::atomic::AtomicU8;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use winmac_formats::pagetable::{BLOCK, CAPACITY, LEVEL1};
+use silvex_formats::pagetable::{BLOCK, CAPACITY, LEVEL1};
 use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree};
 
 use super::Handle;
@@ -241,7 +241,7 @@ struct Owners {
     free: std::collections::VecDeque<u32>,
     tables: Vec<Weak<Table>>,
     /// Page-table entries whose GPU `Table.dwords` update is deferred to the
-    /// next GPU-ordered `K_COPY` patch pass (`WINMAC_METAL_GPU_PAGE_PATCH`).
+    /// next GPU-ordered `K_COPY` patch pass (`SVX_METAL_GPU_PAGE_PATCH`).
     gpu_patches: std::collections::BTreeSet<usize>,
     /// Per-entry count of emitted-but-not-yet-completed GPU `K_COPY` patches.
     inflight_entries: std::collections::BTreeMap<usize, u32>,
@@ -255,7 +255,7 @@ struct Owners {
 #[cfg(test)]
 static GPU_PAGE_PATCH_TEST_OVERRIDE: AtomicU8 = AtomicU8::new(0);
 
-/// `WINMAC_METAL_GPU_PAGE_PATCH` (on by default; set `=0` to disable):
+/// `SVX_METAL_GPU_PAGE_PATCH` (on by default; set `=0` to disable):
 /// apply page-table entry updates over retired in-flight wraps and owned-span
 /// takeovers via GPU-ordered 8-byte `K_COPY` blits instead of overwriting
 /// live GPU page tables on the CPU.
@@ -268,9 +268,9 @@ pub(crate) fn gpu_page_patch_enabled() -> bool {
     }
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var_os("WINMAC_METAL_GPU_PAGE_PATCH").is_none_or(|v| v != "0");
+        let on = std::env::var_os("SVX_METAL_GPU_PAGE_PATCH").is_none_or(|v| v != "0");
         if !on {
-            tracing::info!("WINMAC_METAL_GPU_PAGE_PATCH=0: disabled GPU-ordered page-table K_COPY patching");
+            tracing::info!("SVX_METAL_GPU_PAGE_PATCH=0: disabled GPU-ordered page-table K_COPY patching");
         }
         on
     })
@@ -1080,14 +1080,14 @@ pub(crate) fn drain_bitmap() -> u64 {
     marked
 }
 
-/// The view writes every shader with view marks takes (`winmac_shader::emit`,
+/// The view writes every shader with view marks takes (`silvex_shader::emit`,
 /// "Write marks" and "Atomic locks"; the root UAV `VIEW_WRITES` in the
 /// memory space), zeroed: its marks are scratch on Metal, where nothing is
 /// copied back; its lock words are free again when each shader ends.
 static VIEW_WRITES_BUF: OnceLock<Option<Ours>> = OnceLock::new();
 
 pub(crate) fn view_writes() -> Option<u64> {
-    let bytes = (winmac_shader::emit::VIEW_WRITES_BYTES as usize).next_multiple_of(1 << 16);
+    let bytes = (silvex_shader::emit::VIEW_WRITES_BYTES as usize).next_multiple_of(1 << 16);
     VIEW_WRITES_BUF.get_or_init(|| Ours::new(bytes)).as_ref().map(|w| w.gpu)
 }
 
@@ -1134,7 +1134,7 @@ pub(crate) fn unmarked(slots: usize) -> Option<Ours> {
     let marks = Ours::new((slots * 8).next_multiple_of(1 << 16))?;
     for i in 0..slots {
         // SAFETY: inside the marks, 8 bytes a slot.
-        unsafe { marks.at.cast::<[u32; 2]>().add(i).write([winmac_shader::emit::VIEW_MARK_NONE, 0]) };
+        unsafe { marks.at.cast::<[u32; 2]>().add(i).write([silvex_shader::emit::VIEW_MARK_NONE, 0]) };
     }
     Some(marks)
 }
@@ -1175,7 +1175,7 @@ mod tests {
         };
         // SAFETY: the first three slots' 8 bytes each.
         let words = unsafe { std::slice::from_raw_parts(marks.at.cast::<u32>(), 6) };
-        let none = winmac_shader::emit::VIEW_MARK_NONE;
+        let none = silvex_shader::emit::VIEW_MARK_NONE;
         assert_eq!(words, [none, 0, none, 0, none, 0]);
         assert!(view_writes().is_some());
     }

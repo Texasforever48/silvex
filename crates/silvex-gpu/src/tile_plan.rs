@@ -1,4 +1,4 @@
-//! mac: stage 2's tile plan (`WINMAC_ALIAS_PHYSICAL`,
+//! mac: stage 2's tile plan (`SVX_ALIAS_PHYSICAL`,
 //! `notes/alias-physical-design.md` §2, increment I3a): how the title's
 //! mappings of physical pages become tile mappings of reserved buffers.
 //!

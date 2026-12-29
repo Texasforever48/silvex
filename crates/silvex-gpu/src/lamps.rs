@@ -1,4 +1,4 @@
-//! `WINMAC_LAMP_SHADOWS=<least>[/<ms>]` (macOS, off unless set): how many lamps get a new shadow map in a frame follows
+//! `SVX_LAMP_SHADOWS=<least>[/<ms>]` (macOS, off unless set): how many lamps get a new shadow map in a frame follows
 //! the GPU's time, between `least` and the title's own limit.
 //!
 //! The title sorts its lamps by worth in every frame and gives the first 12 (Series S) a new shadow map; by night that
@@ -41,23 +41,23 @@ fn asked(value: &str) -> Option<(u8, Option<f64>)> {
 /// # Safety
 /// The title's image is mapped at `base`, whole.
 pub unsafe fn find(base: usize) {
-    let Ok(value) = std::env::var("WINMAC_LAMP_SHADOWS") else { return };
+    let Ok(value) = std::env::var("SVX_LAMP_SHADOWS") else { return };
     if value.trim().is_empty() || value.trim() == "0" {
         return;
     }
     let Some((least, ms)) = asked(&value) else {
-        tracing::warn!(value, "WINMAC_LAMP_SHADOWS: not <1 to 16>[/<milliseconds>]; the title's own limit stays");
+        tracing::warn!(value, "SVX_LAMP_SHADOWS: not <1 to 16>[/<milliseconds>]; the title's own limit stays");
         return;
     };
-    let rate = std::env::var("WINMAC_FRAME_RATE").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|r| *r >= 10.0);
+    let rate = std::env::var("SVX_FRAME_RATE").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|r| *r >= 10.0);
     let ms = ms.unwrap_or(1000.0 / rate.unwrap_or(30.0));
     // SAFETY: inside the image (the caller's).
     if unsafe { std::slice::from_raw_parts((base + READS) as *const u8, BYTES.len()) } == BYTES {
         *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Lamps::new(least, ms));
         AT.store(base + LIMIT, Ordering::Release);
-        tracing::info!(least, ms, "WINMAC_LAMP_SHADOWS: the lamps with new shadows follow the GPU's time");
+        tracing::info!(least, ms, "SVX_LAMP_SHADOWS: the lamps with new shadows follow the GPU's time");
     } else {
-        tracing::warn!("WINMAC_LAMP_SHADOWS: not the build it was written for; the title's own limit stays");
+        tracing::warn!("SVX_LAMP_SHADOWS: not the build it was written for; the title's own limit stays");
     }
 }
 
@@ -73,7 +73,7 @@ pub(crate) fn frame(gpu_ns: u64) {
     let limit = unsafe { &*(at as *const AtomicU8) };
     if let Some(now) = lamps.frame(gpu_ns, limit.load(Ordering::Relaxed)) {
         limit.store(now, Ordering::Relaxed);
-        tracing::info!(lamps = now, of = lamps.own, gpu_ms = format_args!("{:.1}", lamps.ms), "WINMAC_LAMP_SHADOWS");
+        tracing::info!(lamps = now, of = lamps.own, gpu_ms = format_args!("{:.1}", lamps.ms), "SVX_LAMP_SHADOWS");
     }
 }
 

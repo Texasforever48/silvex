@@ -2503,7 +2503,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "benchmark: cargo test --release -p winmac-shader bench_bools -- --ignored --nocapture"]
+    #[ignore = "benchmark: cargo test --release -p silvex-shader bench_bools -- --ignored --nocapture"]
     fn bench_bools() {
         // Microseconds per call, over at least 3 calls and 50 ms.
         let time = |f: &mut dyn FnMut()| {

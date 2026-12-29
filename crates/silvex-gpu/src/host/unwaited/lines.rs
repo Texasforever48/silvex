@@ -1,6 +1,6 @@
 //! mac: E1 of `notes/overlap-stages-design.md`: lines only, so that the arms
 //! of an overlap A/B can be read side by side. Nothing counted here changes
-//! what runs or when. The line is made only with `WINMAC_ASYNC_SUBMIT=1`
+//! what runs or when. The line is made only with `SVX_ASYNC_SUBMIT=1`
 //! (flights or not), but the counting and timing run in every run, whatever
 //! the switches:
 //!

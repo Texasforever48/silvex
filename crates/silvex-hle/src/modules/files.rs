@@ -102,7 +102,7 @@ pub fn mount_at(letter: char, root: &Path) {
 /// `root` as UTF-16, absolute, without trailing separators (a drive root
 /// keeps its own). An empty root is the current directory, as it is to a
 /// path joined to it: it is the title's folder when the title is run by its
-/// file name alone (`winmac run title.exe`).
+/// file name alone (`silvex run title.exe`).
 fn root_wide(root: &Path) -> Vec<u16> {
     let root = if root.as_os_str().is_empty() {
         Path::new(".")
@@ -290,7 +290,7 @@ type File = *mut c_void;
 /// `INVALID_HANDLE_VALUE`.
 const NO_HANDLE: Handle = usize::MAX as Handle;
 
-/// `WINMAC_SKIP_MOVIES=<names>`: movie files the title is told are not
+/// `SVX_SKIP_MOVIES=<names>`: movie files the title is told are not
 /// there, so it goes on without playing them (its intro movies). Names are
 /// file names, case ignored, with `*` for any run of characters and `,`
 /// between them (`intro*.bk2,logo.bk2`); `all` is every Bink movie. Unset
@@ -301,9 +301,9 @@ fn skipped_movie(path: &[u16]) -> bool {
     static NAMES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     let names = NAMES.get_or_init(|| {
-        let names = std::env::var("WINMAC_SKIP_MOVIES").unwrap_or_default();
+        let names = std::env::var("SVX_SKIP_MOVIES").unwrap_or_default();
         if !names.is_empty() {
-            tracing::info!(names = %names, "WINMAC_SKIP_MOVIES: these movies are not played");
+            tracing::info!(names = %names, "SVX_SKIP_MOVIES: these movies are not played");
         }
         names
     });
@@ -315,7 +315,7 @@ fn skipped_movie(path: &[u16]) -> bool {
     let skip = skips(names, &name);
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if !seen.contains(&name) {
-        tracing::info!(movie = %name, skipped = skip, "a Bink movie opened (WINMAC_SKIP_MOVIES)");
+        tracing::info!(movie = %name, skipped = skip, "a Bink movie opened (SVX_SKIP_MOVIES)");
         seen.push(name);
     }
     skip
@@ -634,7 +634,7 @@ pub extern "system" fn ReadFile(
     overlapped: *mut c_void,
 ) -> i32 {
     use windows_sys::Win32::Foundation::{ERROR_IO_PENDING, GetLastError, SetLastError};
-    let writing = winmac_gpu::kernel_will_write(buffer as usize, len as usize);
+    let writing = silvex_gpu::kernel_will_write(buffer as usize, len as usize);
     let done = host!("kernel32.dll", "ReadFile": extern "system" fn(*mut c_void, *mut u8, u32, *mut u32, *mut c_void) -> i32)(
         file, buffer, len, read, overlapped,
     );
@@ -649,7 +649,7 @@ pub extern "system" fn ReadFile(
     // good. With tracking on, the read is waited for before the
     // destination is guarded again; the title still sees the pending
     // result, and its event or completion port is signalled as before.
-    if done == 0 && error == ERROR_IO_PENDING && !overlapped.is_null() && winmac_gpu::fault_tracking() {
+    if done == 0 && error == ERROR_IO_PENDING && !overlapped.is_null() && silvex_gpu::fault_tracking() {
         let mut n = 0u32;
         host!("kernel32.dll", "GetOverlappedResult": extern "system" fn(*mut c_void, *mut c_void, *mut u32, i32) -> i32)(
             file, overlapped, &mut n, 1,
@@ -696,7 +696,7 @@ fn failed_read(buffer: *mut u8, len: u32, error: u32) {
 
 /// The host CRT reads large requests straight into the caller's buffer.
 pub extern "C" fn fread(buffer: *mut u8, size: usize, count: usize, stream: File) -> usize {
-    let _writing = winmac_gpu::kernel_will_write(buffer as usize, size.saturating_mul(count));
+    let _writing = silvex_gpu::kernel_will_write(buffer as usize, size.saturating_mul(count));
     host!("ucrtbase.dll", "fread": extern "C" fn(*mut u8, usize, usize, File) -> usize)(
         buffer, size, count, stream,
     )
@@ -898,7 +898,7 @@ mod tests {
         s.encode_utf16().chain([0]).collect()
     }
 
-    /// `WINMAC_SKIP_MOVIES`: names are matched case ignored with `*`, only
+    /// `SVX_SKIP_MOVIES`: names are matched case ignored with `*`, only
     /// Bink movies are ever skipped, and `all` is every one of them.
     #[test]
     fn movies_are_skipped_by_name() {

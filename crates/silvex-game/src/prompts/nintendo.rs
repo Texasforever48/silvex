@@ -3,7 +3,7 @@
 //! Switch Pro and paired Joy-Con labels for the title's positional console controls. Only the
 //! pictures change: SDL keeps supplying the same south/east/west/north input.
 
-use winmac_core::pad::PadControl;
+use silvex_core::pad::PadControl;
 
 use super::playstation::{Redraw, redraw_as};
 use super::{Glyph, Refusal};
@@ -36,7 +36,7 @@ pub(super) fn nintendo(
 mod tests {
     use super::*;
     use crate::prompts::playstation::tests::title_like;
-    use winmac_formats::gfx::{Contour, Edge, Movie};
+    use silvex_formats::gfx::{Contour, Edge, Movie};
 
     // Each glyph has a distinct aspect ratio. Uniform scaling preserves it,
     // so bounds read from the serialized movie identify the actual label.

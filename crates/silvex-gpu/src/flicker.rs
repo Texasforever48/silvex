@@ -1,4 +1,4 @@
-//! mac: `WINMAC_FLICKER_WATCH=1` (off by default): log lines for objects
+//! mac: `SVX_FLICKER_WATCH=1` (off by default): log lines for objects
 //! that go black for one frame while their shape is right.
 //! Two ways a draw reads nothing for one submission are told:
 //!
@@ -29,14 +29,14 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-/// Whether the watch is on: `WINMAC_FLICKER_WATCH=1`, read once.
+/// Whether the watch is on: `SVX_FLICKER_WATCH=1`, read once.
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = rule(std::env::var("WINMAC_FLICKER_WATCH").ok().as_deref());
+        let on = rule(std::env::var("SVX_FLICKER_WATCH").ok().as_deref());
         if on {
             tracing::info!(
-                "WINMAC_FLICKER_WATCH=1: a line after each submission whose shaders read heap slots left null \
+                "SVX_FLICKER_WATCH=1: a line after each submission whose shaders read heap slots left null \
                  (placed textures rewritten or given up), and after each in which a list ran past the indirect budget"
             );
         }
@@ -44,7 +44,7 @@ pub(crate) fn on() -> bool {
     })
 }
 
-/// `WINMAC_FLICKER_WATCH`'s rule: on only for `1`.
+/// `SVX_FLICKER_WATCH`'s rule: on only for `1`.
 fn rule(value: Option<&str>) -> bool {
     value.map(str::trim) == Some("1")
 }
@@ -95,7 +95,7 @@ fn take_from(map: &Mutex<Option<HashMap<u32, Why>>>, slot: u32) -> Option<Why> {
 }
 
 /// Slots that kept their old view instead of a null one
-/// (`WINMAC_PLACED_AT_ONCE=keep`) since the last line.
+/// (`SVX_PLACED_AT_ONCE=keep`) since the last line.
 static KEPT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// A slot kept its old view until a shader reads it, instead of a null one.
@@ -110,7 +110,7 @@ pub(crate) fn kept_line(frame: u64, kept: usize) -> Option<String> {
     (kept > 0).then(|| {
         format!(
             "flicker watch: heap slots rewritten with views of placed textures not made yet that kept their old view \
-             until read instead of a null one (WINMAC_PLACED_AT_ONCE=keep), since the last such line: frame={frame} kept={kept}"
+             until read instead of a null one (SVX_PLACED_AT_ONCE=keep), since the last such line: frame={frame} kept={kept}"
         )
     })
 }

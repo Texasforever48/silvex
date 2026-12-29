@@ -1,5 +1,5 @@
-//! Virtual-4K UI and pause-map coordinate scaling (`WINMAC_VIRTUAL_4K_UI`)
-//! when `WINMAC_OUTPUT` selects a non-4K display mode (such as `2560x1440` or
+//! Virtual-4K UI and pause-map coordinate scaling (`SVX_VIRTUAL_4K_UI`)
+//! when `SVX_OUTPUT` selects a non-4K display mode (such as `2560x1440` or
 //! `1920x1080`). On by default on the Series X profile, whose UI is laid out for
 //! `3840x2160`; off by default on Series S. `1` and `0` set it either way.
 //!
@@ -23,10 +23,10 @@
 //! Because every site is pure in-place x86-64 guest code with no host detours,
 //! it works identically under both Rosetta (`x86_64`) and native ARM64/ARM64EC
 //! Wine. Offsets and pre-patch bytes come from the title profile's `[virtual_ui]`
-//! (`winmac_game::profile::VirtualUi`), else from [`built_in`].
+//! (`silvex_game::profile::VirtualUi`), else from [`built_in`].
 
-/// The switch, for a non-4K `WINMAC_OUTPUT`: `1` on, `0` off, unset follows the console profile (on for Series X).
-pub const SWITCH: &str = "WINMAC_VIRTUAL_4K_UI";
+/// The switch, for a non-4K `SVX_OUTPUT`: `1` on, `0` off, unset follows the console profile (on for Series X).
+pub const SWITCH: &str = "SVX_VIRTUAL_4K_UI";
 
 /// Virtual layout dimensions authored by the title's UI.
 pub const VIRTUAL_W: u32 = 3840;
@@ -125,7 +125,7 @@ fn rel(to: u32, next: u32) -> [u8; 4] {
     to.wrapping_sub(next).to_le_bytes()
 }
 
-/// Whether the virtual-4K UI is wanted at a non-4K `output`: `WINMAC_VIRTUAL_4K_UI` decides when it is `1` or
+/// Whether the virtual-4K UI is wanted at a non-4K `output`: `SVX_VIRTUAL_4K_UI` decides when it is `1` or
 /// `0`; otherwise the Series X profile takes it, since its UI is laid out for `3840x2160` and is too large below.
 pub fn wanted(switch_value: Option<&str>, output: (u32, u32), series_x: bool) -> bool {
     let on = match switch_value.map(str::trim) {

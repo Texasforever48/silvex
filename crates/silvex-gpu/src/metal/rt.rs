@@ -1,4 +1,4 @@
-//! mac (`WINMAC_METAL_RT=1`): Metal acceleration structures built from the title's own
+//! mac (`SVX_METAL_RT=1`): Metal acceleration structures built from the title's own
 //! builder calls, beside the console's structures (`docs/metal/ray-tracing-roadmap.md`,
 //! Stage 1).
 //!
@@ -34,7 +34,7 @@
 //!   layer's, recorded on the title's list ahead of the call's builds, into one layer buffer
 //!   a call ([`Decoded`]). A pass reads title memory where it lies, as a build does, and the
 //!   build then names the layer buffer. The kernels are `DECODE` and `POSITIONS` in
-//!   Metal shading language, in the bridge (`K_RT_DECODE`). `WINMAC_METAL_RT_DECODE=0` leaves the
+//!   Metal shading language, in the bridge (`K_RT_DECODE`). `SVX_METAL_RT_DECODE=0` leaves the
 //!   passes out and refuses such geometry by format (`crate::rt`).
 //!
 //! Lifetimes: a Metal object is released when nothing names it ([`Object`]): the table, the
@@ -162,7 +162,7 @@ impl Runs {
     }
 }
 
-/// The positions' pool (`WINMAC_METAL_RT_POSITIONS_MB=<MiB>`, off unless set; `Pool`
+/// The positions' pool (`SVX_METAL_RT_POSITIONS_MB=<MiB>`, off unless set; `Pool`
 /// and `Range`): one buffer of the layer's in which each bottom level built has a copy of its
 /// triangles' positions, for the replacements that read the hit triangle's vertices (a view
 /// declared with `positions`: the reflections' trace). A copy: dword 0 the geometries G, dwords 1
@@ -214,13 +214,13 @@ static WITHOUT: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 /// Copies nothing holds any more, with the frame they were let go in: their bytes are free for
 /// another copy only once the GPU has run a frame [`RESTING_FRAMES`] later ([`settle`]), as a Metal
 /// object is released ([`super::memory::bury`]): an instance array the GPU still has may name them.
-/// `WINMAC_METAL_RT_POOL_REST=0` gives them back at once, as until 8 December.
+/// `SVX_METAL_RT_POOL_REST=0` gives them back at once, as until 8 December.
 static RESTING: Mutex<Vec<(u64, u64, u64, u64)>> = Mutex::new(Vec::new());
 const RESTING_FRAMES: u64 = 4;
 
 fn rests() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("WINMAC_METAL_RT_POOL_REST").is_ok_and(|v| v.trim() == "0"))
+    *ON.get_or_init(|| !std::env::var("SVX_METAL_RT_POOL_REST").is_ok_and(|v| v.trim() == "0"))
 }
 
 fn give_back(p: &Pool, ranges: &[(u64, u64, u64, u64)]) {
@@ -287,8 +287,8 @@ fn pool() -> Option<&'static Pool> {
             })
         })();
         match &made {
-            Some(_) => tracing::info!("WINMAC_METAL_RT_POSITIONS_MB={mb}: each bottom level built has a copy of its triangles' positions in a pool of {mb} MiB"),
-            None => tracing::warn!("WINMAC_METAL_RT_POSITIONS_MB={mb}: the pool could not be made; no positions are copied"),
+            Some(_) => tracing::info!("SVX_METAL_RT_POSITIONS_MB={mb}: each bottom level built has a copy of its triangles' positions in a pool of {mb} MiB"),
+            None => tracing::warn!("SVX_METAL_RT_POSITIONS_MB={mb}: the pool could not be made; no positions are copied"),
         }
         made
     })
@@ -389,7 +389,7 @@ pub(crate) struct Built {
     /// A top level: the copies its instance array names, alive while it is.
     #[allow(dead_code)]
     ranges: Vec<Arc<Range>>,
-    /// A top level under `WINMAC_METAL_RT_ORDERED`: the buffer of its Metal object, kept through
+    /// A top level under `SVX_METAL_RT_ORDERED`: the buffer of its Metal object, kept through
     /// builds in place, with the header, the contributions and the instance array of as many
     /// instances as the number beside it; each build copies its own into it on the list.
     side: Option<(Arc<Buffer>, usize)>,
@@ -613,7 +613,7 @@ pub(crate) fn ended(at: u64) {
 /// address to bytes.
 static BLOCKS: Mutex<BTreeMap<u64, u64>> = Mutex::new(BTreeMap::new());
 
-/// `WINMAC_METAL_RT_FREE`, since the start: the title's frees seen; structures ended by a free
+/// `SVX_METAL_RT_FREE`, since the start: the title's frees seen; structures ended by a free
 /// of a range of the title's arena, by a free of a whole block, by a free of an address that is
 /// neither, and with streamed memory taken back; frees at which nothing was named.
 static FREED: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
@@ -689,7 +689,7 @@ pub(crate) fn released(at: usize, len: usize) {
 /// The title copied the structure named `source` to `dest`: both name one Metal structure
 /// from here on, until either is built at again.
 pub(crate) fn copied(list: usize, dest: u64, source: u64, compact: bool) {
-    // Stage 3 (`WINMAC_METAL_RT_COPY`): a bottom level's copy is a structure of its own.
+    // Stage 3 (`SVX_METAL_RT_COPY`): a bottom level's copy is a structure of its own.
     if copy_on()
         && let Some(m) = super::metal()
         && structure(source).is_some_and(|from| !from.top && !from.empty)
@@ -798,21 +798,21 @@ fn attribute(format: u32) -> Option<u64> {
 const FLOAT3: u64 = 30;
 
 /// `MTLAccelerationStructureUsagePreferFastBuild` (2), for D3D12's `PREFER_FAST_BUILD` (8), and
-/// under `WINMAC_METAL_RT_REFIT` `MTLAccelerationStructureUsageRefit` (1) for a bottom level's
-/// `ALLOW_UPDATE` (1), and under `WINMAC_METAL_RT_TOP_REFIT` for every top level; [`fast_built`] on top.
+/// under `SVX_METAL_RT_REFIT` `MTLAccelerationStructureUsageRefit` (1) for a bottom level's
+/// `ALLOW_UPDATE` (1), and under `SVX_METAL_RT_TOP_REFIT` for every top level; [`fast_built`] on top.
 fn usage(flags: u32, top: bool) -> u64 {
     let (trace, build) =
         if cfg!(test) { (0, 0) } else { (crate::mac_switches::metal_rt_fast_trace(), crate::mac_switches::metal_rt_fast_build()) };
     fast_built(usage_with(flags, top, trace), top, build) | u64::from(top && top_refits() > 0)
 }
 
-/// `usage` under `WINMAC_METAL_RT_FAST_BUILD` = `fast`: `MTLAccelerationStructureUsagePreferFastBuild` (2) for a bottom level
+/// `usage` under `SVX_METAL_RT_FAST_BUILD` = `fast`: `MTLAccelerationStructureUsagePreferFastBuild` (2) for a bottom level
 /// without refits (1), and (2) for one with them too. Not beside `PreferFastIntersection` (16), which asks for the opposite.
 fn fast_built(usage: u64, top: bool, fast: u8) -> u64 {
     if !top && usage & 16 == 0 && fast >= if usage & 1 != 0 { 2 } else { 1 } { usage | 2 } else { usage }
 }
 
-/// `WINMAC_METAL_RT_TOP_REFIT`: at most so many refits of a top level in a row, then a full build (0: every build is full).
+/// `SVX_METAL_RT_TOP_REFIT`: at most so many refits of a top level in a row, then a full build (0: every build is full).
 fn top_refits() -> u32 {
     if test_switch(16) { 4 } else { crate::mac_switches::metal_rt_top_refit() }
 }
@@ -865,7 +865,7 @@ fn lay_out(then: Option<(&Places, u32)>, instances: &[[u32; 16]], room: usize) -
     let mut list: Vec<Placed3> = instances.iter().map(seen).collect();
     if list.len() > 1 << 16 {
         static SAID: std::sync::Once = std::sync::Once::new();
-        SAID.call_once(|| tracing::warn!(instances = list.len(), "metal rt: a top level has more instances than its 16-bit index tells apart; WINMAC_METAL_RT_TOP_REFIT=0 gives the title's order back"));
+        SAID.call_once(|| tracing::warn!(instances = list.len(), "metal rt: a top level has more instances than its 16-bit index tells apart; SVX_METAL_RT_TOP_REFIT=0 gives the title's order back"));
     }
     let why = match then {
         Some((then, _)) if then.now.len() != room => 1,
@@ -1012,7 +1012,7 @@ fn keep_places(then: &Places, list: &mut [Placed3], room: usize) -> Option<(Vec<
 }
 
 /// The title's index of an instance, 16 bits, goes into the top bytes of its ID and its contribution, both 24 bits:
-/// a ray program reads it back from there (`winmac_shader::emit::ray_places`).
+/// a ray program reads it back from there (`silvex_shader::emit::ray_places`).
 fn packed(index: usize, id: u32, contribution: u32) -> (u32, u32) {
     if top_refits() == 0 { (id, contribution) } else { (id | (index as u32 >> 8 & 0xFF) << 24, contribution | (index as u32 & 0xFF) << 24) }
 }
@@ -1033,7 +1033,7 @@ pub(crate) fn top_refit_counts() -> [u64; 4] {
 /// instances of all refits.
 static TOP_REFITS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
 
-/// [`usage`] under `WINMAC_METAL_RT_FAST_TRACE` = `fast`: `MTLAccelerationStructureUsagePreferFastIntersection`
+/// [`usage`] under `SVX_METAL_RT_FAST_TRACE` = `fast`: `MTLAccelerationStructureUsagePreferFastIntersection`
 /// (16) in place of the fast build for every top level (1 and 2), and (2) for a bottom level the title asks to
 /// trace fast (D3D12's `PREFER_FAST_TRACE`, 4) and does not allow updates of (1): one built once and traced often.
 fn usage_with(flags: u32, top: bool, fast: u8) -> u64 {
@@ -1085,7 +1085,7 @@ fn compact_on() -> bool {
 /// top levels (shared as before).
 static STAGE3: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
 
-/// The compacted sizes (`WINMAC_METAL_RT_COMPACT`): a buffer of the layer's, a dword a bottom
+/// The compacted sizes (`SVX_METAL_RT_COMPACT`): a buffer of the layer's, a dword a bottom
 /// level built to allow compaction, written by the library after the build
 /// ([`Stream::rt_size`]) and read here when the title asks the compacting copy. 0: not written yet.
 struct Sizes {
@@ -1225,20 +1225,20 @@ const RT_MAX_COORD: f32 = 100_000.0;
 /// Geometry or instance transforms rejected for non-finite or out-of-range values.
 static BAD_TRANSFORMS: AtomicU64 = AtomicU64::new(0);
 
-/// `WINMAC_METAL_RT_CLAMP_PLAIN` (default on; `"0"` disables): clamp plain 16-bit and 32-bit
+/// `SVX_METAL_RT_CLAMP_PLAIN` (default on; `"0"` disables): clamp plain 16-bit and 32-bit
 /// index buffers on the GPU ahead of bottom-level builds so out-of-bounds indices cannot read
 /// past the geometry's vertex buffer.
 fn plain_clamp_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("WINMAC_METAL_RT_CLAMP_PLAIN").is_ok_and(|v| v.trim() == "0"))
+    *ON.get_or_init(|| !std::env::var("SVX_METAL_RT_CLAMP_PLAIN").is_ok_and(|v| v.trim() == "0"))
 }
 
-/// `WINMAC_METAL_RT_SANITIZE_FLOAT3` (default on; `"0"` disables): sanitize plain Float3
+/// `SVX_METAL_RT_SANITIZE_FLOAT3` (default on; `"0"` disables): sanitize plain Float3
 /// (`vertex_format == 6`) vertex buffers on the GPU ahead of bottom-level builds, replacing
 /// non-finite or out-of-range coordinates with qNaN so Metal drops degenerate triangles.
 fn sanitize_float3_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("WINMAC_METAL_RT_SANITIZE_FLOAT3").is_ok_and(|v| v.trim() == "0"))
+    *ON.get_or_init(|| !std::env::var("SVX_METAL_RT_SANITIZE_FLOAT3").is_ok_and(|v| v.trim() == "0"))
 }
 
 /// Returns true iff every float in a 3x4 transform is finite and within `RT_MAX_COORD`.
@@ -1310,7 +1310,7 @@ struct Decoded {
     passes: Vec<Pass>,
 }
 
-/// `WINMAC_METAL_RT_CHECK=1`: what the check found, since the start: geometries read,
+/// `SVX_METAL_RT_CHECK=1`: what the check found, since the start: geometries read,
 /// plain index buffers with an index at or past the vertex count, packed buffers with one
 /// (their triangles are made 0 0 0 by the pass), packed buffers with a triangle whose block
 /// is past the block records or whose indices lie past the sized bytes, packed buffers asked
@@ -1551,7 +1551,7 @@ fn place(
 
 /// The title's call is recorded on `list`: each job becomes a Metal build where the call
 /// stands in the list. `rehydrate`: the jobs are a rehydrate call's.
-/// `asks` (`WINMAC_METAL_RT=only`): the title's asks for a compacted size, (the structure's name,
+/// `asks` (`SVX_METAL_RT=only`): the title's asks for a compacted size, (the structure's name,
 /// The title address of the qword to answer).
 pub(crate) fn record(list: usize, jobs: Vec<Job>, rehydrate: bool, asks: Vec<(u64, u64)>) {
     if jobs.is_empty() && asks.is_empty() {
@@ -1574,7 +1574,7 @@ pub(crate) fn record(list: usize, jobs: Vec<Job>, rehydrate: bool, asks: Vec<(u6
     }
 }
 
-/// `WINMAC_METAL_RT=only`, since the start: asks for a compacted size answered by the GPU from
+/// `SVX_METAL_RT=only`, since the start: asks for a compacted size answered by the GPU from
 /// the structure built; answered on the CPU with 0 (nothing was built at the name, or it has no
 /// triangle, or the answer's memory is not wrapped); asks of another type, not answered.
 static ASKS: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
@@ -1603,10 +1603,10 @@ fn answer(stream: &mut Stream, asks: &[(u64, u64)], written: &mut Vec<u64>) -> V
         unsafe { (ask as *mut u64).write_unaligned(0) };
         let built = structure(name).filter(|b| !b.top && !b.empty);
         let place = super::memory::translate(ask, 4).filter(|p| p.left >= 4);
-        // `WINMAC_METAL_RT_ASK_PERCENT=<n>` (a diagnostic): the answer is n hundredths of the Metal structure's
+        // `SVX_METAL_RT_ASK_PERCENT=<n>` (a diagnostic): the answer is n hundredths of the Metal structure's
         // size as built, written now, and not its compacted size: how the title's streaming follows the answer.
         static PERCENT: OnceLock<u64> = OnceLock::new();
-        let percent = *PERCENT.get_or_init(|| std::env::var("WINMAC_METAL_RT_ASK_PERCENT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0));
+        let percent = *PERCENT.get_or_init(|| std::env::var("SVX_METAL_RT_ASK_PERCENT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0));
         if let (Some(built), true) = (&built, percent > 0) {
             // SAFETY: as above.
             unsafe { (ask as *mut u64).write_unaligned((built.object.size * percent / 100).next_multiple_of(256)) };
@@ -1687,7 +1687,7 @@ fn layout(w: &RtGeometry) -> [u64; 6] {
 
 fn size_reuse() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("WINMAC_METAL_RT_REUSE_SIZES").is_ok_and(|v| v.trim() == "0"))
+    *ON.get_or_init(|| !std::env::var("SVX_METAL_RT_REUSE_SIZES").is_ok_and(|v| v.trim() == "0"))
 }
 
 fn refresh_interval() -> u32 {
@@ -1695,7 +1695,7 @@ fn refresh_interval() -> u32 {
         return u32::from(test_switch(8));
     }
     static EVERY: OnceLock<u32> = OnceLock::new();
-    *EVERY.get_or_init(|| std::env::var("WINMAC_METAL_RT_REBUILD_EVERY").ok()
+    *EVERY.get_or_init(|| std::env::var("SVX_METAL_RT_REBUILD_EVERY").ok()
         .and_then(|v| v.trim().parse().ok()).unwrap_or(0))
 }
 
@@ -2051,7 +2051,7 @@ pub(crate) fn record_jobs(m: &Metal, stream: &mut Stream, jobs: Vec<Job>, rehydr
                 stream.fix_place(operand, operand + 1, at, len);
             }
             // Stage 3: a full build that allows compaction (D3D12's flag 2) has its compacted size written.
-            // (`WINMAC_METAL_RT=only`: every full build, as the title may ask the size of any.)
+            // (`SVX_METAL_RT=only`: every full build, as the title may ask the size of any.)
             let compacted = if !refit && ((job.flags & 2 != 0 && compact_on()) || crate::mac_switches::metal_rt_only()) { SizeSlot::take() } else { None };
             if let (Some(slot), Some(sizes)) = (&compacted, sizes()) {
                 pending_sizes.push((object.handle, (sizes.buffer.handle(), slot.0)));
@@ -2268,11 +2268,11 @@ impl InstanceStats {
 const VIEW_SIZE: [u32; 2] = [384, 384];
 
 /// Half the side of the square the view shows, in the title's units (metres):
-/// `WINMAC_METAL_RT_VIEW_SPAN`, 150 unless set.
+/// `SVX_METAL_RT_VIEW_SPAN`, 150 unless set.
 fn view_span() -> f32 {
     static SPAN: OnceLock<f32> = OnceLock::new();
     *SPAN.get_or_init(|| {
-        std::env::var("WINMAC_METAL_RT_VIEW_SPAN").ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|s| *s > 0.0).unwrap_or(150.0)
+        std::env::var("SVX_METAL_RT_VIEW_SPAN").ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|s| *s > 0.0).unwrap_or(150.0)
     })
 }
 
@@ -2386,7 +2386,7 @@ pub(crate) fn handed_over(kept: &[Kept]) {
     }
 }
 
-/// `WINMAC_METAL_RT=only`: dispatches dropped because their program still walks the console's
+/// `SVX_METAL_RT=only`: dispatches dropped because their program still walks the console's
 /// structures, and the programs they were of.
 static WALKS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
@@ -2399,12 +2399,12 @@ pub(crate) fn walk_dropped(hash: &str) {
     if !said.iter().any(|h| h == hash) {
         said.push(hash.to_owned());
         WALKS[1].fetch_add(1, Ordering::Relaxed);
-        tracing::warn!(hash, "metal rt: only: a program that walks the console's structures has no replacement taken (WINMAC_SHADER_REPLACE); its dispatches are dropped");
+        tracing::warn!(hash, "metal rt: only: a program that walks the console's structures has no replacement taken (SVX_SHADER_REPLACE); its dispatches are dropped");
     }
 }
 
-/// `WINMAC_RAY_QUERIES=1` (a diagnostic): the first dispatch of each program that traces a host structure,
-/// a replacement's or a translation's own (`winmac_shader::emit::queries`): which of the title's views its
+/// `SVX_RAY_QUERIES=1` (a diagnostic): the first dispatch of each program that traces a host structure,
+/// a replacement's or a translation's own (`silvex_shader::emit::queries`): which of the title's views its
 /// slot was bound for, and whether the view named a structure.
 pub(crate) fn query_bound(hash: &str, slot: u8, dword: u32, named: bool) {
     static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -2415,20 +2415,20 @@ pub(crate) fn query_bound(hash: &str, slot: u8, dword: u32, named: bool) {
     }
 }
 
-/// `WINMAC_RAY_EMPTY_PROGRAMS=<hash>,...`: whether program `hash`'s structure slots get the empty top level, so its
+/// `SVX_RAY_EMPTY_PROGRAMS=<hash>,...`: whether program `hash`'s structure slots get the empty top level, so its
 /// rays miss at once (a program whose rays cost more than they show). Adapted from earlier GPL-3.0-or-later projects
 /// (see NOTICE).
 pub(crate) fn empty_program(hash: &str) -> bool {
     static LIST: OnceLock<Vec<String>> = OnceLock::new();
     let list = LIST.get_or_init(|| {
-        let list: Vec<String> = std::env::var("WINMAC_RAY_EMPTY_PROGRAMS")
+        let list: Vec<String> = std::env::var("SVX_RAY_EMPTY_PROGRAMS")
             .unwrap_or_default()
             .split(',')
             .map(|s| s.trim().to_ascii_lowercase())
             .filter(|s| !s.is_empty())
             .collect();
         if !list.is_empty() {
-            tracing::info!(?list, "WINMAC_RAY_EMPTY_PROGRAMS: these programs' rays miss");
+            tracing::info!(?list, "SVX_RAY_EMPTY_PROGRAMS: these programs' rays miss");
         }
         list
     });
@@ -2473,18 +2473,18 @@ static TRACED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 /// device with no ray tracing: the dispatch is dropped. `miss`: the empty top level whatever the view names
 /// ([`empty_program`]).
 pub(crate) fn traced(title: Option<u64>, k: u8, miss: bool) -> Option<(u64, u64, Option<Kept>)> {
-    // `WINMAC_METAL_RT_TRACE_EMPTY` (a diagnostic): `1`: every structure slot gets the empty top level, so every
+    // `SVX_METAL_RT_TRACE_EMPTY` (a diagnostic): `1`: every structure slot gets the empty top level, so every
     // query misses; `k0` to `k3`: only slot `t248+k` does. Against a run without it, this shows whether a
     // replacement's rays hit anything, and through which of its views.
     static ALWAYS_EMPTY: OnceLock<u8> = OnceLock::new();
     let always_empty = *ALWAYS_EMPTY.get_or_init(|| {
-        let mask = match std::env::var("WINMAC_METAL_RT_TRACE_EMPTY").ok().as_deref().map(str::trim) {
+        let mask = match std::env::var("SVX_METAL_RT_TRACE_EMPTY").ok().as_deref().map(str::trim) {
             Some("1") => 0xF,
             Some(v) => v.strip_prefix('k').and_then(|k| k.parse::<u8>().ok()).filter(|k| *k < 4).map_or(0, |k| 1 << k),
             None => 0,
         };
         if mask != 0 {
-            tracing::warn!("WINMAC_METAL_RT_TRACE_EMPTY: replacements' queries through structure slots of mask {mask:#x} trace an empty top level; their rays miss");
+            tracing::warn!("SVX_METAL_RT_TRACE_EMPTY: replacements' queries through structure slots of mask {mask:#x} trace an empty top level; their rays miss");
         }
         mask
     });
@@ -2589,7 +2589,7 @@ pub(crate) fn tick() {
     if crate::mac_switches::metal_rt_free() {
         let f: [u64; 6] = std::array::from_fn(|i| FREED[i].load(Ordering::Relaxed));
         tracing::info!(
-            "metal rt: frees (WINMAC_METAL_RT_FREE): the title's frees {}; structures ended by a free of an arena range {}, of a block {}, of another address {}, with streamed memory taken back {}; frees that named nothing {}; in the table now {}",
+            "metal rt: frees (SVX_METAL_RT_FREE): the title's frees {}; structures ended by a free of an arena range {}, of a block {}, of another address {}, with streamed memory taken back {}; frees that named nothing {}; in the table now {}",
             f[0], f[1], f[2], f[3], f[4], f[5], map_read().len()
         );
     }
@@ -2606,7 +2606,7 @@ pub(crate) fn tick() {
     }
     if pre[2] > 0 {
         tracing::info!(
-            "metal rt: prebuild sizes (WINMAC_METAL_RT_SIZES): {} prebuilds; the console builder told {:.1} MiB of results, Metal would tell {:.1} MiB; the title's failed structure allocations {}",
+            "metal rt: prebuild sizes (SVX_METAL_RT_SIZES): {} prebuilds; the console builder told {:.1} MiB of results, Metal would tell {:.1} MiB; the title's failed structure allocations {}",
             pre[2], pre[0] as f64 / f64::from(1u32 << 20), pre[1] as f64 / f64::from(1u32 << 20),
             crate::bvh::alloc_failures().map_or_else(|| "not known".to_owned(), |n| n.to_string())
         );

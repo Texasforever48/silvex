@@ -1,6 +1,6 @@
 //! Final ranges of title memory: bytes the title said, through one of its
 //! own calls, it will not write until a later call of its own says
-//! otherwise (`WINMAC_FINAL_RANGES=1`; off unless set).
+//! otherwise (`SVX_FINAL_RANGES=1`; off unless set).
 //!
 //! The table and its rules: a final range has a generation
 //! no other range has had; a new event over a final range replaces it; a
@@ -27,7 +27,7 @@
 //! texture read before its window showed the pages would have been uploaded
 //! as zeros and held so.
 //!
-//! `WINMAC_FINAL_RANGES_CHECK=1` checks the title's statement: a texture held at its
+//! `SVX_FINAL_RANGES_CHECK=1` checks the title's statement: a texture held at its
 //! range's generation has a sampled checksum of its bytes taken again every
 //! [`CHECK_EVERY`] frames, and one that differs is counted, said (the first
 //! 16) and uploaded.
@@ -37,9 +37,9 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{OnceLock, RwLock};
 
 /// The switch: textures in final ranges get no tracker.
-pub const SWITCH: &str = "WINMAC_FINAL_RANGES";
+pub const SWITCH: &str = "SVX_FINAL_RANGES";
 /// The check's switch.
-pub const CHECK_SWITCH: &str = "WINMAC_FINAL_RANGES_CHECK";
+pub const CHECK_SWITCH: &str = "SVX_FINAL_RANGES_CHECK";
 /// Frames between two checksums of a texture held final (the check).
 pub(crate) const CHECK_EVERY: u64 = 64;
 

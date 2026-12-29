@@ -1,4 +1,4 @@
-//! mac: stage 2's verify mode, its plain-std half (`WINMAC_ALIAS_PHYSICAL=verify`,
+//! mac: stage 2's verify mode, its plain-std half (`SVX_ALIAS_PHYSICAL=verify`,
 //! `notes/alias-physical-debug.md`): where a view of title memory reaches
 //! its bytes, through the tile plan, and the CPU's compare of those bytes
 //! with the title's own.

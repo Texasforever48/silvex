@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use winmac_pe::implib::ImportLibrary;
-use winmac_pe::{ImageInfo, ImportModule, layout};
+use silvex_pe::implib::ImportLibrary;
+use silvex_pe::{ImageInfo, ImportModule, layout};
 
 pub fn run(file: &Path, list_imports: bool, list_exports: bool) -> Result<()> {
     let data = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;

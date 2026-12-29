@@ -1,15 +1,15 @@
 //! Translated shaders kept on disk (decision 0003): under the configured
 //! cache folder, keyed by the container's content and by what the
 //! translation depends on ([`build`]), so a changed translator never serves
-//! an old translation, while rebuilding the rest of WinMac keeps them.
+//! an old translation, while rebuilding the rest of the engine keeps them.
 //! Each translator's entries are in a folder of their own, named by the
 //! start of that key: older translators' folders can be deleted whole.
-//! Entries go through `winmac-pipeline`'s content-addressed cache, which
+//! Entries go through `silvex-pipeline`'s content-addressed cache, which
 //! writes them atomically; an entry that does not read back is translated
 //! again. A container that does not translate is kept too, with the reason,
 //! so it is not tried again on every run.
 //!
-//! `winmac translate --cache` fills the same cache ahead of a run, through
+//! `silvex translate --cache` fills the same cache ahead of a run, through
 //! [`host_shader`].
 //!
 //! The entry is our own encoding of [`HostShader`]; this file's text is part
@@ -19,10 +19,10 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use winmac_pipeline::{Cache, Converter};
-use winmac_shader::emit::{HostShader, StaticSampler, UserData};
-use winmac_shader::native::CodeEdit;
-use winmac_shader::{HwStage, RootType};
+use silvex_pipeline::{Cache, Converter};
+use silvex_shader::emit::{HostShader, StaticSampler, UserData};
+use silvex_shader::native::CodeEdit;
+use silvex_shader::{HwStage, RootType};
 
 static CACHE: OnceLock<Cache> = OnceLock::new();
 static HITS: AtomicU64 = AtomicU64::new(0);
@@ -51,7 +51,7 @@ pub fn counts() -> (u64, u64) {
 }
 
 /// What a translation depends on besides its container: the translator
-/// (`winmac_shader::SOURCE_HASH`: its sources, manifest, the lock file and
+/// (`silvex_shader::SOURCE_HASH`: its sources, manifest, the lock file and
 /// the compiler), the entry's encoding (this file's text) and the
 /// translation settings (the loop limit, which a diagnostics build can
 /// change at run time, and whether the host's waves are 32 lanes at most,
@@ -59,14 +59,14 @@ pub fn counts() -> (u64, u64) {
 fn build() -> &'static [u8; 32] {
     static BUILD: OnceLock<[u8; 32]> = OnceLock::new();
     BUILD.get_or_init(|| {
-        let limit = winmac_shader::emit::loop_limit();
-        if limit != winmac_shader::emit::DEFAULT_LOOP_LIMIT {
+        let limit = silvex_shader::emit::loop_limit();
+        if limit != silvex_shader::emit::DEFAULT_LOOP_LIMIT {
             tracing::warn!(
                 limit,
-                "WINMAC_SHADER_LOOP_LIMIT: translated loops stop sooner"
+                "SVX_SHADER_LOOP_LIMIT: translated loops stop sooner"
             );
         }
-        key(winmac_shader::SOURCE_HASH, ENCODING, limit, host_wave32())
+        key(silvex_shader::SOURCE_HASH, ENCODING, limit, host_wave32())
     })
 }
 
@@ -94,7 +94,7 @@ const ENCODING: &[u8] = include_bytes!("shader_cache.rs");
 fn key(translator: &str, encoding: &[u8], limit: u32, wave32: bool) -> [u8; 32] {
     let mut h = blake3::Hasher::new();
     h.update(translator.as_bytes());
-    h.update(blake3::hash(encoding).as_bytes());
+    h.update(&crate::shader_cache_same::earlier(*blake3::hash(encoding).as_bytes()));
     h.update(&limit.to_le_bytes());
     h.update(&[u8::from(wave32)]);
     *h.finalize().as_bytes()
@@ -102,10 +102,10 @@ fn key(translator: &str, encoding: &[u8], limit: u32, wave32: bool) -> [u8; 32] 
 
 /// Whether translations put 64-bit image atomics under locks: under Wine,
 /// whose D3DMetal claims the atomics and leaves the texels untouched.
-/// `WINMAC_ATOMIC_LOCKS=0` or `1` overrides.
+/// `SVX_ATOMIC_LOCKS=0` or `1` overrides.
 fn atomic_locks() -> bool {
     static LOCKS: OnceLock<bool> = OnceLock::new();
-    *LOCKS.get_or_init(|| match std::env::var("WINMAC_ATOMIC_LOCKS").as_deref() {
+    *LOCKS.get_or_init(|| match std::env::var("SVX_ATOMIC_LOCKS").as_deref() {
         Ok("0") => false,
         Ok("1") => true,
         _ => under_wine(),
@@ -117,11 +117,11 @@ fn atomic_locks() -> bool {
 /// locks"): wherever [`atomic_locks`] are on. In the game the rounds
 /// took a world frame from 7.9 to 2.5 s on an M2 Max, from 5.29 to 0.71 s
 /// on an M4 Pro and from 2.9 to 0.88 s on an M4, and left no GPU resets.
-/// `WINMAC_ATOMIC_LOCK_ROUNDS=0` goes back to the turns alone.
+/// `SVX_ATOMIC_LOCK_ROUNDS=0` goes back to the turns alone.
 fn atomic_lock_rounds() -> bool {
     static ROUNDS: OnceLock<bool> = OnceLock::new();
     *ROUNDS.get_or_init(|| {
-        let var = std::env::var("WINMAC_ATOMIC_LOCK_ROUNDS").ok();
+        let var = std::env::var("SVX_ATOMIC_LOCK_ROUNDS").ok();
         rounds_on(atomic_locks(), var.as_deref())
     })
 }
@@ -129,26 +129,26 @@ fn atomic_lock_rounds() -> bool {
 /// Whether a glc-clear 64-bit `umax` first reduces each texel's lanes of
 /// a wave to their maximum key, one representative locking (`emit`,
 /// "Atomic locks"): opt-in while it is measured,
-/// `WINMAC_ATOMIC_UMAX=1`. Only with [`atomic_lock_rounds`].
+/// `SVX_ATOMIC_UMAX=1`. Only with [`atomic_lock_rounds`].
 fn atomic_umax() -> bool {
     static UMAX: OnceLock<bool> = OnceLock::new();
     *UMAX.get_or_init(|| {
-        atomic_lock_rounds() && std::env::var("WINMAC_ATOMIC_UMAX").as_deref() == Ok("1")
+        atomic_lock_rounds() && std::env::var("SVX_ATOMIC_UMAX").as_deref() == Ok("1")
     })
 }
 
 /// The rounds, given whether the locks are on and
-/// `WINMAC_ATOMIC_LOCK_ROUNDS`: on with the locks unless it is `0`.
+/// `SVX_ATOMIC_LOCK_ROUNDS`: on with the locks unless it is `0`.
 fn rounds_on(locks: bool, var: Option<&str>) -> bool {
     locks && var != Some("0")
 }
 
 /// Whether compute shaders' biased samples run as scaled gradient samples:
 /// under Wine, whose D3DMetal ignores the bias there.
-/// `WINMAC_BIAS_AS_GRADIENTS=0` or `1` overrides.
+/// `SVX_BIAS_AS_GRADIENTS=0` or `1` overrides.
 fn bias_as_gradients() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| match std::env::var("WINMAC_BIAS_AS_GRADIENTS").as_deref() {
+    *ON.get_or_init(|| match std::env::var("SVX_BIAS_AS_GRADIENTS").as_deref() {
         Ok("0") => false,
         Ok("1") => true,
         _ => under_wine(),
@@ -157,10 +157,10 @@ fn bias_as_gradients() -> bool {
 
 /// Whether translations take wave64 programs to run in 32-lane host waves:
 /// under Wine, whose D3DMetal reports 32 lanes and ignores `WaveSize(64)`.
-/// `WINMAC_NARROW_WAVES=0` or `1` overrides.
+/// `SVX_NARROW_WAVES=0` or `1` overrides.
 fn narrow_waves() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| match std::env::var("WINMAC_NARROW_WAVES").as_deref() {
+    *ON.get_or_init(|| match std::env::var("SVX_NARROW_WAVES").as_deref() {
         Ok("0") => false,
         Ok("1") => true,
         _ => under_wine(),
@@ -170,15 +170,15 @@ fn narrow_waves() -> bool {
 /// Whether translations for a host of 32-lane waves let a wave64 program
 /// that reads across the two halves run with each half answering from its
 /// own lanes, instead of refusing it
-/// (`winmac_shader::emit::Options::halves_local`): only with
-/// `WINMAC_HALVES_LOCAL=1`. An approximation, so never on by itself.
+/// (`silvex_shader::emit::Options::halves_local`): only with
+/// `SVX_HALVES_LOCAL=1`. An approximation, so never on by itself.
 pub fn halves_local() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_HALVES_LOCAL");
+        let on = crate::switch::on("SVX_HALVES_LOCAL");
         if on {
             tracing::info!(
-                "WINMAC_HALVES_LOCAL=1: wave64 programs that read across 32-lane halves run with each half as its own wave"
+                "SVX_HALVES_LOCAL=1: wave64 programs that read across 32-lane halves run with each half as its own wave"
             );
         }
         on
@@ -188,15 +188,15 @@ pub fn halves_local() -> bool {
 /// Whether translations for a host of 32-lane waves let a group of one
 /// console wave64 share LDS between its two halves with nothing ordering
 /// them, instead of refusing it
-/// (`winmac_shader::emit::Options::halves_shared_lds`): only with
-/// `WINMAC_HALVES_SHARED_LDS=1`. The halves race, so a test, not a fix.
+/// (`silvex_shader::emit::Options::halves_shared_lds`): only with
+/// `SVX_HALVES_SHARED_LDS=1`. The halves race, so a test, not a fix.
 pub fn halves_shared_lds() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_HALVES_SHARED_LDS");
+        let on = crate::switch::on("SVX_HALVES_SHARED_LDS");
         if on {
             tracing::info!(
-                "WINMAC_HALVES_SHARED_LDS=1: one-wave64 groups share LDS between their two 32-lane halves without sync"
+                "SVX_HALVES_SHARED_LDS=1: one-wave64 groups share LDS between their two 32-lane halves without sync"
             );
         }
         on
@@ -204,36 +204,36 @@ pub fn halves_shared_lds() -> bool {
 }
 
 /// Whether one-wave groups that share LDS get the exact order of
-/// `winmac_shader::emit::Options::lds_order` where there is one
-/// (`WINMAC_HALVES_LDS_ORDER=1`; the rule is in `mac_switches`).
+/// `silvex_shader::emit::Options::lds_order` where there is one
+/// (`SVX_HALVES_LDS_ORDER=1`; the rule is in `mac_switches`).
 pub fn halves_lds_order() -> bool {
     crate::mac_switches::lds_order()
 }
 
 /// Whether lane reads across 32-lane halves are handed over through
 /// group-shared memory where every lane runs
-/// (`winmac_shader::emit::Options::halves_exchange`,
-/// `WINMAC_HALVES_EXCHANGE=1`; the rule is in `mac_switches`).
+/// (`silvex_shader::emit::Options::halves_exchange`,
+/// `SVX_HALVES_EXCHANGE=1`; the rule is in `mac_switches`).
 pub fn halves_exchange() -> bool {
     crate::mac_switches::exchange()
 }
 
 /// Whether buffer loads through a descriptor around the code's constant
-/// table read it (`winmac_shader::emit::Options::code_table_loads`,
-/// `WINMAC_CODE_TABLE_LOADS=1`; the rule is in `mac_switches`).
+/// table read it (`silvex_shader::emit::Options::code_table_loads`,
+/// `SVX_CODE_TABLE_LOADS=1`; the rule is in `mac_switches`).
 pub fn code_table_loads() -> bool {
     crate::mac_switches::code_table_loads()
 }
 
 /// Whether the dwords of one console load are read four a call
-/// (`winmac_shader::emit::Options::wide_loads`, `WINMAC_SHADER_OPT=64`;
+/// (`silvex_shader::emit::Options::wide_loads`, `SVX_SHADER_OPT=64`;
 /// the rule is in `mac_switches`).
 pub fn wide_loads() -> bool {
     crate::mac_switches::wide_loads()
 }
 
 /// Whether, with that, every lane walks the skips around a hand-over
-/// (`winmac_shader::emit::Options::halves_walk`, `WINMAC_HALVES_WALK=1`;
+/// (`silvex_shader::emit::Options::halves_walk`, `SVX_HALVES_WALK=1`;
 /// the rule is in `mac_switches`).
 pub fn halves_walk() -> bool {
     crate::mac_switches::walk()
@@ -241,17 +241,17 @@ pub fn halves_walk() -> bool {
 
 /// Whether a descriptor's dwords a program only
 /// reads as numbers come from the descriptor's source instead of stopping
-/// the program (`winmac_shader::emit::Options::descriptor_as_data`; the
+/// the program (`silvex_shader::emit::Options::descriptor_as_data`; the
 /// host then fills a buffer's record count into the view addresses,
-/// `descriptor::host`): only with `WINMAC_DESCRIPTOR_AS_DATA=1`, off by
+/// `descriptor::host`): only with `SVX_DESCRIPTOR_AS_DATA=1`, off by
 /// default.
 pub fn descriptor_as_data() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_DESCRIPTOR_AS_DATA");
+        let on = crate::switch::on("SVX_DESCRIPTOR_AS_DATA");
         if on {
             tracing::info!(
-                "WINMAC_DESCRIPTOR_AS_DATA=1: a program reading a descriptor's dwords as numbers \
+                "SVX_DESCRIPTOR_AS_DATA=1: a program reading a descriptor's dwords as numbers \
                  is translated where the descriptor's source answers them"
             );
         }
@@ -260,38 +260,38 @@ pub fn descriptor_as_data() -> bool {
 }
 
 /// Whether, with half-local reads, the Mac port's hand-over across the
-/// halves comes before them (`winmac_shader::emit::Options::halves_across`,
-/// `WINMAC_HALVES_ACROSS=1`; the rule is in `mac_switches`).
+/// halves comes before them (`silvex_shader::emit::Options::halves_across`,
+/// `SVX_HALVES_ACROSS=1`; the rule is in `mac_switches`).
 pub fn halves_across() -> bool {
     crate::mac_switches::across()
 }
 
 /// Whether one-wave groups that share LDS across loop rounds get barriers
 /// where every thread that has not ended meets
-/// (`winmac_shader::emit::Options::lds_rounds`,
-/// `WINMAC_HALVES_LDS_ROUNDS=1`; the rule is in `mac_switches`).
+/// (`silvex_shader::emit::Options::lds_rounds`,
+/// `SVX_HALVES_LDS_ROUNDS=1`; the rule is in `mac_switches`).
 pub fn halves_lds_rounds() -> bool {
     crate::mac_switches::lds_rounds()
 }
 
 /// Whether the halves' walk also opens regions holding whole-wave code, and
 /// a first-lane read under a narrowed EXEC is handed over
-/// (`winmac_shader::emit::Options::halves_whole_wave`,
-/// `WINMAC_HALVES_WHOLE_WAVE=1`; the rule is in `mac_switches`).
+/// (`silvex_shader::emit::Options::halves_whole_wave`,
+/// `SVX_HALVES_WHOLE_WAVE=1`; the rule is in `mac_switches`).
 pub fn halves_whole_wave() -> bool {
     crate::mac_switches::whole_wave()
 }
 
 /// Whether lane-dependent inputs stay out of the values one per console
-/// wave in halves (`winmac_shader::emit::Options::halves_uniform_strict`,
-/// `WINMAC_HALVES_UNIFORM_STRICT=1`; the rule is in `mac_switches`).
+/// wave in halves (`silvex_shader::emit::Options::halves_uniform_strict`,
+/// `SVX_HALVES_UNIFORM_STRICT=1`; the rule is in `mac_switches`).
 pub fn halves_uniform_strict() -> bool {
     crate::mac_switches::uniform_strict()
 }
 
 /// Whether UAV loads after another lane's store get group barriers in
-/// wave64 compute programs (`winmac_shader::emit::Options::halves_order`,
-/// `WINMAC_HALVES_ORDER=1`; the rule is in `mac_switches`).
+/// wave64 compute programs (`silvex_shader::emit::Options::halves_order`,
+/// `SVX_HALVES_ORDER=1`; the rule is in `mac_switches`).
 pub fn halves_order() -> bool {
     crate::mac_switches::halves_order()
 }
@@ -389,7 +389,7 @@ fn options_key(
 /// with host workarounds [`options_build`], and over either the Mac line's
 /// settings (`crate::mac_switches::key`). Also what the pre-build's list of
 /// the host pipeline library holds for (`crate::pipeline::library`).
-pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'static [u8; 32] {
+pub(crate) fn translation_build(options: silvex_shader::emit::Options) -> &'static [u8; 32] {
     let locks = options.atomic_locks;
     let bias = options.bias_as_gradients;
     let narrow = options.narrow_waves;
@@ -412,7 +412,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
         options.halves_walk,
     );
     // And the Mac port's hand-over before half-local reads
-    // (`WINMAC_HALVES_ACROSS=1`); off, it adds nothing.
+    // (`SVX_HALVES_ACROSS=1`); off, it adds nothing.
     let key = if options.halves_across {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -421,8 +421,8 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And instances in places of their own (`WINMAC_METAL_RT_TOP_REFIT`); off, nothing.
-    let key = if winmac_shader::emit::ray_places() {
+    // And instances in places of their own (`SVX_METAL_RT_TOP_REFIT`); off, nothing.
+    let key = if silvex_shader::emit::ray_places() {
         let mut h = blake3::Hasher::new();
         h.update(&key);
         h.update(b"ray places");
@@ -430,7 +430,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And the four-dword loads (`WINMAC_SHADER_OPT=64`); off, nothing.
+    // And the four-dword loads (`SVX_SHADER_OPT=64`); off, nothing.
     let key = if options.wide_loads {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -439,7 +439,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And f16 results through the host's conversion (`WINMAC_F16_HOST=1`);
+    // And f16 results through the host's conversion (`SVX_F16_HOST=1`);
     // off, nothing.
     let key = if options.f16_host {
         let mut h = blake3::Hasher::new();
@@ -457,7 +457,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And the shorter exact f16 roundings (`WINMAC_F16_LEAN=1`); off, nothing.
+    // And the shorter exact f16 roundings (`SVX_F16_LEAN=1`); off, nothing.
     let key = if options.f16_lean {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -466,7 +466,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And native binary16 arithmetic (`WINMAC_NATIVE_F16=1`); off, nothing.
+    // And native binary16 arithmetic (`SVX_NATIVE_F16=1`); off, nothing.
     let key = if options.native_f16 {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -475,7 +475,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And typed accesses adding their view's gap (`WINMAC_METAL_TYPED_FOLD=1`);
+    // And typed accesses adding their view's gap (`SVX_METAL_TYPED_FOLD=1`);
     // off, nothing.
     let key = if options.typed_gap {
         let mut h = blake3::Hasher::new();
@@ -485,7 +485,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And quad permutations as one quad operation (`WINMAC_QUAD_SWAP=1`);
+    // And quad permutations as one quad operation (`SVX_QUAD_SWAP=1`);
     // off, nothing.
     let key = if options.quad_swap {
         let mut h = blake3::Hasher::new();
@@ -504,7 +504,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And the BVH tests that all miss (`WINMAC_BVH_MISS=1`); off, nothing.
+    // And the BVH tests that all miss (`SVX_BVH_MISS=1`); off, nothing.
     let key = if options.bvh_miss {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -513,7 +513,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And a program's walks as host ray queries (`WINMAC_RAY_QUERIES=1`);
+    // And a program's walks as host ray queries (`SVX_RAY_QUERIES=1`);
     // off, nothing.
     let key = if options.ray_queries {
         let mut h = blake3::Hasher::new();
@@ -527,7 +527,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And the BVH node test by node kind (`WINMAC_BVH_BRANCH=1|2`); off,
+    // And the BVH node test by node kind (`SVX_BVH_BRANCH=1|2`); off,
     // nothing.
     let key = if options.bvh_branch != 0 {
         let mut h = blake3::Hasher::new();
@@ -538,7 +538,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And the LDS order across loop rounds (`WINMAC_HALVES_LDS_ROUNDS=1`);
+    // And the LDS order across loop rounds (`SVX_HALVES_LDS_ROUNDS=1`);
     // off, it adds nothing.
     let key = if options.lds_rounds {
         let mut h = blake3::Hasher::new();
@@ -548,7 +548,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And descriptor dwords read as data (`WINMAC_DESCRIPTOR_AS_DATA=1`):
+    // And descriptor dwords read as data (`SVX_DESCRIPTOR_AS_DATA=1`):
     // a program it translates is refused without it. Off, nothing.
     let key = if options.descriptor_as_data {
         let mut h = blake3::Hasher::new();
@@ -559,7 +559,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
         key
     };
     // And the whole-wave walk and first-lane hand-over
-    // (`WINMAC_HALVES_WHOLE_WAVE=1`); off, it adds nothing.
+    // (`SVX_HALVES_WHOLE_WAVE=1`); off, it adds nothing.
     let key = if options.halves_whole_wave {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -568,7 +568,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And that switch without its LDS part (`WINMAC_HALVES_WHOLE_WAVE_LDS`);
+    // And that switch without its LDS part (`SVX_HALVES_WHOLE_WAVE_LDS`);
     // off, it adds nothing.
     let key = if options.halves_whole_wave_no_lds {
         let mut h = blake3::Hasher::new();
@@ -578,7 +578,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And lockstep execz group skip (`WINMAC_HALVES_GROUP_SKIP=1`);
+    // And lockstep execz group skip (`SVX_HALVES_GROUP_SKIP=1`);
     // off, it adds nothing.
     let key = if options.halves_group_skip {
         let mut h = blake3::Hasher::new();
@@ -588,7 +588,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And buffer loads of the code's table (`WINMAC_CODE_TABLE_LOADS=1`);
+    // And buffer loads of the code's table (`SVX_CODE_TABLE_LOADS=1`);
     // off, nothing.
     let key = if options.code_table_loads {
         let mut h = blake3::Hasher::new();
@@ -598,7 +598,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And title-memory reads across a page (`WINMAC_CROSS_PAGE_READS=1`);
+    // And title-memory reads across a page (`SVX_CROSS_PAGE_READS=1`);
     // off, nothing.
     let key = if options.cross_page_reads {
         let mut h = blake3::Hasher::new();
@@ -609,7 +609,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
         key
     };
     // And the frame time read in place of a constant dword (the
-    // auto-exposure's step, `WINMAC_EXPOSURE_REALTIME`); off, nothing.
+    // auto-exposure's step, `SVX_EXPOSURE_REALTIME`); off, nothing.
     let key = if let Some(byte) = options.frame_seconds_at {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -620,7 +620,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
         key
     };
     // And the form for dispatches counted in threads (the BVH builder's,
-    // `WINMAC_BVH_BUILDER=1`); off, it adds nothing.
+    // `SVX_BVH_BUILDER=1`); off, it adds nothing.
     let key = if options.thread_counts {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -629,7 +629,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And 64-bit image maxima and minima as the host's own atomics (`WINMAC_NATIVE_ATOMICS=1`); off, nothing.
+    // And 64-bit image maxima and minima as the host's own atomics (`SVX_NATIVE_ATOMICS=1`); off, nothing.
     let key = if options.atomic_native {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -639,7 +639,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
         key
     };
     // And rays with an infinite component or no direction taken as misses
-    // (`WINMAC_RAY_STRICT=1`); off, nothing.
+    // (`SVX_RAY_STRICT=1`); off, nothing.
     let key = if options.ray_strict {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -648,7 +648,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And NaN tests on the bits (`WINMAC_NAN_BITS=1`); off, nothing.
+    // And NaN tests on the bits (`SVX_NAN_BITS=1`); off, nothing.
     let key = if options.nan_bits {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -658,7 +658,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
         key
     };
     // And first-lane reads of values the same in every lane taken as the lane's own
-    // (`WINMAC_UNIFORM_FIRST=1`); off, nothing.
+    // (`SVX_UNIFORM_FIRST=1`); off, nothing.
     let key = if options.uniform_first {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -668,7 +668,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
         key
     };
     // And lane-dependent inputs kept out of the values one per console wave
-    // (`WINMAC_HALVES_UNIFORM_STRICT=1`); off, nothing.
+    // (`SVX_HALVES_UNIFORM_STRICT=1`); off, nothing.
     let key = if options.halves_uniform_strict {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -677,7 +677,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And the UAV order across 32-lane halves (`WINMAC_HALVES_ORDER=1`);
+    // And the UAV order across 32-lane halves (`SVX_HALVES_ORDER=1`);
     // off, nothing.
     let key = if options.halves_order {
         let mut h = blake3::Hasher::new();
@@ -687,7 +687,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And the clean-up passes over each module (`WINMAC_SHADER_CLEAN=1`,
+    // And the clean-up passes over each module (`SVX_SHADER_CLEAN=1`,
     // which of them); off, nothing.
     let key = if options.shader_clean != 0 {
         let mut h = blake3::Hasher::new();
@@ -698,7 +698,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
     } else {
         key
     };
-    // And the float shortcuts (`WINMAC_FAST_MATH=1`); off, nothing.
+    // And the float shortcuts (`SVX_FAST_MATH=1`); off, nothing.
     let key = if options.fast_math {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -708,7 +708,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
         key
     };
     // And the first lane handed over at one barrier
-    // (`WINMAC_HALVES_FAST_FIRST=1`); off, nothing.
+    // (`SVX_HALVES_FAST_FIRST=1`); off, nothing.
     let key = if options.halves_fast_first {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -718,7 +718,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
         key
     };
     // And EXEC balloted where it is written within a half
-    // (`WINMAC_HALVES_EXEC_BALLOT=1`); off, nothing.
+    // (`SVX_HALVES_EXEC_BALLOT=1`); off, nothing.
     let key = if options.halves_exec_ballot {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -728,7 +728,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
         key
     };
     // And no flush of values that cannot be denormals
-    // (`WINMAC_FAST_FLUSH=1`); off, nothing.
+    // (`SVX_FAST_FLUSH=1`); off, nothing.
     let key = if options.fast_flush {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -738,7 +738,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
         key
     };
     // And direct DXIL FMin/FMax without bitcast flushes or signed-zero
-    // fix-ups (`WINMAC_FAST_MINMAX=1`); off, nothing.
+    // fix-ups (`SVX_FAST_MINMAX=1`); off, nothing.
     let key = if options.fast_minmax {
         let mut h = blake3::Hasher::new();
         h.update(&key);
@@ -773,7 +773,7 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
         key
     };
     // And the marks left out or left to the host (mac, prep115:
-    // `WINMAC_READ_MARKS=0|host|verify`, `WINMAC_WRITE_MARKS=0`); both
+    // `SVX_READ_MARKS=0|host|verify`, `SVX_WRITE_MARKS=0`); both
     // in the shader, as before, nothing.
     let key = marks_key(key, options);
     // Metal omits view-mark writes (`view_marks: false`), which gets its own cache key.
@@ -800,13 +800,13 @@ pub(crate) fn translation_build(options: winmac_shader::emit::Options) -> &'stat
 }
 
 /// How the BVH builder's own forms are translated under
-/// `WINMAC_BVH_BUILDER=1` (`crate::pipeline::builder`): as this run's
+/// `SVX_BVH_BUILDER=1` (`crate::pipeline::builder`): as this run's
 /// settings say, but with no half of a console wave answering on its own
-/// (`WINMAC_HALVES_LOCAL` and `WINMAC_HALVES_SHARED_LDS` off), so that a
+/// (`SVX_HALVES_LOCAL` and `SVX_HALVES_SHARED_LDS` off), so that a
 /// read across the halves is handed over exactly or the program is refused;
 /// `thread_counts` for the form of dispatches counted in threads.
-pub(crate) fn exact_options(thread_counts: bool) -> winmac_shader::emit::Options {
-    winmac_shader::emit::Options {
+pub(crate) fn exact_options(thread_counts: bool) -> silvex_shader::emit::Options {
+    silvex_shader::emit::Options {
         halves_local: false,
         halves_shared_lds: false,
         thread_counts,
@@ -818,7 +818,7 @@ pub(crate) fn exact_options(thread_counts: bool) -> winmac_shader::emit::Options
     }
 }
 
-pub(crate) fn runtime_options() -> winmac_shader::emit::Options {
+pub(crate) fn runtime_options() -> silvex_shader::emit::Options {
     // Writes through views mark their pages: copy-backs compare only those
     // (`crate::shadow::copy_back_marks`).
     // Under Wine (D3DMetal), 64-bit image atomics run under locks: its own
@@ -831,7 +831,7 @@ pub(crate) fn runtime_options() -> winmac_shader::emit::Options {
     } else {
         [false; 2]
     };
-    winmac_shader::emit::Options {
+    silvex_shader::emit::Options {
         view_marks: !crate::metal::on(),
         atomic_locks: atomic_locks(),
         atomic_lock_rounds: atomic_lock_rounds(),
@@ -847,7 +847,7 @@ pub(crate) fn runtime_options() -> winmac_shader::emit::Options {
         lds_order: false,
         halves_exchange: crate::mac_switches::exchange(),
         uav_size_level0: crate::mac_switches::uav_size_level0(),
-        // Per program (`host_shader_with`, `WINMAC_CONSERVATIVE_HIZ`).
+        // Per program (`host_shader_with`, `SVX_CONSERVATIVE_HIZ`).
         min_gather_samples: false,
         halves_walk: crate::mac_switches::walk(),
         halves_across: crate::mac_switches::across(),
@@ -864,12 +864,12 @@ pub(crate) fn runtime_options() -> winmac_shader::emit::Options {
         lds_rounds: crate::mac_switches::lds_rounds(),
         descriptor_as_data: descriptor_as_data(),
         halves_whole_wave: crate::mac_switches::whole_wave(),
-        // Per program (`host_shader_with`, `WINMAC_HALVES_WHOLE_WAVE_LDS`).
+        // Per program (`host_shader_with`, `SVX_HALVES_WHOLE_WAVE_LDS`).
         halves_whole_wave_no_lds: false,
         halves_group_skip: crate::mac_switches::group_skip(),
         code_table_loads: crate::mac_switches::code_table_loads(),
         cross_page_reads: crate::mac_switches::cross_page_reads(),
-        // Per program (`host_shader_with`, `WINMAC_EXPOSURE_REALTIME`).
+        // Per program (`host_shader_with`, `SVX_EXPOSURE_REALTIME`).
         frame_seconds_at: None,
         // Only for the BVH builder's pipelines, which ask for it
         // (`crate::pipeline::builder`).
@@ -889,7 +889,7 @@ pub(crate) fn runtime_options() -> winmac_shader::emit::Options {
         fast_legacy_mul: crate::mac_switches::fast_legacy_mul(),
         dxil_fast_math: crate::mac_switches::dxil_fast_math(),
         reflection_limit: None,
-        // mac (prep115): `WINMAC_READ_MARKS`, `WINMAC_WRITE_MARKS`.
+        // mac (prep115): `SVX_READ_MARKS`, `SVX_WRITE_MARKS`.
         no_read_marks: crate::marks::read_marks() == crate::marks::ReadMarks::Off,
         no_write_marks: !crate::marks::write_marks(),
         host_read_marks: crate::marks::host_on(),
@@ -897,7 +897,7 @@ pub(crate) fn runtime_options() -> winmac_shader::emit::Options {
     }
 }
 
-/// Game-specific (`WINMAC_CONSERVATIVE_HIZ`, on unless `0`):
+/// Game-specific (`SVX_CONSERVATIVE_HIZ`, on unless `0`):
 /// the program that makes the first level of the occlusion depth pyramid
 /// takes 3x3 point taps of the depth per texel, which covers a texel's
 /// footprint only when the depth is exactly 3 times the pyramid (1536 wide
@@ -914,11 +914,11 @@ pub(crate) fn runtime_options() -> winmac_shader::emit::Options {
 fn conservative_hiz(container: &[u8]) -> bool {
     const BUILD: &str = "2dc60219";
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WINMAC_CONSERVATIVE_HIZ").is_none_or(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var_os("SVX_CONSERVATIVE_HIZ").is_none_or(|v| v != "0"))
         && blake3::hash(container).to_hex().starts_with(BUILD)
 }
 
-/// Whether the positions' pool is on (`WINMAC_METAL_RT_POSITIONS_MB`, `crate::metal::rt`): a translation that
+/// Whether the positions' pool is on (`SVX_METAL_RT_POSITIONS_MB`, `crate::metal::rt`): a translation that
 /// reads its hits' vertices from it is used only then. The native shader preparation (macOS) has no pool and answers
 /// as the game will: the answer is in the key, and the game does not find entries made under the other one.
 fn positions_pool() -> bool {
@@ -931,7 +931,7 @@ fn positions_pool() -> bool {
 }
 
 /// Code words of a program to replace before it is translated; the changed program is cached under a key of its own.
-/// `WINMAC_RAIN_LAYER`'s two ([`RAIN_LAYER`]) and `WINMAC_GLASS_SMOOTH`'s one ([`falloff_words`]).
+/// `SVX_RAIN_LAYER`'s two ([`RAIN_LAYER`]) and `SVX_GLASS_SMOOTH`'s one ([`falloff_words`]).
 fn code_edits(container: &[u8]) -> Option<Vec<CodeEdit>> {
     let (rain, glass) = (crate::mac_switches::rain_layer(), crate::mac_switches::glass_smooth());
     if !rain && glass.is_none() {
@@ -948,7 +948,7 @@ fn code_edits(container: &[u8]) -> Option<Vec<CodeEdit>> {
     (!edits.is_empty()).then_some(edits)
 }
 
-/// `WINMAC_GLASS_SMOOTH`: the program that makes the reflections on glass, traced at half size each way, full size and
+/// `SVX_GLASS_SMOOTH`: the program that makes the reflections on glass, traced at half size each way, full size and
 /// blends them with the frames before (`CS_TemporalResolve1_Alpha`).
 const GLASS_RESOLVE: &str = "34992f2b65a789a5";
 
@@ -969,7 +969,7 @@ fn half(v: f32) -> u16 {
     (((v.to_bits() >> 13) & 0x3_FFFF) - (112 << 10)) as u16
 }
 
-/// `WINMAC_RAIN_LAYER`: the pixel programs of a raindrop's refraction and of its colour, and the one code word that is
+/// `SVX_RAIN_LAYER`: the pixel programs of a raindrop's refraction and of its colour, and the one code word that is
 /// another then. It moves 1 into the second output's alpha; the layer needs there what the drop lets through (of the
 /// colour's three parts, the green one).
 pub(crate) const RAIN_LAYER: [(&str, u32, u32); 2] = [
@@ -987,7 +987,7 @@ pub fn host_shader(container: &[u8]) -> (Result<HostShader, String>, bool) {
 /// their own key): the BVH builder's own forms (`crate::pipeline::builder`).
 pub(crate) fn host_shader_with(
     container: &[u8],
-    options: winmac_shader::emit::Options,
+    options: silvex_shader::emit::Options,
 ) -> (Result<HostShader, String>, bool) {
     let edits = code_edits(container);
     let mut options = options;
@@ -999,7 +999,7 @@ pub(crate) fn host_shader_with(
     // The order switches, per program when they list hashes (mac).
     options.lds_order = crate::mac_switches::lds_order_for(container);
     options.halves_order = crate::mac_switches::halves_order_for(container);
-    // The depth pyramid build's taps as minimum gathers (`WINMAC_CONSERVATIVE_HIZ`).
+    // The depth pyramid build's taps as minimum gathers (`SVX_CONSERVATIVE_HIZ`).
     options.min_gather_samples = conservative_hiz(container);
     if options.min_gather_samples {
         tracing::info!("depth pyramid build: taps read as minimum gathers");
@@ -1016,47 +1016,47 @@ pub(crate) fn host_shader_with(
     // The screen effects left out at the switches' request (`crate::postfx`): only a program
     // they change is translated without them, under a key of its own (below).
     let strips = crate::postfx::strips(container);
-    // The water's fixes (`winmac_shader::emit::with_water_fixes`): only the programs they are
+    // The water's fixes (`silvex_shader::emit::with_water_fixes`): only the programs they are
     // for, under a key of their own (below).
     let water = water_fix_on()
-        && winmac_shader::emit::water_fixes_for(&blake3::hash(container).to_hex()[..16]);
+        && silvex_shader::emit::water_fixes_for(&blake3::hash(container).to_hex()[..16]);
     // The fog classifier's fix, through the same mechanism, under its own key.
-    let fog = fog_fix_on() && winmac_shader::emit::fog_fix_for(&blake3::hash(container).to_hex()[..16]);
+    let fog = fog_fix_on() && silvex_shader::emit::fog_fix_for(&blake3::hash(container).to_hex()[..16]);
     let translate = |c: &[u8]| {
         // The water's and the fog classifier's fixes wrap every translation of this program (below).
-        let translate = |opts: winmac_shader::emit::Options| {
-            winmac_shader::native::CODE_EDITS.set(edits.clone().unwrap_or_default());
-            let made = winmac_shader::emit::with_postfx_strips(strips, || {
-                winmac_shader::emit::with_water_fixes(water || fog, || winmac_shader::emit::translate_with(c, opts))
+        let translate = |opts: silvex_shader::emit::Options| {
+            silvex_shader::native::CODE_EDITS.set(edits.clone().unwrap_or_default());
+            let made = silvex_shader::emit::with_postfx_strips(strips, || {
+                silvex_shader::emit::with_water_fixes(water || fog, || silvex_shader::emit::translate_with(c, opts))
             });
-            winmac_shader::native::CODE_EDITS.set(Vec::new());
+            silvex_shader::native::CODE_EDITS.set(Vec::new());
             if edits.is_some() {
-                tracing::info!(hash = %&blake3::hash(c).to_hex()[..16], changed = winmac_shader::native::CODE_EDITED.take(), "a program changed for WINMAC_RAIN_LAYER or WINMAC_GLASS_SMOOTH translated");
+                tracing::info!(hash = %&blake3::hash(c).to_hex()[..16], changed = silvex_shader::native::CODE_EDITED.take(), "a program changed for SVX_RAIN_LAYER or SVX_GLASS_SMOOTH translated");
             }
             made
         };
         let made = translate(options);
         // A translation that reads its hits' vertices reads them from the positions' pool
-        // (`winmac_shader::emit::queries::SLOT_POOL`, bound as for a replacement that declares
+        // (`silvex_shader::emit::queries::SLOT_POOL`, bound as for a replacement that declares
         // `positions`): with no pool the program's walks stay as they are.
-        let reads_pool = |h: &HostShader| h.root_uavs.contains(&winmac_shader::emit::queries::SLOT_POOL);
+        let reads_pool = |h: &HostShader| h.root_uavs.contains(&silvex_shader::emit::queries::SLOT_POOL);
         let made = match made {
             Ok(h) if options.ray_queries && reads_pool(&h) && !positions_pool() => {
                 let hash = blake3::hash(c).to_hex()[..16].to_owned();
-                tracing::info!(hash = %hash, "ray queries: not used for this program: it reads its hits' vertices and there is no positions' pool (WINMAC_METAL_RT_POSITIONS_MB)");
-                let _ = winmac_shader::emit::queries::last_why();
-                let _ = winmac_shader::emit::queries::last_taken();
-                let plain = winmac_shader::emit::Options { ray_queries: false, ..options };
+                tracing::info!(hash = %hash, "ray queries: not used for this program: it reads its hits' vertices and there is no positions' pool (SVX_METAL_RT_POSITIONS_MB)");
+                let _ = silvex_shader::emit::queries::last_why();
+                let _ = silvex_shader::emit::queries::last_taken();
+                let plain = silvex_shader::emit::Options { ray_queries: false, ..options };
                 translate(plain)
             }
             made => made,
         };
-        // `WINMAC_RAY_QUERIES=1`: which programs trace by their own translation, and why another does not.
+        // `SVX_RAY_QUERIES=1`: which programs trace by their own translation, and why another does not.
         if options.ray_queries {
             let hash = blake3::hash(c).to_hex()[..16].to_owned();
-            let slots = winmac_shader::emit::queries::SLOT_STRUCTURE..winmac_shader::emit::queries::SLOT_STRUCTURE + winmac_shader::emit::queries::STRUCTURES;
-            let taken = winmac_shader::emit::queries::last_taken();
-            match (&made, winmac_shader::emit::queries::last_why()) {
+            let slots = silvex_shader::emit::queries::SLOT_STRUCTURE..silvex_shader::emit::queries::SLOT_STRUCTURE + silvex_shader::emit::queries::STRUCTURES;
+            let taken = silvex_shader::emit::queries::last_taken();
+            match (&made, silvex_shader::emit::queries::last_why()) {
                 (Ok(h), _) if taken || h.root_srvs.iter().any(|s| slots.contains(s)) => {
                     tracing::info!(hash = %hash, "ray queries: the program's walks are translated as host ray queries")
                 }
@@ -1066,14 +1066,14 @@ pub(crate) fn host_shader_with(
         }
         made.map_err(|e| e.to_string())
     };
-    // Diagnostic (`WINMAC_HALVES_REPORT=<16-digit hashes>`, comma list, or `all`): these
+    // Diagnostic (`SVX_HALVES_REPORT=<16-digit hashes>`, comma list, or `all`): these
     // programs are translated again, past the cache, and the log says how their wave64 halves
     // were handled.
-    if let Ok(list) = std::env::var("WINMAC_HALVES_REPORT") {
+    if let Ok(list) = std::env::var("SVX_HALVES_REPORT") {
         let hash = blake3::hash(container).to_hex()[..16].to_owned();
         if list == "all" || list.split(',').any(|h| h.trim() == hash) {
             let made = translate(container);
-            let report = winmac_shader::emit::last_halves_report();
+            let report = silvex_shader::emit::last_halves_report();
             tracing::info!(hash = %hash, ok = made.is_ok(), report = ?report, "halves report");
             return (made, false);
         }
@@ -1086,7 +1086,7 @@ pub(crate) fn host_shader_with(
         *h.finalize().as_bytes()
     });
     let build = edited.as_ref().unwrap_or(build);
-    // A program `WINMAC_SHADER_REPLACE` names: its translation under a key of its own, with its
+    // A program `SVX_SHADER_REPLACE` names: its translation under a key of its own, with its
     // replacement's bytes in it (`crate::shader_replace::cache_key`); unset, the key is as before.
     let replaced = crate::shader_replace::cache_key(container).map(|replacement| {
         let mut h = blake3::Hasher::new();
@@ -1132,22 +1132,22 @@ pub(crate) fn host_shader_with(
     }
 }
 
-/// The water's fixes, on unless `WINMAC_WATER_FIX=0` (read once).
+/// The water's fixes, on unless `SVX_WATER_FIX=0` (read once).
 fn water_fix_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_WATER_FIX").map_or(true, |v| v.trim() != "0");
-        tracing::info!(on, "water fixes (WINMAC_WATER_FIX)");
+        let on = std::env::var("SVX_WATER_FIX").map_or(true, |v| v.trim() != "0");
+        tracing::info!(on, "water fixes (SVX_WATER_FIX)");
         on
     })
 }
 
-/// The fog classifier's fix, on unless `WINMAC_FOG_FIX=0` (read once).
+/// The fog classifier's fix, on unless `SVX_FOG_FIX=0` (read once).
 fn fog_fix_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_FOG_FIX").map_or(true, |v| v.trim() != "0");
-        tracing::info!(on, "fog fix (WINMAC_FOG_FIX)");
+        let on = std::env::var("SVX_FOG_FIX").map_or(true, |v| v.trim() != "0");
+        tracing::info!(on, "fog fix (SVX_FOG_FIX)");
         on
     })
 }
@@ -1159,14 +1159,14 @@ fn fog_fix_on() -> bool {
 pub(crate) fn host_linked(
     mesh_hash: &[u8; 32],
     pixel_hash: Option<&[u8; 32]>,
-    options: winmac_shader::emit::Options,
+    options: silvex_shader::emit::Options,
     merge_rows: u8,
     load: impl Fn() -> (Vec<u8>, Option<Vec<u8>>) + Send + Sync,
 ) -> (Result<(HostShader, Option<HostShader>), String>, bool) {
     let input = linked_key(translation_build(options), mesh_hash, pixel_hash, merge_rows);
     let translate = move || {
         let (mesh, pixel) = load();
-        winmac_shader::emit::translate_linked(&mesh, pixel.as_deref(), options, merge_rows)
+        silvex_shader::emit::translate_linked(&mesh, pixel.as_deref(), options, merge_rows)
             .map_err(|e| e.to_string())
     };
     match CACHE.get() {
@@ -1249,7 +1249,7 @@ fn cached_linked(
 /// [`translation_build`]'s part for the marks (mac, prep115): each kind of
 /// mark left out, and read marks left to the host (and checked), add their
 /// own words; both kept in the shader, as before, nothing.
-fn marks_key(key: [u8; 32], options: winmac_shader::emit::Options) -> [u8; 32] {
+fn marks_key(key: [u8; 32], options: silvex_shader::emit::Options) -> [u8; 32] {
     let host = options.host_read_marks;
     let verify = host && options.read_marks_verify;
     if !options.no_read_marks && !options.no_write_marks && !host {
@@ -1636,11 +1636,11 @@ mod tests {
     fn names(words: &[u32]) -> Vec<String> {
         const ENDPGM: u32 = 0xBF81_0000;
         let code: Vec<u8> = words.iter().chain(&[ENDPGM]).flat_map(|w| w.to_le_bytes()).collect();
-        let insts = winmac_shader::gfx10::decode(&code).expect("whole instructions");
+        let insts = silvex_shader::gfx10::decode(&code).expect("whole instructions");
         insts[..insts.len() - 1].iter().map(|i| i.name().unwrap_or("?").to_owned()).collect()
     }
 
-    /// `WINMAC_GLASS_SMOOTH` changes the literal of the title's own multiplication and nothing else.
+    /// `SVX_GLASS_SMOOTH` changes the literal of the title's own multiplication and nothing else.
     #[test]
     fn the_neighbours_of_a_glass_pixel_count_more_in_place() {
         for (old, new, _) in super::falloff_words(5.0) {
@@ -1650,7 +1650,7 @@ mod tests {
         assert_eq!([1.0, 0.5, 5.0, 0.25, 0.1].map(super::half), [0x3C00, 0x3800, 0x4500, 0x3400, 0x2E66]);
     }
 
-    /// The rounds are on wherever the locks are, `WINMAC_ATOMIC_LOCK_ROUNDS=0`
+    /// The rounds are on wherever the locks are, `SVX_ATOMIC_LOCK_ROUNDS=0`
     /// turns them off, and without the locks there are none.
     #[test]
     fn lock_rounds_are_on_with_the_locks_unless_turned_off() {
@@ -1661,121 +1661,121 @@ mod tests {
         assert!(!rounds_on(false, Some("1")), "nor when asked for");
     }
 
-    /// `WINMAC_BVH_MISS` changes the translation, so the cache keys on it;
+    /// `SVX_BVH_MISS` changes the translation, so the cache keys on it;
     /// off, the key is the one without it.
     #[test]
     fn the_cache_keys_on_bvh_miss() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { bvh_miss: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { bvh_miss: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { bvh_miss: false, ..off }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { bvh_miss: false, ..off }));
     }
 
     #[test]
     fn the_cache_keys_on_f16_lean_native_f16_and_fast_minmax() {
-        let off = winmac_shader::emit::Options::default();
-        assert_ne!(translation_build(off), translation_build(winmac_shader::emit::Options { f16_lean: true, ..off }));
-        assert_ne!(translation_build(off), translation_build(winmac_shader::emit::Options { native_f16: true, ..off }));
-        assert_ne!(translation_build(off), translation_build(winmac_shader::emit::Options { fast_minmax: true, ..off }));
-        let fast = winmac_shader::emit::Options { fast_math: true, fast_flush: true, ..off };
-        assert_ne!(translation_build(fast), translation_build(winmac_shader::emit::Options { fast_minmax: true, ..fast }));
+        let off = silvex_shader::emit::Options::default();
+        assert_ne!(translation_build(off), translation_build(silvex_shader::emit::Options { f16_lean: true, ..off }));
+        assert_ne!(translation_build(off), translation_build(silvex_shader::emit::Options { native_f16: true, ..off }));
+        assert_ne!(translation_build(off), translation_build(silvex_shader::emit::Options { fast_minmax: true, ..off }));
+        let fast = silvex_shader::emit::Options { fast_math: true, fast_flush: true, ..off };
+        assert_ne!(translation_build(fast), translation_build(silvex_shader::emit::Options { fast_minmax: true, ..fast }));
     }
 
     /// The depth pyramid build's minimum gathers change its translation, so
     /// the cache keys on them; off, the key is the one without them.
     #[test]
     fn the_cache_keys_on_min_gather_samples() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { min_gather_samples: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { min_gather_samples: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { min_gather_samples: false, ..off }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { min_gather_samples: false, ..off }));
     }
 
-    /// `WINMAC_BVH_BRANCH` changes the translation, so the cache keys on
+    /// `SVX_BVH_BRANCH` changes the translation, so the cache keys on
     /// it, each value apart; off, the key is the one without it.
     #[test]
     fn the_cache_keys_on_bvh_branch() {
-        let off = winmac_shader::emit::Options::default();
-        let one = winmac_shader::emit::Options { bvh_branch: 1, ..off };
-        let two = winmac_shader::emit::Options { bvh_branch: 2, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let one = silvex_shader::emit::Options { bvh_branch: 1, ..off };
+        let two = silvex_shader::emit::Options { bvh_branch: 2, ..off };
         assert_ne!(translation_build(off), translation_build(one));
         assert_ne!(translation_build(off), translation_build(two));
         assert_ne!(translation_build(one), translation_build(two));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { bvh_branch: 0, ..off }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { bvh_branch: 0, ..off }));
     }
 
-    /// `WINMAC_DESCRIPTOR_AS_DATA` changes the translation, so the cache
+    /// `SVX_DESCRIPTOR_AS_DATA` changes the translation, so the cache
     /// keys on it; off, the key is the one without it.
     #[test]
     fn the_cache_keys_on_descriptor_as_data() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { descriptor_as_data: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { descriptor_as_data: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        let bvh = winmac_shader::emit::Options { bvh_miss: true, ..off };
-        assert_ne!(translation_build(bvh), translation_build(winmac_shader::emit::Options { descriptor_as_data: true, ..bvh }));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { descriptor_as_data: false, ..off }));
+        let bvh = silvex_shader::emit::Options { bvh_miss: true, ..off };
+        assert_ne!(translation_build(bvh), translation_build(silvex_shader::emit::Options { descriptor_as_data: true, ..bvh }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { descriptor_as_data: false, ..off }));
     }
 
-    /// `WINMAC_HALVES_WHOLE_WAVE` changes translations, so the cache keys on
+    /// `SVX_HALVES_WHOLE_WAVE` changes translations, so the cache keys on
     /// it; off, the key is the one without it.
     #[test]
     fn the_cache_keys_on_halves_whole_wave() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { halves_whole_wave: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { halves_whole_wave: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { halves_whole_wave: false, ..off }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { halves_whole_wave: false, ..off }));
     }
 
-    /// `WINMAC_SHADER_CLEAN` changes translations, so the cache keys on it
+    /// `SVX_SHADER_CLEAN` changes translations, so the cache keys on it
     /// and on which passes; off, the key is the one without it.
     #[test]
     fn the_cache_keys_on_shader_clean() {
-        let off = winmac_shader::emit::Options::default();
-        let all = winmac_shader::emit::Options { shader_clean: winmac_shader::emit::clean::ALL, ..off };
-        let dead = winmac_shader::emit::Options { shader_clean: winmac_shader::emit::clean::DEAD, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let all = silvex_shader::emit::Options { shader_clean: silvex_shader::emit::clean::ALL, ..off };
+        let dead = silvex_shader::emit::Options { shader_clean: silvex_shader::emit::clean::DEAD, ..off };
         assert_ne!(translation_build(off), translation_build(all));
         assert_ne!(translation_build(all), translation_build(dead));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { shader_clean: 0, ..all }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { shader_clean: 0, ..all }));
     }
 
     /// The whole-wave switch without its LDS part is another translation,
     /// so the cache keys on it; off, the key is the one without it.
     #[test]
     fn the_cache_keys_on_halves_whole_wave_no_lds() {
-        let on = winmac_shader::emit::Options { halves_whole_wave: true, ..Default::default() };
-        let no_lds = winmac_shader::emit::Options { halves_whole_wave_no_lds: true, ..on };
+        let on = silvex_shader::emit::Options { halves_whole_wave: true, ..Default::default() };
+        let no_lds = silvex_shader::emit::Options { halves_whole_wave_no_lds: true, ..on };
         assert_ne!(translation_build(on), translation_build(no_lds));
-        assert_eq!(translation_build(on), translation_build(winmac_shader::emit::Options { halves_whole_wave_no_lds: false, ..on }));
+        assert_eq!(translation_build(on), translation_build(silvex_shader::emit::Options { halves_whole_wave_no_lds: false, ..on }));
     }
 
     /// The form for dispatches counted in threads (`Options::thread_counts`)
     /// is another translation, so the cache keys on it; off, nothing changes.
     #[test]
     fn the_cache_keys_on_thread_counts() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { thread_counts: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { thread_counts: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { thread_counts: false, ..off }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { thread_counts: false, ..off }));
     }
 
     /// Buffer loads of the code's table (`Options::code_table_loads`) change
     /// the translation, so the cache keys on them; off, nothing changes.
     #[test]
     fn the_cache_keys_on_code_table_loads() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { code_table_loads: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { code_table_loads: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { code_table_loads: false, ..off }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { code_table_loads: false, ..off }));
     }
 
     /// Title-memory reads across a page (`Options::cross_page_reads`) change
     /// the translation, so the cache keys on them; off, nothing changes.
     #[test]
     fn the_cache_keys_on_cross_page_reads() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { cross_page_reads: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { cross_page_reads: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { cross_page_reads: false, ..off }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { cross_page_reads: false, ..off }));
     }
 
     /// The frame time in place of a constant dword
@@ -1783,11 +1783,11 @@ mod tests {
     /// keys on it and on the byte; off, nothing changes.
     #[test]
     fn the_cache_keys_on_frame_seconds() {
-        let off = winmac_shader::emit::Options::default();
-        let on = |at| winmac_shader::emit::Options { frame_seconds_at: Some(at), ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = |at| silvex_shader::emit::Options { frame_seconds_at: Some(at), ..off };
         assert_ne!(translation_build(off), translation_build(on(0x3a4)));
         assert_ne!(translation_build(on(0x3a4)), translation_build(on(0x3a8)));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { frame_seconds_at: None, ..off }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { frame_seconds_at: None, ..off }));
     }
 
     /// Lane-dependent inputs kept out of the values one per console wave
@@ -1795,10 +1795,10 @@ mod tests {
     /// keys on it; off, the key is the one without it.
     #[test]
     fn the_cache_keys_on_halves_uniform_strict() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { halves_uniform_strict: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { halves_uniform_strict: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { halves_uniform_strict: false, ..off }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { halves_uniform_strict: false, ..off }));
     }
 
     /// f16 results through the host's conversion (`Options::f16_host`)
@@ -1806,17 +1806,17 @@ mod tests {
     /// one without.
     #[test]
     fn the_cache_keys_on_f16_host() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { f16_host: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { f16_host: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        let wide = winmac_shader::emit::Options { wide_loads: true, ..off };
-        assert_ne!(translation_build(wide), translation_build(winmac_shader::emit::Options { f16_host: true, ..wide }));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { f16_host: false, ..off }));
+        let wide = silvex_shader::emit::Options { wide_loads: true, ..off };
+        assert_ne!(translation_build(wide), translation_build(silvex_shader::emit::Options { f16_host: true, ..wide }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { f16_host: false, ..off }));
     }
 
     #[test]
     fn native_half_has_its_own_translation_key() {
-        use winmac_shader::emit::Options;
+        use silvex_shader::emit::Options;
         let off = Options::default();
         let native = Options { native_f16_rne: true, ..off };
         let legacy = Options { f16_host: true, ..off };
@@ -1829,11 +1829,11 @@ mod tests {
     /// without.
     #[test]
     fn the_cache_keys_on_typed_gap() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { typed_gap: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { typed_gap: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        assert_ne!(translation_build(on), translation_build(winmac_shader::emit::Options { f16_host: true, ..on }));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { typed_gap: false, ..off }));
+        assert_ne!(translation_build(on), translation_build(silvex_shader::emit::Options { f16_host: true, ..on }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { typed_gap: false, ..off }));
     }
 
     /// Quad permutations as one quad operation (`Options::quad_swap`)
@@ -1841,13 +1841,13 @@ mod tests {
     /// switch's; off, the key is the one without.
     #[test]
     fn the_cache_keys_on_quad_swap() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { quad_swap: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { quad_swap: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        let f16 = winmac_shader::emit::Options { f16_host: true, ..off };
+        let f16 = silvex_shader::emit::Options { f16_host: true, ..off };
         assert_ne!(translation_build(f16), translation_build(on));
-        assert_ne!(translation_build(f16), translation_build(winmac_shader::emit::Options { quad_swap: true, ..f16 }));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { quad_swap: false, ..off }));
+        assert_ne!(translation_build(f16), translation_build(silvex_shader::emit::Options { quad_swap: true, ..f16 }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { quad_swap: false, ..off }));
     }
 
     /// The UAV order across 32-lane halves (`Options::halves_order`)
@@ -1855,24 +1855,24 @@ mod tests {
     /// one without it.
     #[test]
     fn the_cache_keys_on_halves_order() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { halves_order: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { halves_order: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        let strict = winmac_shader::emit::Options { halves_uniform_strict: true, ..off };
-        assert_ne!(translation_build(strict), translation_build(winmac_shader::emit::Options { halves_order: true, ..strict }));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { halves_order: false, ..off }));
+        let strict = silvex_shader::emit::Options { halves_uniform_strict: true, ..off };
+        assert_ne!(translation_build(strict), translation_build(silvex_shader::emit::Options { halves_order: true, ..strict }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { halves_order: false, ..off }));
     }
 
     /// The float shortcuts (`Options::fast_math`) change translations, so
     /// the cache keys on them; off, the key is the one without them.
     #[test]
     fn the_cache_keys_on_fast_math() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { fast_math: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { fast_math: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        let ordered = winmac_shader::emit::Options { halves_order: true, ..off };
-        assert_ne!(translation_build(ordered), translation_build(winmac_shader::emit::Options { fast_math: true, ..ordered }));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { fast_math: false, ..off }));
+        let ordered = silvex_shader::emit::Options { halves_order: true, ..off };
+        assert_ne!(translation_build(ordered), translation_build(silvex_shader::emit::Options { fast_math: true, ..ordered }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { fast_math: false, ..off }));
     }
 
     /// The first lane handed over at one barrier
@@ -1880,12 +1880,12 @@ mod tests {
     /// keys on it; off, the key is the one without it.
     #[test]
     fn the_cache_keys_on_halves_fast_first() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { halves_fast_first: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { halves_fast_first: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        let fast = winmac_shader::emit::Options { fast_math: true, ..off };
-        assert_ne!(translation_build(fast), translation_build(winmac_shader::emit::Options { halves_fast_first: true, ..fast }));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { halves_fast_first: false, ..off }));
+        let fast = silvex_shader::emit::Options { fast_math: true, ..off };
+        assert_ne!(translation_build(fast), translation_build(silvex_shader::emit::Options { halves_fast_first: true, ..fast }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { halves_fast_first: false, ..off }));
     }
 
     /// No flush of values that cannot be denormals (`Options::fast_flush`)
@@ -1893,35 +1893,35 @@ mod tests {
     /// one without it.
     #[test]
     fn the_cache_keys_on_fast_flush() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { fast_flush: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { fast_flush: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
-        let fast = winmac_shader::emit::Options { fast_math: true, ..off };
-        assert_ne!(translation_build(fast), translation_build(winmac_shader::emit::Options { fast_flush: true, ..fast }));
-        assert_eq!(translation_build(off), translation_build(winmac_shader::emit::Options { fast_flush: false, ..off }));
+        let fast = silvex_shader::emit::Options { fast_math: true, ..off };
+        assert_ne!(translation_build(fast), translation_build(silvex_shader::emit::Options { fast_flush: true, ..fast }));
+        assert_eq!(translation_build(off), translation_build(silvex_shader::emit::Options { fast_flush: false, ..off }));
     }
 
     #[test]
     fn glass_highlights_get_separate_cache_keys() {
-        let off = winmac_shader::emit::Options::default();
-        let limit = |value: f32| winmac_shader::emit::Options { reflection_limit: Some(value.to_bits()), ..off };
+        let off = silvex_shader::emit::Options::default();
+        let limit = |value: f32| silvex_shader::emit::Options { reflection_limit: Some(value.to_bits()), ..off };
         assert_ne!(translation_build(off), translation_build(limit(0.25)));
         assert_ne!(translation_build(limit(0.25)), translation_build(limit(0.5)));
     }
 
-    /// Each kind of mark left out (mac, prep115: `WINMAC_READ_MARKS=0`,
-    /// `WINMAC_WRITE_MARKS=0`), and read marks left to the host
-    /// (`WINMAC_READ_MARKS=host`, `verify`), change translations, so the
+    /// Each kind of mark left out (mac, prep115: `SVX_READ_MARKS=0`,
+    /// `SVX_WRITE_MARKS=0`), and read marks left to the host
+    /// (`SVX_READ_MARKS=host`, `verify`), change translations, so the
     /// cache keys on each apart; both kept in the shader, the key is the
     /// one before the switches.
     #[test]
     fn the_cache_keys_on_the_marks_left_out() {
-        let marks = winmac_shader::emit::Options { view_marks: true, ..Default::default() };
-        let no_read = winmac_shader::emit::Options { no_read_marks: true, ..marks };
-        let no_write = winmac_shader::emit::Options { no_write_marks: true, ..marks };
-        let neither = winmac_shader::emit::Options { no_read_marks: true, ..no_write };
-        let host = winmac_shader::emit::Options { host_read_marks: true, ..marks };
-        let verify = winmac_shader::emit::Options { read_marks_verify: true, ..host };
+        let marks = silvex_shader::emit::Options { view_marks: true, ..Default::default() };
+        let no_read = silvex_shader::emit::Options { no_read_marks: true, ..marks };
+        let no_write = silvex_shader::emit::Options { no_write_marks: true, ..marks };
+        let neither = silvex_shader::emit::Options { no_read_marks: true, ..no_write };
+        let host = silvex_shader::emit::Options { host_read_marks: true, ..marks };
+        let verify = silvex_shader::emit::Options { read_marks_verify: true, ..host };
         let keys = [marks, no_read, no_write, neither, host, verify].map(translation_build);
         for i in 0..keys.len() {
             for j in i + 1..keys.len() {
@@ -1929,7 +1929,7 @@ mod tests {
             }
         }
         assert_eq!(marks_key(*build(), marks), *build(), "both kept: the key before the switches");
-        let lone_verify = winmac_shader::emit::Options { read_marks_verify: true, ..marks };
+        let lone_verify = silvex_shader::emit::Options { read_marks_verify: true, ..marks };
         assert_eq!(translation_build(lone_verify), translation_build(marks), "verify alone is nothing");
     }
 
@@ -2055,14 +2055,14 @@ mod tests {
         assert_eq!(
             *build(),
             key(
-                winmac_shader::SOURCE_HASH,
+                silvex_shader::SOURCE_HASH,
                 ENCODING,
-                winmac_shader::emit::loop_limit(),
+                silvex_shader::emit::loop_limit(),
                 host_wave32()
             )
         );
-        // Half-local reads (`WINMAC_HALVES_LOCAL=1`) and shared LDS in
-        // halves (`WINMAC_HALVES_SHARED_LDS=1`) are entries of their own
+        // Half-local reads (`SVX_HALVES_LOCAL=1`) and shared LDS in
+        // halves (`SVX_HALVES_SHARED_LDS=1`) are entries of their own
         // in every combination; off, the key is what it was without them.
         for n in 0..8u8 {
             let (l, b, w) = (n & 1 != 0, n & 2 != 0, n & 4 != 0);
@@ -2139,12 +2139,12 @@ mod tests {
 
     #[test]
     fn the_cache_keys_on_halves_group_skip() {
-        let off = winmac_shader::emit::Options::default();
-        let on = winmac_shader::emit::Options { halves_group_skip: true, ..off };
+        let off = silvex_shader::emit::Options::default();
+        let on = silvex_shader::emit::Options { halves_group_skip: true, ..off };
         assert_ne!(translation_build(off), translation_build(on));
         assert_eq!(
             translation_build(off),
-            translation_build(winmac_shader::emit::Options { halves_group_skip: false, ..off })
+            translation_build(silvex_shader::emit::Options { halves_group_skip: false, ..off })
         );
     }
 }

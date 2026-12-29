@@ -1,5 +1,5 @@
 //! mac: the card side of the mip handles (`crate::mips`,
-//! `WINMAC_MIPS_ON_CARD`), written for Metal. The
+//! `SVX_MIPS_ON_CARD`), written for Metal. The
 //! order it keeps is `crate::mips`'s ("Order").
 //!
 //! **A change's texture** ([`Hosted`]): a Metal texture of the levels from
@@ -22,13 +22,13 @@
 //! the old entry and the old texture, which each slot held until now and
 //! the late entry holds until the GPU has run it; lists submitted after
 //! read the new one, filled ahead of them. This is what the earlier own
-//! attempt (`WINMAC_METAL_TEX_VIEW_LEVELS`) lacked.
+//! attempt (`SVX_METAL_TEX_VIEW_LEVELS`) lacked.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use winmac_formats::texture::{Dimension, Layout};
+use silvex_formats::texture::{Dimension, Layout};
 
 #[cfg(windows)]
 use super::Stream;
@@ -376,7 +376,7 @@ pub(crate) fn drain(stream: &mut Stream) -> Vec<Staging> {
     crate::mips::submission();
     static LIMIT: OnceLock<std::time::Duration> = OnceLock::new();
     let limit = *LIMIT.get_or_init(|| {
-        let ms = std::env::var("WINMAC_MIPS_DRAIN_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+        let ms = std::env::var("SVX_MIPS_DRAIN_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
         std::time::Duration::from_millis(ms)
     });
     if limit.is_zero() {
@@ -522,11 +522,11 @@ pub(crate) fn figures() -> String {
     )
 }
 
-/// Diagnostics: `WINMAC_MIPS_VIEW_FLOOR=<n>` (read once; unset or 0: none), the finest title level a view of a
+/// Diagnostics: `SVX_MIPS_VIEW_FLOOR=<n>` (read once; unset or 0: none), the finest title level a view of a
 /// handle shows (`crate::descriptor::metal`, the placed arm).
 pub(crate) fn view_floor() -> u32 {
     static FLOOR: OnceLock<u32> = OnceLock::new();
-    *FLOOR.get_or_init(|| std::env::var("WINMAC_MIPS_VIEW_FLOOR").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0))
+    *FLOOR.get_or_init(|| std::env::var("SVX_MIPS_VIEW_FLOOR").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0))
 }
 
 #[cfg(test)]

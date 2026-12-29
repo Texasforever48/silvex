@@ -1,9 +1,9 @@
 #!/bin/sh
-# Check the apps tools/macos/game-app.sh makes for WINMAC_APP=1, on stand-in Rosetta and native ARM64 Wine prefixes,
+# Check the apps tools/macos/game-app.sh makes for SVX_APP=1, on stand-in Rosetta and native ARM64 Wine prefixes,
 # without running Wine.
 set -eu
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
-fixture="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/winmac-game-app.XXXXXX")" && pwd -P)"
+fixture="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/silvex-game-app.XXXXXX")" && pwd -P)"
 trap 'rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/tools/macos"
 cp "$root/tools/macos/game-app.sh" "$fixture/tools/macos/"
@@ -14,7 +14,7 @@ printf 'P3 2 2 255 255 0 0 0 255 0 0 0 255 255 255 0\n' > "$fixture/logo.ppm"
 sips -s format png "$fixture/logo.ppm" --out "$logo" > /dev/null
 icon="$(printf 'Icon\r')"
 
-make() { WINMAC_APP_ICON="${2-$logo}" sh "$fixture/tools/macos/game-app.sh" "$prefix/bin/wine" "$1"; }
+make() { SVX_APP_ICON="${2-$logo}" sh "$fixture/tools/macos/game-app.sh" "$prefix/bin/wine" "$1"; }
 inode() { stat -f %i "$1"; }
 same() { test "$(inode "$1")" = "$(inode "$2")"; }
 key() { plutil -extract "$2" raw "$1/Contents/Info.plist"; }
@@ -41,7 +41,7 @@ for f in x86_64-unix x86_64-windows i386-windows; do
 done
 for f in bin share wine external; do test -L "$app/$f"; done
 is_game "$app"
-test "$(key "$app" CFBundleIdentifier)" = local.winmac.game
+test "$(key "$app" CFBundleIdentifier)" = local.silvex.game
 test -f "$app/$icon"
 
 # Any one file replaced in Wine is taken over; the links stay links.

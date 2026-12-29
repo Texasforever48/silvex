@@ -1,10 +1,10 @@
-//! The `WINMAC_*` on/off switches (`WINMAC_D3D12_DEBUG=1` and its siblings).
+//! The `SVX_*` on/off switches (`SVX_D3D12_DEBUG=1` and its siblings).
 
 use std::ffi::OsStr;
 
 /// Whether a switch's value turns it on: it is set, and is not `0`.
 ///
-/// A switch used to be on whenever its variable existed, so `WINMAC_D3D12_WARP=0` (typed to switch it off, or left
+/// A switch used to be on whenever its variable existed, so `SVX_D3D12_WARP=0` (typed to switch it off, or left
 /// over from comparing two runs) still selected the software adapter. Any other value keeps the old meaning.
 pub(crate) fn value_is_on(value: Option<&OsStr>) -> bool {
     value.is_some_and(|v| v != "0")

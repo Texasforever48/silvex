@@ -1,8 +1,8 @@
 //! macOS port: the emitter's own DXIL through Apple's Metal Shader Converter
-//! (`winmac_metal_host::msc`, the code the native path converts with), where
+//! (`silvex_metal_host::msc`, the code the native path converts with), where
 //! the converter is installed (`/usr/local/lib/libmetalirconverter.dylib`, or
 //! the copy D3DMetal ships on the library path); each test passes with a note
-//! where it is not (`WINMAC_REQUIRE_MSC=1` makes that a failure, so a run
+//! where it is not (`SVX_REQUIRE_MSC=1` makes that a failure, so a run
 //! that has to check can say so). No game and no game data: the programs are
 //! the emitter's own test fixtures.
 //!
@@ -12,21 +12,21 @@
 //! The emitter writes that number into its own hand-made DXIL metadata, so
 //! the check is that the converter reads back what the emitter wrote.
 
-use winmac_metal_host::msc::{self, Converted};
-use winmac_metal_proto::{RootParam, STAGE_COMPUTE, STAGE_MESH};
+use silvex_metal_host::msc::{self, Converted};
+use silvex_metal_proto::{RootParam, STAGE_COMPUTE, STAGE_MESH};
 
 /// The flags the game converts its graphics stages with
 /// (`native_metal::send_stage`).
 const GRAPHICS_FLAGS: u32 = 0xc01;
 
 /// Whether the converter is installed; where it is not, a note, or with
-/// `WINMAC_REQUIRE_MSC=1` a failure (a skipped test checks nothing).
+/// `SVX_REQUIRE_MSC=1` a failure (a skipped test checks nothing).
 fn installed() -> bool {
     let there = msc::library_path().is_some();
     if !there {
         assert!(
-            std::env::var_os("WINMAC_REQUIRE_MSC").is_none(),
-            "WINMAC_REQUIRE_MSC is set and Metal Shader Converter is not installed"
+            std::env::var_os("SVX_REQUIRE_MSC").is_none(),
+            "SVX_REQUIRE_MSC is set and Metal Shader Converter is not installed"
         );
         eprintln!("Metal Shader Converter is not installed: not checked");
     }
@@ -129,14 +129,14 @@ fn the_converter_takes_the_typed_gap_programs() {
     }
 }
 
-/// With `WINMAC_DXIL_OUT=<folder>`: writes the emitter's one-triangle mesh
+/// With `SVX_DXIL_OUT=<folder>`: writes the emitter's one-triangle mesh
 /// program (32 threads) as `emitted_ms.dxil`, for
 /// `tools/metal/msc-smoke/run-mesh.sh`, which draws it through the native
 /// path with the pixel stage of `tools/metal/msc-probes/hlsl/ps_flat.hlsl`. The triangle covers the
 /// whole target. Without the variable the test checks nothing and passes.
 #[test]
 fn writes_the_emitters_mesh_program_for_the_wine_test() {
-    let Some(dir) = std::env::var_os("WINMAC_DXIL_OUT") else {
+    let Some(dir) = std::env::var_os("SVX_DXIL_OUT") else {
         return;
     };
     let ms = super::tests::triangle_mesh_threads(super::tests::TRIANGLE, 32).unwrap();

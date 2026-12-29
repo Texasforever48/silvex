@@ -67,17 +67,17 @@ pub(crate) fn as_holder<R>(holds: bool, f: impl FnOnce() -> R) -> R {
 }
 
 pub(crate) mod unwaited;
-/// mac: the copy-back on a thread of its own (`WINMAC_LANDER`).
+/// mac: the copy-back on a thread of its own (`SVX_LANDER`).
 pub(crate) mod lander;
-/// mac: several submissions in the air (`WINMAC_LANDER=2`).
+/// mac: several submissions in the air (`SVX_LANDER=2`).
 pub(crate) mod relay;
-// mac (`WINMAC_LANDER=2`): the present's copy sent behind the flights.
+// mac (`SVX_LANDER=2`): the present's copy sent behind the flights.
 pub(crate) mod present_ahead;
-// mac: `WINMAC_COALESCE_PIECES`.
+// mac: `SVX_COALESCE_PIECES`.
 pub(crate) mod joined;
-// mac: `WINMAC_WIDENED_IN_PLACE`.
+// mac: `SVX_WIDENED_IN_PLACE`.
 mod widened_in_place;
-// mac: `WINMAC_FREE_LOCKS=1`.
+// mac: `SVX_FREE_LOCKS=1`.
 mod free_locks;
 
 /// What the end of a submission ([`Host::finish`]) needs from its start:
@@ -115,7 +115,7 @@ pub(crate) struct Host {
     /// Extra marks for native calls before the final call of a split submission.
     split_marks: Mutex<Option<Vec<Mark>>>,
     /// mac: barrier lists put between segments of a piece joined across
-    /// queues (`WINMAC_COALESCE_PIECES`, [`joined`]).
+    /// queues (`SVX_COALESCE_PIECES`, [`joined`]).
     joined_barriers: Mutex<Vec<joined::BarrierList>>,
     event: HANDLE,
     rtvs: ID3D12DescriptorHeap,
@@ -129,7 +129,7 @@ pub(crate) struct Host {
     cpu_views: ID3D12DescriptorHeap,
     cpu_view_size: u32,
     next_cpu_view: AtomicU32,
-    /// With `WINMAC_D3D12_DEBUG` set (diagnostics builds): the debug
+    /// With `SVX_D3D12_DEBUG` set (diagnostics builds): the debug
     /// layer's messages.
     messages: Option<ID3D12InfoQueue>,
     next_rtv: AtomicU32,
@@ -263,7 +263,7 @@ pub fn on_failure(report: fn(&str) -> !) {
 }
 
 /// Ends the run on a host GPU failure: what failed, the removal reason and
-/// the debug layer's first error, if any (`WINMAC_D3D12_DEBUG=1` in a
+/// the debug layer's first error, if any (`SVX_D3D12_DEBUG=1` in a
 /// diagnostics build names the command).
 pub(crate) fn fail(what: std::fmt::Arguments) -> ! {
     let mut text = what.to_string();
@@ -275,7 +275,7 @@ pub(crate) fn fail(what: std::fmt::Arguments) -> ! {
         match host.log_messages() {
             Some(first) => text.push_str(&format!("; debug layer: {first}")),
             None if host.messages.is_none() => {
-                text.push_str("; a diagnostics build with WINMAC_D3D12_DEBUG=1 names the command")
+                text.push_str("; a diagnostics build with SVX_D3D12_DEBUG=1 names the command")
             }
             None => {}
         }
@@ -306,18 +306,18 @@ fn create() -> windows::core::Result<Host> {
     // SAFETY: plain D3D12 object creation with valid descriptions.
     unsafe {
         // The debug layer only in builds with diagnostics.
-        let debug = cfg!(feature = "diagnostics") && crate::switch::on("WINMAC_D3D12_DEBUG");
+        let debug = cfg!(feature = "diagnostics") && crate::switch::on("SVX_D3D12_DEBUG");
         if debug {
             let mut layer: Option<ID3D12Debug> = None;
             match D3D12GetDebugInterface(&mut layer) {
                 Ok(()) => layer.iter().for_each(|l| l.EnableDebugLayer()),
                 Err(e) => tracing::warn!(error = %e, "no D3D12 debug layer"),
             }
-            // GPU-based validation (`WINMAC_D3D12_GBV`): out-of-range
+            // GPU-based validation (`SVX_D3D12_GBV`): out-of-range
             // descriptor heap indices and the like become messages naming
             // the command instead of page faults. Without state tracking
             // (directly indexed textures are not transitioned).
-            if crate::switch::on("WINMAC_D3D12_GBV")
+            if crate::switch::on("SVX_D3D12_GBV")
                 && let Some(l) = &layer
             {
                 if let Ok(d1) = l.cast::<ID3D12Debug1>() {
@@ -346,7 +346,7 @@ fn create() -> windows::core::Result<Host> {
         // Diagnostics: the software adapter, on which a shader's wild access
         // is an access violation in this process (a crash report with the
         // address and instruction) instead of a GPU fault and driver reset.
-        if cfg!(feature = "diagnostics") && crate::switch::on("WINMAC_D3D12_WARP") {
+        if cfg!(feature = "diagnostics") && crate::switch::on("SVX_D3D12_WARP") {
             let adapter = warp_adapter()?;
             D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device)?;
             tracing::info!("host device on the software adapter (WARP)");
@@ -356,10 +356,10 @@ fn create() -> windows::core::Result<Host> {
             crate::tdr::log();
         }
         let device = device.ok_or_else(windows::core::Error::empty)?;
-        // The native Metal bridge (`WINMAC_METAL=1`, docs/metal/): connected
+        // The native Metal bridge (`SVX_METAL=1`, docs/metal/): connected
         // beside the D3D12 device; nothing is routed through it yet.
         crate::native_metal::connect();
-        // The frame recorder (`WINMAC_RECORD`, docs/replay.md), before
+        // The frame recorder (`SVX_RECORD`, docs/replay.md), before
         // anything is made with the device: it sees what the device makes.
         crate::replay::record::from_env(&device);
         let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS2::default();
@@ -417,7 +417,7 @@ fn create() -> windows::core::Result<Host> {
         // The console fuses its multiply-adds (`v_fma_f32`, `v_fmac_f32`,
         // `v_fma_mix*`); the lowering's DXIL `FMad` is fused only where the
         // host chooses (the RX 6700 XT does, WARP does not).
-        match winmac_shader::emit::host::Host::from_device(device.clone()).fuses_fmad()
+        match silvex_shader::emit::host::Host::from_device(device.clone()).fuses_fmad()
         {
             Ok(true) => {}
             Ok(false) => tracing::warn!(
@@ -486,7 +486,7 @@ fn warp_adapter() -> windows::core::Result<IDXGIAdapter> {
     }
 }
 
-/// Diagnostics, `WINMAC_GPU_TIMING`: GPU time per kind of command and
+/// Diagnostics, `SVX_GPU_TIMING`: GPU time per kind of command and
 /// pipeline (ms, commands) and lists' wall time against the sum of their
 /// commands' (ms), since the last frame-rate line.
 #[cfg(feature = "diagnostics")]
@@ -581,7 +581,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Run in isolation with WINMAC_PRESENT_MAX=1280x720. Exercise the
+    /// Run in isolation with SVX_PRESENT_MAX=1280x720. Exercise the
     /// real swap chain and its resize path without opening a visible window.
     #[test]
     #[ignore = "requires DXGI and an explicit 720p presentation cap"]
@@ -592,7 +592,7 @@ pub(crate) mod tests {
         let format = DXGI_FORMAT_R8G8B8A8_UNORM;
         // SAFETY: a hidden Win32 control owned by this test thread.
         let hwnd = unsafe {
-            CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("WinMac display test"),
+            CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("Silvex display test"),
                 WS_POPUP, 0, 0, 1280, 720, None, None, None, None)
         }.unwrap();
         let presenter = host.presenter_for_window(&host.queue(), hwnd, 320, 180, format).unwrap();
@@ -751,7 +751,7 @@ pub(crate) mod tests {
         // No submission takes the marks meanwhile.
         let _shared = unwaited::shared(); // (the test lock first, as a submission takes them)
         let _one = host.submitted.lock().unwrap_or_else(|e| e.into_inner());
-        let (plain, memory) = (winmac_shader::emit::HEAP_VIEWS - 2, winmac_shader::emit::HEAP_VIEWS - 1);
+        let (plain, memory) = (silvex_shader::emit::HEAP_VIEWS - 2, silvex_shader::emit::HEAP_VIEWS - 1);
         crate::shadow::tests::mark_read(false, plain);
         crate::shadow::tests::mark_read(true, memory);
         let taken = crate::shadow::take_reads();
@@ -1033,25 +1033,25 @@ pub(crate) mod tests {
         let ours = [0x1000, 0x1008];
         let name = list_name(7);
         let is = |pointer, text| node_is_list(pointer, text, &ours, &name);
-        assert_eq!(name, "winmac host list 7");
+        assert_eq!(name, "silvex host list 7");
         assert!(is(Some(0x1000), None));
         assert!(is(Some(0x1008), Some("other")));
-        assert!(is(Some(0x9999), Some("winmac host list 7")));
-        assert!(is(None, Some("winmac host list 7")));
-        assert!(!is(Some(0x9999), Some("winmac host list 70")));
+        assert!(is(Some(0x9999), Some("silvex host list 7")));
+        assert!(is(None, Some("silvex host list 7")));
+        assert!(!is(Some(0x9999), Some("silvex host list 70")));
         assert!(!is(Some(0x9999), None));
         assert!(!is(None, None));
         // The debug layer appends its own note to the name we gave.
-        assert!(is(None, Some("winmac host list 7 (debug layer indirect)")));
-        assert!(is(None, Some("winmac host list 7 (x)")));
+        assert!(is(None, Some("silvex host list 7 (debug layer indirect)")));
+        assert!(is(None, Some("silvex host list 7 (x)")));
         assert!(!is(
             None,
-            Some("winmac host list 70 (debug layer indirect)")
+            Some("silvex host list 70 (debug layer indirect)")
         ));
-        assert!(!is(None, Some("winmac host list 7 debug layer")));
-        assert!(!is(None, Some("winmac host list 7(")));
-        assert!(is(None, Some("winmac host list 7")));
-        assert_eq!(list_name(70), "winmac host list 70");
+        assert!(!is(None, Some("silvex host list 7 debug layer")));
+        assert!(!is(None, Some("silvex host list 7(")));
+        assert!(is(None, Some("silvex host list 7")));
+        assert_eq!(list_name(70), "silvex host list 70");
     }
 
     /// The pointers of one list: the interface pointers it answers with
@@ -1216,7 +1216,7 @@ pub(crate) mod tests {
     }
 }
 
-/// mac: list epochs (`WINMAC_TABLE_MEMO`): never the same twice.
+/// mac: list epochs (`SVX_TABLE_MEMO`): never the same twice.
 static NEXT_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 fn next_epoch() -> u64 {
@@ -1236,7 +1236,7 @@ pub(crate) struct HostList {
     allocator: ID3D12CommandAllocator,
     pub(crate) list: ID3D12GraphicsCommandList,
     pub(crate) depth_bounds: Option<ID3D12GraphicsCommandList1>,
-    /// mac (`WINMAC_TABLE_MEMO`): changed, to a
+    /// mac (`SVX_TABLE_MEMO`): changed, to a
     /// value no list had, whenever a texture's state in the list or a depth
     /// twin's changes, and with `deferred_epoch`; that one whenever the
     /// list's sets of refreshes and slots asked are cleared (a title copy,
@@ -1266,7 +1266,7 @@ pub(crate) struct HostList {
     /// and ordered events written since the last barrier.
     widened_writes: Mutex<Vec<WidenedWrite>>,
     widened_pending: Mutex<Vec<WidenedEvent>>,
-    /// mac: with `WINMAC_WIDENED_IN_PLACE=1`, the writes taken from
+    /// mac: with `SVX_WIDENED_IN_PLACE=1`, the writes taken from
     /// `widened_pending` that no barrier widened yet (heap events expanded),
     /// kept from barrier to barrier and use to use (`widened_in_place`).
     /// Empty without the switch.
@@ -1337,9 +1337,9 @@ pub(crate) struct HostList {
     /// (`crate::indirect`, batches): recorded where the run of clamps ends.
     pub(crate) clamp_batch: Mutex<Option<crate::indirect::Pending>>,
     /// mac: the clamps of runs of indirect dispatches batched in the list
-    /// itself (`WINMAC_DISPATCH_BATCH`, `crate::indirect::dispatch_batch`).
+    /// itself (`SVX_DISPATCH_BATCH`, `crate::indirect::dispatch_batch`).
     pub(crate) dispatch_batch: Mutex<crate::indirect::dispatch_batch::Batches>,
-    /// mac: the `WINMAC_AB` side (`crate::ab`) of the title list it records
+    /// mac: the `SVX_AB` side (`crate::ab`) of the title list it records
     /// for, taken at that list's reset ([`HostList::ab`]).
     ab: std::sync::atomic::AtomicBool,
     /// The texts of the markers `note_op` set, in order (for device-removed
@@ -1350,7 +1350,7 @@ pub(crate) struct HostList {
     /// or writes, and the pipeline that first wrote each (diagnostics).
     #[cfg(feature = "diagnostics")]
     targets: Mutex<Vec<(usize, String)>>,
-    /// With `WINMAC_GPU_TIMING`: a GPU timestamp before each noted command
+    /// With `SVX_GPU_TIMING`: a GPU timestamp before each noted command
     /// and at the end, and where they are read back.
     #[cfg(feature = "diagnostics")]
     stamps: OnceLock<Option<(ID3D12QueryHeap, ID3D12Resource)>>,
@@ -1390,32 +1390,32 @@ type Note = (String, Option<(u64, u64)>);
 type States =
     std::collections::HashMap<usize, (u32, u32, std::sync::Arc<crate::resource::HostTexture>)>;
 
-/// Whether device-removed data is on (`WINMAC_D3D12_DRED`, diagnostics
+/// Whether device-removed data is on (`SVX_D3D12_DRED`, diagnostics
 /// builds).
 pub(crate) fn dred_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| cfg!(feature = "diagnostics") && crate::switch::on("WINMAC_D3D12_DRED"))
+    *ON.get_or_init(|| cfg!(feature = "diagnostics") && crate::switch::on("SVX_D3D12_DRED"))
 }
 
 /// Whether each list of a submission runs and is timed on its own, slow
-/// ones logged with their commands (`WINMAC_GPU_TIMING`, diagnostics
-/// builds; the commands are noted with `WINMAC_D3D12_DRED` on).
+/// ones logged with their commands (`SVX_GPU_TIMING`, diagnostics
+/// builds; the commands are noted with `SVX_D3D12_DRED` on).
 #[cfg(feature = "diagnostics")]
 fn timing() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_GPU_TIMING"))
+    *ON.get_or_init(|| crate::switch::on("SVX_GPU_TIMING"))
 }
 
 /// On D3DMetal, a separate native queue call before a deferred UAV-to-SRV
 /// prelude can make the preceding producer's writes visible.
 fn split_uav_srv_prelude() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_GPU_SPLIT_UAV_SRV_PRELUDE"))
+    *ON.get_or_init(|| crate::switch::on("SVX_GPU_SPLIT_UAV_SRV_PRELUDE"))
 }
 
 /// Names a host object for the device-removed report, which names the
 /// allocations a page fault hit (only with device-removed data on), and for
-/// the frame recorder (`WINMAC_RECORD`), whose reports name pipelines and
+/// the frame recorder (`SVX_RECORD`), whose reports name pipelines and
 /// resources by it.
 pub(crate) fn name(object: &impl Interface, text: impl FnOnce() -> String) {
     if crate::replay::record::on() {
@@ -1440,7 +1440,7 @@ static NEXT_LIST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 
 /// The name a host list gets with device-removed data on.
 fn list_name(id: u64) -> String {
-    format!("winmac host list {id}")
+    format!("silvex host list {id}")
 }
 
 /// The pointers one of our list objects answers to: its own and the one each
@@ -1471,7 +1471,7 @@ fn identities(list: &impl Interface) -> Vec<usize> {
 /// name the runtime copied when the list was submitted. With the debug layer
 /// on, the object we hold is its wrapper and the runtime records another
 /// one, so no pointer of ours matches, and it appends its own note to our
-/// name ("winmac host list 158 (debug layer indirect)"). The name matches
+/// name ("silvex host list 158 (debug layer indirect)"). The name matches
 /// exactly or followed by " (": never as the start of another number.
 fn node_is_list(
     node_pointer: Option<usize>,
@@ -1594,7 +1594,7 @@ struct Deferred {
     /// Native Metal: the list's native page bitmaps, by view heap
     /// (`crate::memory::NativeMarks`).
     native_marks: Vec<(usize, std::sync::Arc<crate::memory::NativeMarks>)>,
-    /// With `WINMAC_COPY_ORDER=split` (else all empty): the buffer ranges
+    /// With `SVX_COPY_ORDER=split` (else all empty): the buffer ranges
     /// (title addresses) the list's commands read so far, as their
     /// refreshes name them ([`HostList::defer_refresh`]: table views,
     /// vertex and index buffers, root views, indirect arguments).
@@ -1618,7 +1618,7 @@ struct Deferred {
     /// through ([`HostList::defer_heap`]; not [`HostList::defer_heap_reads`]),
     /// each once.
     heap_writers: Vec<std::sync::Arc<crate::bindless::Viewed>>,
-    /// mac (prep115, `WINMAC_READ_MARKS=host`): the heap slots the list's
+    /// mac (prep115, `SVX_READ_MARKS=host`): the heap slots the list's
     /// shaders read texture views at that the host marks for them
     /// ([`HostList::note_host_reads`]), handed over at each submission.
     host_reads: std::collections::BTreeSet<u32>,
@@ -1685,11 +1685,11 @@ impl Host {
     /// Whether the host's waves have at most 32 lanes, 32 among them
     /// (NVIDIA, Intel): `WaveSize(64)` is refused there, so wave64 compute
     /// programs are translated for waves of 32
-    /// (`winmac_shader::emit::Options::host_wave32`); logged once.
+    /// (`silvex_shader::emit::Options::host_wave32`); logged once.
     pub(crate) fn wave32(&self) -> bool {
         static WAVE32: OnceLock<bool> = OnceLock::new();
         *WAVE32.get_or_init(|| {
-            let host = winmac_shader::emit::host::Host::from_device(self.device.clone());
+            let host = silvex_shader::emit::host::Host::from_device(self.device.clone());
             match host.wave32() {
                 Ok(wave32) => {
                     tracing::info!(wave32, "host waves of 32 lanes at most");
@@ -1868,11 +1868,11 @@ impl Host {
     /// submission lock.
     fn lost(&self, submitted: &mut u64, mark: &Mark) {
         let lost = LOST[0].fetch_add(1, Ordering::Relaxed) + 1;
-        // Mac (`WINMAC_BVH_BUILDER=1`): a lock-up while the BVH builder
+        // Mac (`SVX_BVH_BUILDER=1`): a lock-up while the BVH builder
         // runs stops it.
         crate::pipeline::submission_lost();
         // A lane that held a lock of an emulated 64-bit atomic when the GPU
-        // ended its shader never frees it (`winmac_shader::emit`, "Atomic
+        // ended its shader never frees it (`silvex_shader::emit`, "Atomic
         // locks"): free them all before anything else runs.
         let freed = crate::shadow::free_atomic_locks();
         if freed > 0 {
@@ -2016,7 +2016,7 @@ impl Host {
         } else {
             (self.submissions(by, if title.is_some() { runs } else { &[] }), None)
         };
-        // Native copy, step 2 (`WINMAC_METAL_SHADOW=1`): a sampled whole submission
+        // Native copy, step 2 (`SVX_METAL_SHADOW=1`): a sampled whole submission
         // saves what it may write, for the native copy to run from after it
         // (`native_metal::compare`). The one before still to finish is
         // finished first, and the sampled one takes the waited path
@@ -2033,7 +2033,7 @@ impl Host {
             .flatten();
         let _holding = Holding::enter();
         let mut split_owed = false;
-        // mac (`relay`, `WINMAC_LANDER=2`): flights stay in the air while
+        // mac (`relay`, `SVX_LANDER=2`): flights stay in the air while
         // this one is prepared. A title list of this one still in the air
         // lands first (its preludes, scratch and arguments are rewritten);
         // the flights the GPU has run are looked at.
@@ -2045,7 +2045,7 @@ impl Host {
             // (its look), not landed. Its copy changes what that part's
             // shaders read; what that part writes, a copy reads or writes
             // only through the title-copy gates, which wait for landings.
-            // mac (`WINMAC_RELAY_GPU_COPIES=1`): owed until its first
+            // mac (`SVX_RELAY_GPU_COPIES=1`): owed until its first
             // title copy made on the CPU; one made on the GPU goes behind.
             if runs.iter().any(|l| l.deferred().after_copy) {
                 if relay::gpu_copies::on() {
@@ -2081,7 +2081,7 @@ impl Host {
             relay::settle(lander::Why::Evict);
         }
         crate::resource::evict_unused();
-        // mac (prep115, `WINMAC_READ_MARKS=host`): the read marks the host
+        // mac (prep115, `SVX_READ_MARKS=host`): the read marks the host
         // sets for this submission's shaders, after the eviction pass took
         // the marks before it (as the shaders' own marks would be).
         if crate::marks::host_on() {
@@ -2105,7 +2105,7 @@ impl Host {
         #[cfg(feature = "diagnostics")]
         let syncing = crate::watch::Timed(std::time::Instant::now(), crate::copystat::C::SyncHeapsUs);
         // mac: beside a submission still running only as the rounds ahead
-        // sync (`WINMAC_ASYNC_HEAP_SYNC=1`).
+        // sync (`SVX_ASYNC_HEAP_SYNC=1`).
         if !crate::descriptor::ahead::on() {
             self.finish_beside(&mut submitted, &mut beside, unwaited::flights::Why::Heaps);
         }
@@ -2192,7 +2192,7 @@ impl Host {
             .collect();
         let runs = &runs[..];
         // A frame `crate::capture` lists: every command of every list, in
-        // the order the GPU runs them (with `WINMAC_D3D12_DRED`, which
+        // the order the GPU runs them (with `SVX_D3D12_DRED`, which
         // notes them).
         #[cfg(feature = "diagnostics")]
         let traced = crate::capture::listed(crate::queue::presented() + 1);
@@ -2204,7 +2204,7 @@ impl Host {
                 let notes = r.notes.lock().unwrap_or_else(|e| e.into_inner());
                 for (k, (note, _)) in notes.iter().enumerate() {
                     tracing::info!(
-                        target: "winmac_gpu::trace",
+                        target: "silvex_gpu::trace",
                         "s{} l{i}/{} #{k}: {note}",
                         *submitted + 1,
                         runs.len()
@@ -2258,7 +2258,7 @@ impl Host {
             crate::serial_clocks::since(preluding, Part::Preludes);
             lists.push(list.list.cast().ok());
         }
-        // mac (`WINMAC_RELAY_GPU_COPIES`): the title copies made on the GPU,
+        // mac (`SVX_RELAY_GPU_COPIES`): the title copies made on the GPU,
         // first, behind what is in the air on the same queue.
         if let Some(copies) = batch.gpu_copies.record(self) {
             lists.insert(0, Some(copies));
@@ -2311,7 +2311,7 @@ impl Host {
         }
         #[cfg(feature = "diagnostics")]
         crate::copystat::add(crate::copystat::C::FaultsPrep, crate::copystat::page_faults().saturating_sub(faults));
-        // Diagnostics: each list on its own, timed (`WINMAC_GPU_TIMING`).
+        // Diagnostics: each list on its own, timed (`SVX_GPU_TIMING`).
         #[cfg(feature = "diagnostics")]
         let groups: Vec<&[Option<ID3D12CommandList>]> = if gpu_timing {
             firsts
@@ -2379,10 +2379,10 @@ impl Host {
         // The title's own lists, as one group: given to the host GPU and
         // left there, to be finished when something waits for them.
         // (Not a submission cut at a deferred UAV-to-SRV prelude,
-        // `WINMAC_GPU_SPLIT_UAV_SRV_PRELUDE`: its native calls and their
+        // `SVX_GPU_SPLIT_UAV_SRV_PRELUDE`: its native calls and their
         // marks are the waited path's below.)
         // mac: not with uploads the background heap worker staged
-        // (`WINMAC_HEAP_WORKER=1`): their staging space
+        // (`SVX_HEAP_WORKER=1`): their staging space
         // goes back to the worker when the submission has run.
         if let Some(title) = title
             && sample.is_none()
@@ -2394,10 +2394,10 @@ impl Host {
             // mac (`relay`): the cap on lists in the air, the shared marks.
             let plan = relay_reads.and_then(|reads| {
                 let mut plan = Host::relay_plan(title.1, uploads.is_some(), reads);
-                // mac (`WINMAC_RELAY_UPLOADS`): the upload slot it took.
+                // mac (`SVX_RELAY_UPLOADS`): the upload slot it took.
                 plan.upload_slot = uploads.as_ref().map(crate::bindless::Uploads::slot);
                 batch.gpu_copies.plan(&mut plan);
-                // (`WINMAC_LANDER=verify2`: left plainly, the plan counted.)
+                // (`SVX_LANDER=verify2`: left plainly, the plan counted.)
                 if relay::verifying() {
                     relay::verify_give(*submitted + 1, &plan);
                     return None;
@@ -2424,7 +2424,7 @@ impl Host {
                 group.push(mark.list());
             }
             let queue = self.queue();
-            // mac: stage 2's tile changes (`WINMAC_ALIAS_PHYSICAL=gpu`), on
+            // mac: stage 2's tile changes (`SVX_ALIAS_PHYSICAL=gpu`), on
             // the queue before the lists; the GPU is idle here.
             crate::alias_physical::flush(&queue);
             // SAFETY: closed lists; the fence and event are ours.
@@ -2570,7 +2570,7 @@ impl Host {
     fn finish(&self, submitted: Option<std::sync::MutexGuard<'_, u64>>, runs: &[&HostList], ran: Ran) {
         let holder = crate::serial_clocks::hold(crate::serial_clocks::Holder::Finish);
         let traced = ran.traced;
-        // mac: in two halves, which `lander` (`WINMAC_LANDER`) runs on two
+        // mac: in two halves, which `lander` (`SVX_LANDER`) runs on two
         // threads; here one after the other, as before.
         let look = self.finish_look(runs, ran);
         self.finish_land(runs, look, true);
@@ -2631,7 +2631,7 @@ impl Host {
                 removed_during(runs, removed_in)
             ));
         }
-        // mac: `WINMAC_FLICKER_WATCH=1`: lists whose indirect records ran
+        // mac: `SVX_FLICKER_WATCH=1`: lists whose indirect records ran
         // past the budget.
         if crate::flicker::on() {
             let words: Vec<u32> = runs.iter().filter_map(|l| l.budget_word()).collect();
@@ -2669,7 +2669,7 @@ impl Host {
             .collect();
         crate::memory::note_submission(missed.contains(&true));
         let withholding = crate::memory::withholding();
-        // mac (`WINMAC_NULL_PAGE=1`): ranges that would be withheld if
+        // mac (`SVX_NULL_PAGE=1`): ranges that would be withheld if
         // null-page reads were a miss (indices into `back`).
         let spared = crate::memory::spared_withholding();
         let mut spared_at = Vec::new();
@@ -2679,7 +2679,7 @@ impl Host {
             let spared = spared && !deferred.missed.is_empty();
             for step in &deferred.copies {
                 if let Step::GpuWrite(shadow, address, len, marked, memory) = step {
-                    // mac: `WINMAC_FLIGHTS_WITH=writes`: an aliased copy's
+                    // mac: `SVX_FLIGHTS_WITH=writes`: an aliased copy's
                     // unmarked range is noted now, for its copy-back below
                     // to tell the other trackers, not when the submission
                     // was prepared (`Shadow::writing`): a submission prepared
@@ -2727,9 +2727,9 @@ impl Host {
         }
         // mac: withheld writes kept out of title memory (copies) and in it
         // anyway (aliased regions, views): counted for the frame line; with
-        // `WINMAC_WITHHELD_COPIES` each landed range is carved out of
+        // `SVX_WITHHELD_COPIES` each landed range is carved out of
         // aliasing, so that the next ones stay out (`crate::shadow::carve`);
-        // with `WINMAC_ALIAS_PHYSICAL=verify` reported by region.
+        // with `SVX_ALIAS_PHYSICAL=verify` reported by region.
         if crate::alias::enabled() {
             let (mut kept, mut landed, mut ranges) = (0u64, 0u64, 0u64);
             for (shadow, address, len, goes_back) in &back {
@@ -2752,7 +2752,7 @@ impl Host {
                     if new && LOGGED.fetch_add(1, Ordering::Relaxed) < 10 {
                         let (start, n) = shadow.range();
                         tracing::warn!(
-                            "WINMAC_WITHHELD_COPIES: a withheld write landed in title memory through {} \
+                            "SVX_WITHHELD_COPIES: a withheld write landed in title memory through {} \
                              {start:#x}+{n:#x} at {address:#x}+{len:#x}; its range is carved out of aliasing \
                              from now on (programs {:?})",
                             if shadow.is_view() { "a view" } else { "the aliased region" },
@@ -2796,17 +2796,17 @@ impl Host {
         // Texture views left null that shaders read: made for what follows.
         let read = crate::shadow::take_reads();
         if !read.is_empty() {
-            // mac: `WINMAC_PREP_NULLS=verify`: slots the heap sync left with
+            // mac: `SVX_PREP_NULLS=verify`: slots the heap sync left with
             // a view their record no longer holds, read by shaders.
             if crate::prep_cut::nulls() == crate::prep_cut::Mode::Verify {
                 crate::descriptor::count_past_record_reads(&read);
             }
-            // mac: `WINMAC_PLACED_AT_ONCE=read` keeps when slots were read.
+            // mac: `SVX_PLACED_AT_ONCE=read` keeps when slots were read.
             crate::placed_read::note_reads(&read);
             crate::descriptor::make_read(&read);
         }
         // Lanes that gave up waiting for a 64-bit atomic's lock: their
-        // updates may be lost (`winmac_shader::emit`, "Atomic locks").
+        // updates may be lost (`silvex_shader::emit`, "Atomic locks").
         let gave_up = crate::shadow::take_gave_up();
         if gave_up > 0 {
             let before = GAVE_UP.fetch_add(gave_up, Ordering::Relaxed);
@@ -2840,7 +2840,7 @@ impl Host {
             faults,
         } = look;
         crate::shadow::copy_back_taken(marked);
-        // mac (`WINMAC_RELAY_GPU_COPIES`): what its GPU copies wrote, told.
+        // mac (`SVX_RELAY_GPU_COPIES`): what its GPU copies wrote, told.
         batch.gpu_copies.landed();
         if plain {
             self.finish_reads();
@@ -2987,7 +2987,7 @@ pub(super) struct Look {
 
 impl Host {
 
-    /// With `WINMAC_D3D12_DRED`: the faulting address and the allocations
+    /// With `SVX_D3D12_DRED`: the faulting address and the allocations
     /// it lies in (by the names we give them) or the title memory copy just
     /// below it; for each list that did not finish, the command it stopped
     /// at and what the draws and dispatches in flight there run (or, in
@@ -3203,7 +3203,7 @@ impl Host {
 }
 
 impl HostList {
-    /// mac: the `WINMAC_AB` side (`crate::ab`; false: A) the switches read
+    /// mac: the `SVX_AB` side (`crate::ab`; false: A) the switches read
     /// while it records: its title list's, from that list's reset, which
     /// it takes when it becomes the list's current one (`crate::list`).
     /// Lists of ours: always A.
@@ -3275,7 +3275,7 @@ impl HostList {
     /// The list's noted commands by kind (and pipeline, for draws,
     /// dispatches and passes of ours), the `n` most frequent first, as
     /// "count kind" (diagnostics; the commands are noted with
-    /// `WINMAC_D3D12_DRED` on).
+    /// `SVX_D3D12_DRED` on).
     #[cfg(feature = "diagnostics")]
     fn kinds(&self, n: usize) -> String {
         let notes = self.notes.lock().unwrap_or_else(|e| e.into_inner());
@@ -3291,7 +3291,7 @@ impl HostList {
             *by.entry(key).or_default() += 1;
         }
         if by.is_empty() {
-            return "none noted (WINMAC_D3D12_DRED=1 notes them)".to_owned();
+            return "none noted (SVX_D3D12_DRED=1 notes them)".to_owned();
         }
         let mut by: Vec<(String, u32)> = by.into_iter().collect();
         by.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -3434,7 +3434,7 @@ impl HostList {
         self.changed_deferred();
     }
 
-    /// mac (`WINMAC_TABLE_MEMO`): what a remembered texture entry depends
+    /// mac (`SVX_TABLE_MEMO`): what a remembered texture entry depends
     /// on in the list changed.
     pub(crate) fn changed_something(&self) {
         self.epoch.store(next_epoch(), Ordering::Relaxed);
@@ -3447,7 +3447,7 @@ impl HostList {
         self.epoch.store(next, Ordering::Relaxed);
     }
 
-    /// mac: the list's texture epoch (`WINMAC_TABLE_MEMO`).
+    /// mac: the list's texture epoch (`SVX_TABLE_MEMO`).
     pub(crate) fn epoch(&self) -> u64 {
         self.epoch.load(Ordering::Relaxed)
     }
@@ -3712,15 +3712,15 @@ impl HostList {
     /// After the title's buffer/UAV barrier, widen the shadow ranges written
     /// before it so later SRVs in this submission see the UAV output.
     pub(crate) fn sync_widened(&self) {
-        // mac: `WINMAC_WIDENED_IN_PLACE=1`, without copying the history
-        // (on the list's `WINMAC_AB` side, the same from reset to close).
+        // mac: `SVX_WIDENED_IN_PLACE=1`, without copying the history
+        // (on the list's `SVX_AB` side, the same from reset to close).
         if crate::mac_switches::widened_in_place_at(self.ab()) {
             return self.sync_widened_in_place();
         }
         let mut pending = self.widened_pending.lock().unwrap_or_else(|e| e.into_inner());
         let events = std::mem::take(&mut *pending);
         let mut expanded = Vec::new();
-        // mac: with `WINMAC_CENSUS_FAST=1` a heap's ranges once a barrier,
+        // mac: with `SVX_CENSUS_FAST=1` a heap's ranges once a barrier,
         // where its last draw stood (`crate::census_fast::last_of_each`):
         // every draw of a heap before the barrier stands for the same ranges,
         // and of equal writes only the last decides what a widened view gets.
@@ -3735,7 +3735,7 @@ impl HostList {
                 WidenedEvent::Write(write) => expanded.push(WidenedEvent::Write(write)),
                 WidenedEvent::Heap(_) if last.as_ref().is_some_and(|last| !last[k]) => {}
                 WidenedEvent::Heap(heap) => {
-                    // mac: the kept answer with `WINMAC_CENSUS_FAST=1`.
+                    // mac: the kept answer with `SVX_CENSUS_FAST=1`.
                     if let Some(writes) = crate::bindless::unordered_writes(&heap) {
                         expanded.extend(writes.iter().cloned().map(WidenedEvent::Write));
                         continue;
@@ -3819,7 +3819,7 @@ impl HostList {
     /// Returns widened buffers to common so the CPU can refresh them before
     /// the next submission.
     fn widen_close(&self) {
-        // mac: with `WINMAC_WIDENED_IN_PLACE=1` the buffers keep their room
+        // mac: with `SVX_WIDENED_IN_PLACE=1` the buffers keep their room
         // for the list's next use, but not a peak's.
         if crate::mac_switches::widened_in_place_at(self.ab()) {
             self.empty_widened();
@@ -4017,7 +4017,7 @@ impl HostList {
             && let (Some((s, so)), Some((d, doff))) =
                 (crate::native_metal::resolve_buffer(src, len), crate::native_metal::resolve_buffer(dst, len))
         {
-            self.native_op(crate::native_metal::recorder::NativeOp::Copy(winmac_metal_proto::BufferCopy {
+            self.native_op(crate::native_metal::recorder::NativeOp::Copy(silvex_metal_proto::BufferCopy {
                 src: s,
                 dst: d,
                 src_offset: so,
@@ -4083,14 +4083,14 @@ impl HostList {
 
     /// Whether a title copy into `[dst, dst + len)` recorded now changes
     /// what a command recorded in this list reads (always false without
-    /// `WINMAC_COPY_ORDER=split`): the title list is then cut before it
+    /// `SVX_COPY_ORDER=split`): the title list is then cut before it
     /// (`crate::list`).
     pub(crate) fn read_before(&self, dst: usize, len: usize) -> bool {
         self.deferred().reads.overlaps(dst, dst.saturating_add(len))
     }
 
     /// The title records a copy into `[dst, dst + len)` in this list
-    /// (noted with `WINMAC_COPY_ORDER=split`, for [`copy_order_parts`]).
+    /// (noted with `SVX_COPY_ORDER=split`, for [`copy_order_parts`]).
     pub(crate) fn title_copies(&self, dst: usize, len: usize) {
         if len > 0 && crate::mac_switches::copy_order_split_at(self.ab()).is_some() {
             self.deferred().copied.push((dst, len));
@@ -4104,7 +4104,7 @@ impl HostList {
     }
 
     /// Whether [`HostList::starts_after_copy`] was called since the reset
-    /// (also counted for `WINMAC_ALIAS_BUFFERS`'s frame line).
+    /// (also counted for `SVX_ALIAS_BUFFERS`'s frame line).
     pub(crate) fn after_copy(&self) -> bool {
         self.deferred().after_copy
     }
@@ -4178,7 +4178,7 @@ impl HostList {
         self.deferred().missed.push(Box::new(check));
     }
 
-    /// mac (prep115, `WINMAC_READ_MARKS=host`): a draw or dispatch whose
+    /// mac (prep115, `SVX_READ_MARKS=host`): a draw or dispatch whose
     /// shader leaves read marks to the host (`HostShader::host_reads`),
     /// with the user-data dwords `user` it binds: the slots those programs
     /// give are read by the list, for every submission of it
@@ -4190,7 +4190,7 @@ impl HostList {
         }
     }
 
-    /// mac (prep115, `WINMAC_READ_MARKS=host`): a draw or dispatch whose
+    /// mac (prep115, `SVX_READ_MARKS=host`): a draw or dispatch whose
     /// host read marks read title memory (root constant buffers, heap
     /// buffer views): worked out at each submission of the list, from the
     /// memory then ([`HostList::host_reads`]).
@@ -4281,7 +4281,7 @@ impl HostList {
     /// memory the bridge has no buffer over, and those over a buffer the Mac
     /// side has not answered or refused. Timestamps are none of them: the CPU
     /// writes those once the fence passes, as now.
-    pub(crate) fn native_writes(&self) -> (Vec<winmac_metal_proto::ValueWrite>, usize, usize) {
+    pub(crate) fn native_writes(&self) -> (Vec<silvex_metal_proto::ValueWrite>, usize, usize) {
         crate::native_metal::value_writes(&self.deferred().writes)
     }
 
@@ -4291,7 +4291,7 @@ impl HostList {
     /// those it does are not 4-byte aligned (the Mac side's byte-copy kernel
     /// does those, not a blit). The host's own steps (fills, refreshes,
     /// slots) have no native counterpart: the GPU reads title memory itself.
-    pub(crate) fn native_copies(&self) -> (Vec<winmac_metal_proto::BufferCopy>, usize, usize) {
+    pub(crate) fn native_copies(&self) -> (Vec<silvex_metal_proto::BufferCopy>, usize, usize) {
         let (mut out, mut unresolved, mut unaligned) = (Vec::new(), 0, 0);
         for step in &self.deferred().copies {
             let (dst, src, len, overlapping) = match *step {
@@ -4305,7 +4305,7 @@ impl HostList {
             ) {
                 (Some((s, so)), Some((d, doff))) => {
                     unaligned += usize::from(!(so | doff | len as u64).is_multiple_of(4));
-                    out.push(winmac_metal_proto::BufferCopy {
+                    out.push(silvex_metal_proto::BufferCopy {
                         src: s,
                         dst: d,
                         src_offset: so,
@@ -4409,7 +4409,7 @@ impl HostList {
             // SAFETY: a live buffer.
             let gpu = unsafe { buffer.GetGPUVirtualAddress() };
             #[cfg(feature = "diagnostics")]
-            tracing::debug!(target: "winmac_gpu::scratch", list = ?std::ptr::from_ref(self),
+            tracing::debug!(target: "silvex_gpu::scratch", list = ?std::ptr::from_ref(self),
                 chunk = s.current, requested = len, capacity, "allocated list scratch");
             s.chunks.push(ScratchChunk { buffer, mapped: data as usize, gpu, capacity });
             s.used = 0;
@@ -4497,7 +4497,7 @@ impl HostList {
     /// mac: the list's own budget word as it is now, if this recording
     /// zeroed and charged it (not one it shares with the list before it,
     /// which reads that one): read once the list has run
-    /// (`WINMAC_FLICKER_WATCH`).
+    /// (`SVX_FLICKER_WATCH`).
     fn budget_word(&self) -> Option<u32> {
         if self.budget_from.lock().unwrap_or_else(|e| e.into_inner()).is_some() || !self.deferred().budget_zeroed {
             return None;
@@ -4522,7 +4522,7 @@ impl HostList {
     /// indirect draw, whose refresh that list holds): noted like this
     /// list's own reads ([`HostList::defer_refresh`]), so that a title copy
     /// into them recorded here keeps its order with the draw
-    /// (`WINMAC_COPY_ORDER=split`).
+    /// (`SVX_COPY_ORDER=split`).
     pub(crate) fn note_hoisted_read(&self, address: usize, len: usize) {
         if crate::mac_switches::copy_order_split_at(self.ab()).is_some_and(|longest| len <= longest) {
             self.deferred().reads.insert(address, address.saturating_add(len), 0);
@@ -4789,7 +4789,7 @@ impl HostList {
         // mac: each step timed by kind from its start to the next one's
         // (`crate::serial_clocks`), log only.
         let mut clock = crate::serial_clocks::Steps::new();
-        // mac: the slot steps, counted; with `WINMAC_SLOT_STEPS` looked up
+        // mac: the slot steps, counted; with `SVX_SLOT_STEPS` looked up
         // a chunk at a time (`crate::slot_steps`), the old way with a gate.
         let mut slots = crate::slot_steps::Slots::new(gate.is_some());
         let mut last: Option<(std::time::Instant, crate::serial_clocks::Step)> = None;
@@ -4812,7 +4812,7 @@ impl HostList {
                     Step::Texture(..) => S::Texture,
                 }
             };
-            // mac (`WINMAC_SLOT_STEPS`): a slot or refresh step after one of
+            // mac (`SVX_SLOT_STEPS`): a slot or refresh step after one of
             // its kind reads no clock (it uses none but the kind's sum, the
             // same either way).
             let started = match last {
@@ -4844,7 +4844,7 @@ impl HostList {
                     Step::Memory(_) => C::StepMemoryUs,
                 },
             );
-            // mac (`WINMAC_RELAY_GPU_COPIES`): the GPU copies pending in this
+            // mac (`SVX_RELAY_GPU_COPIES`): the GPU copies pending in this
             // submission that a CPU step here meets are made on the CPU first.
             match step {
                 &Step::Copy(dst, src, len) | &Step::Move(dst, src, len) => {
@@ -4864,7 +4864,7 @@ impl HostList {
                         if batch.cut {
                             relay::split_copy(dst, src, len);
                         }
-                        // mac (`WINMAC_RELAY_GPU_COPIES`): one that would
+                        // mac (`SVX_RELAY_GPU_COPIES`): one that would
                         // wait for a flight goes to the GPU behind it.
                         on_gpu = batch.gpu_copies.take(dst, src, len, matches!(step, Step::Move(..)), batch.cut);
                         if !on_gpu {
@@ -4888,7 +4888,7 @@ impl HostList {
                     batch.in_title_copy = true;
                     batch.title_copied(dst, len);
                     batch.in_title_copy = false;
-                    // mac: `WINMAC_ALIAS_PHYSICAL=verify`: into view memory?
+                    // mac: `SVX_ALIAS_PHYSICAL=verify`: into view memory?
                     crate::alias_verify::title_copy(dst, len);
                     crate::alias::title_copy(dst, len, std::mem::take(&mut batch.cut));
                     if on_gpu {
@@ -4953,7 +4953,7 @@ impl HostList {
                     continue;
                 }
                 Step::GpuWrite(shadow, address, len, marked, _) => {
-                    // mac: `WINMAC_FLIGHTS_WITH=writes`: nothing in an
+                    // mac: `SVX_FLIGHTS_WITH=writes`: nothing in an
                     // aliased copy (no snapshot to fill; the range is noted
                     // at this submission's finish, `Host::finish`).
                     if shadow.is_aliased() && unwaited::flights::with_writes() {
@@ -5019,7 +5019,7 @@ pub(crate) fn take_copy_splits() -> u64 {
 }
 
 /// A queue's piece (`lists`, in the order they run) as the host
-/// submissions it is run in: one, unless `WINMAC_COPY_ORDER=split` and a
+/// submissions it is run in: one, unless `SVX_COPY_ORDER=split` and a
 /// title copy recorded in one of the lists changes a buffer range that a
 /// command of an earlier list reads, or a list is the part of a title list
 /// cut at such a copy (`crate::ranges::copy_order_splits`). The parts are
@@ -5041,11 +5041,11 @@ pub(crate) fn take_copy_splits() -> u64 {
 pub(crate) fn copy_order_parts(
     lists: Vec<std::sync::Arc<HostList>>,
 ) -> Vec<Vec<std::sync::Arc<HostList>>> {
-    // mac: with `WINMAC_AB` flipping the split (`crate::ab`), from what
+    // mac: with `SVX_AB` flipping the split (`crate::ab`), from what
     // each list noted on its own side: a list recorded without it noted
     // nothing, and is not split at.
     if lists.len() < 2
-        || (crate::mac_switches::copy_order_split().is_none() && !crate::ab::names("WINMAC_COPY_ORDER"))
+        || (crate::mac_switches::copy_order_split().is_none() && !crate::ab::names("SVX_COPY_ORDER"))
     {
         return vec![lists];
     }
@@ -5147,7 +5147,7 @@ struct Batch {
     /// Where each copy in `current` sits in memory, by copy: a title copy
     /// reaches by its bytes only the copies that can hold them, not
     /// every copy flushed.
-    extents: winmac_formats::extents::Extents,
+    extents: silvex_formats::extents::Extents,
     /// Aliased memory asked for (`crate::alias`), by copy: never copied,
     /// counted once per submission for the frame line.
     zero_copy: AddressMap<crate::ranges::Ranges>,
@@ -5157,17 +5157,17 @@ struct Batch {
     /// The list being prepared starts after a copy-order cut and has not
     /// made a title copy yet (`crate::alias::title_copy`).
     cut: bool,
-    /// mac (`WINMAC_RELAY_GPU_COPIES`): title copies made on the GPU at the
+    /// mac (`SVX_RELAY_GPU_COPIES`): title copies made on the GPU at the
     /// front of the submission, kept until its landing.
     gpu_copies: relay::gpu_copies::Copies,
-    /// mac (`WINMAC_FLUSH_OVERLAPPING=1`): a title
+    /// mac (`SVX_FLUSH_OVERLAPPING=1`): a title
     /// copy not into memory shown twice flushes only the pending refreshes
     /// its window can change ([`Batch::title_copied`]).
     overlap_only: bool,
     /// mac: a title copy's step is running: its refresh batches count
     /// inside it ([`REFRESH_CLOCK`]).
     in_title_copy: bool,
-    /// mac (E2c of flights, `WINMAC_FLIGHTS_WITH=alias,uploads2`): asks for
+    /// mac (E2c of flights, `SVX_FLIGHTS_WITH=alias,uploads2`): asks for
     /// clean copies made while the submission left still runs and that its
     /// landing may tell, set aside ([`Batch::replay`]).
     stash: Stashed,
@@ -5189,7 +5189,7 @@ impl Drop for Stashed {
 /// For the frame line, since the last one: title copies (not into memory
 /// shown twice), those into memory shown twice; refreshes of copies made
 /// before title copies (copies, ranges, bytes, µs); copies' refreshes a
-/// title copy left queued (`WINMAC_FLUSH_OVERLAPPING`); refreshes made by
+/// title copy left queued (`SVX_FLUSH_OVERLAPPING`); refreshes made by
 /// every other flush (copies, ranges, bytes, µs).
 static FLUSHES: [std::sync::atomic::AtomicU64; 11] = [const { std::sync::atomic::AtomicU64::new(0) }; 11];
 
@@ -5206,7 +5206,7 @@ fn flush_line(frames: f64) -> String {
         at_us / 1e3,
         other_bytes / 1e6,
         other_us / 1e3,
-        if crate::mac_switches::flush_overlapping() { " (WINMAC_FLUSH_OVERLAPPING)" } else { "" }
+        if crate::mac_switches::flush_overlapping() { " (SVX_FLUSH_OVERLAPPING)" } else { "" }
     )
 }
 
@@ -5227,7 +5227,7 @@ static REFRESH_CLOCK: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::at
 fn refresh_clock_line(frames: f64, copies_ms: f64) -> String {
     let [outside, inside, thread] =
         REFRESH_CLOCK.each_ref().map(|n| n.swap(0, Ordering::Relaxed) as f64 / 1e3 / frames.max(1.0));
-    // mac: for the `WINMAC_NMT_COPIES` line (`crate::nmt_copies`).
+    // mac: for the `SVX_NMT_COPIES` line (`crate::nmt_copies`).
     crate::nmt_copies::clocked((copies_ms - thread + outside).max(0.0), thread);
     format!(
         "; copies by the clock: {:.1} ms on the submitting thread, {:.1} ms of it in refresh batches ({inside:.1} ms \
@@ -5237,12 +5237,12 @@ fn refresh_clock_line(frames: f64, copies_ms: f64) -> String {
     )
 }
 
-/// `WINMAC_SYNC_EPOCH` since the last frame line: ranges of copies with
+/// `SVX_SYNC_EPOCH` since the last frame line: ranges of copies with
 /// changed pages that were not current yet (asked), those of them left out
 /// because none of their pages changed, and the bytes those asked for.
 static EPOCH: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
 
-/// The frame line's part for `WINMAC_SYNC_EPOCH` (`frames` since the last
+/// The frame line's part for `SVX_SYNC_EPOCH` (`frames` since the last
 /// one), empty with the switch off.
 fn epoch_line(frames: f64) -> String {
     if !crate::mac_switches::sync_epoch(unwaited::flights::on) {
@@ -5272,7 +5272,7 @@ fn refresh(shadow: &crate::shadow::Shadow, address: usize, len: usize, early: bo
     })
 }
 
-/// mac (`WINMAC_PREP_FLUSH`, `crate::prep_cut`): a refresh flush's
+/// mac (`SVX_PREP_FLUSH`, `crate::prep_cut`): a refresh flush's
 /// refreshes `work` in two phases, into `results` as `Batch::flush_made`'s
 /// parallel form leaves them (per copy, per range: from, to, bytes copied,
 /// microseconds). First the takes of every range of a tracked copy with
@@ -5467,13 +5467,13 @@ impl Batch {
             }
             return;
         }
-        // `WINMAC_SYNC_EPOCH=1`: a range no
+        // `SVX_SYNC_EPOCH=1`: a range no
         // page of which the title wrote since the copy took it is left out,
         // decided here, where `clean` above decides for the whole copy.
         // The refresh it would get at the next flush copies the same
         // nothing: every step of the submission that writes title memory
         // flushes first (`title_copied`, `title_written`; with
-        // `WINMAC_FLUSH_OVERLAPPING` a title copy only what it can change,
+        // `SVX_FLUSH_OVERLAPPING` a title copy only what it can change,
         // and the rest reads the same bytes later), the submission
         // before has been finished and copied back (no flights), and its
         // pages stay in the changed set until a take, so what the title's
@@ -5539,7 +5539,7 @@ impl Batch {
         }
     }
 
-    /// `WINMAC_FLUSH_OVERLAPPING`: before
+    /// `SVX_FLUSH_OVERLAPPING`: before
     /// a title copy whose window (`touched`) is `[from, to)`, only the
     /// pending refreshes of copies whose queued ranges reach into it are
     /// made. The others read bytes the title copy does not change (memory
@@ -5618,7 +5618,7 @@ impl Batch {
         let mut total = 0;
         #[cfg(feature = "diagnostics")]
         let mut counted = crate::copystat::hold();
-        // mac (`WINMAC_PREP_FLUSH`): in two phases (`crate::prep_cut`).
+        // mac (`SVX_PREP_FLUSH`): in two phases (`crate::prep_cut`).
         let two_phase = crate::prep_cut::flush() && !self.early;
         if two_phase
             || crate::shadow::parallel_copies_enabled()
@@ -5719,7 +5719,7 @@ impl Batch {
             if total > before {
                 self.copied.0 += 1;
                 self.copied.1 += total - before;
-                // mac: where the copied memory lies (`WINMAC_PHYSICAL_RUNS`).
+                // mac: where the copied memory lies (`SVX_PHYSICAL_RUNS`).
                 if crate::physical_runs::on() {
                     crate::physical_runs::refreshed(start as usize, len as usize, total - before, spent);
                 }
@@ -5728,7 +5728,7 @@ impl Batch {
         total
     }
 
-    /// At the end of the submission's preparing, with `WINMAC_ALIAS_BUFFERS`:
+    /// At the end of the submission's preparing, with `SVX_ALIAS_BUFFERS`:
     /// what it asked of aliased memory and copied into host copies, for the
     /// frame line.
     fn count_zero_copy(&mut self) {
@@ -5756,12 +5756,12 @@ impl Batch {
     /// done before its first GPU command, so it runs with the new ones
     /// (the title's TAA passes then work on a quarter of the screen,
     /// `notes/uav-size.md`). The first 32 such copies of a run and those
-    /// of listed capture frames; `WINMAC_COPY_ORDER=0` turns it off. With
-    /// `WINMAC_COPY_ORDER=split` such a copy starts a submission of its
+    /// of listed capture frames; `SVX_COPY_ORDER=0` turns it off. With
+    /// `SVX_COPY_ORDER=split` such a copy starts a submission of its
     /// own, so a line here then names one the split did not see.
     ///
     /// Returns whether the copy is to be left out: with
-    /// `WINMAC_COPY_ORDER=keep`, an experiment, when all it writes is one
+    /// `SVX_COPY_ORDER=keep`, an experiment, when all it writes is one
     /// such range. Then the commands before it run with the bytes the
     /// title gave them, and those after it too (wrongly: they wanted the
     /// new ones): it shows what the earlier ones do with their own bytes.
@@ -5770,10 +5770,10 @@ impl Batch {
         static LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         // Off, or on and whether such a copy is left out.
         static MODE: OnceLock<Option<bool>> = OnceLock::new();
-        let Some(keep) = *MODE.get_or_init(|| match std::env::var("WINMAC_COPY_ORDER").as_deref() {
+        let Some(keep) = *MODE.get_or_init(|| match std::env::var("SVX_COPY_ORDER").as_deref() {
             Ok("0") => None,
             Ok("keep") => {
-                tracing::info!("WINMAC_COPY_ORDER=keep: a title copy that only changes a small range read earlier in its submission is not made (experiment)");
+                tracing::info!("SVX_COPY_ORDER=keep: a title copy that only changes a small range read earlier in its submission is not made (experiment)");
                 Some(true)
             }
             _ => Some(false),
@@ -5800,13 +5800,13 @@ impl Batch {
                 b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
             };
             tracing::info!(
-                target: "winmac_gpu::trace",
+                target: "silvex_gpu::trace",
                 "copy order: a title copy changes {:#x}+{}, which commands earlier in this submission read through a table ({views} view ranges): {:?} becomes {:?}; {}",
                 from,
                 to - from,
                 floats(&old[..n]),
                 floats(&new[..n]),
-                if left_out { "left out (WINMAC_COPY_ORDER=keep)" } else { "they run with the new bytes" }
+                if left_out { "left out (SVX_COPY_ORDER=keep)" } else { "they run with the new bytes" }
             );
         }
         left_out
@@ -5888,7 +5888,7 @@ pub(crate) fn copy_mapped(dst: *mut u8, src: *const u8, len: usize, title_dst: b
     if len == 0 {
         return;
     }
-    // `WINMAC_NMT_COPIES=wide`:
+    // `SVX_NMT_COPIES=wide`:
     // a big copy into a host copy in pieces, on several threads; each piece
     // is copied (and its unmapped pages found) as the whole would be. Big
     // copies counted either way.
@@ -6366,7 +6366,7 @@ struct Presenter {
     compositor: Option<std::result::Result<crate::composite::Compositor, ()>>,
     /// The texture the blend pass writes.
     blended: Option<ID3D12Resource>,
-    /// mac (`WINMAC_LANDER=2`): the present lists sent ahead.
+    /// mac (`SVX_LANDER=2`): the present lists sent ahead.
     ahead: present_ahead::Ring,
 }
 
@@ -6432,7 +6432,7 @@ impl Meter {
     /// Counts a presented frame.
     fn frame(&mut self, hwnd: HWND) {
         #[cfg(feature = "diagnostics")]
-        tracing::debug!(target: "winmac_gpu::frame", token = crate::frame::current(), "present");
+        tracing::debug!(target: "silvex_gpu::frame", token = crate::frame::current(), "present");
         self.frames += 1;
         crate::memory::log_frame();
         #[cfg(feature = "diagnostics")]
@@ -6442,7 +6442,7 @@ impl Meter {
             frames: self.frames,
             drawn: crate::draw::drawn(),
         };
-        // mac: at a `WINMAC_AB` flip (`crate::ab`) the frame line's window
+        // mac: at a `SVX_AB` flip (`crate::ab`) the frame line's window
         // ends, so that no line mixes the two sides.
         let flipped = crate::ab::take_flip();
         let caption_rates = self.caption_window.sample(next, Duration::from_secs(1));
@@ -6462,24 +6462,24 @@ impl Meter {
             let [back_ms, back_mb] = [0, 1].map(|i| {
                 COPY_BACK[i].swap(0, Ordering::Relaxed) as f64 / [1e3, 1e6][i] / report_frames
             });
-            // With `WINMAC_ALIAS_BUFFERS` only (else empty): the same frames'
+            // With `SVX_ALIAS_BUFFERS` only (else empty): the same frames'
             // zero-copy and copy paths.
             let zero_copy = crate::alias::frame_line(report_frames);
             // mac: the guard lock's waits and the protection calls, always.
             let guards = crate::watch::frame_line(report_frames);
-            // With `WINMAC_SYNC_EPOCH=1` only.
+            // With `SVX_SYNC_EPOCH=1` only.
             let epoch = epoch_line(report_frames);
             // mac: write snapshots and their copy-back compares, always
-            // (`WINMAC_SNAPSHOT_SPANS`).
+            // (`SVX_SNAPSHOT_SPANS`).
             let snapshots = crate::shadow::snapshot_line(report_frames);
-            // mac: where the refreshes were made (`WINMAC_FLUSH_OVERLAPPING`),
+            // mac: where the refreshes were made (`SVX_FLUSH_OVERLAPPING`),
             // always.
             let flushes = flush_line(report_frames);
             // mac: the copies' wall time against their thread time, always.
             let refresh_clock = refresh_clock_line(report_frames, copy_ms);
             // mac: what the marked pages' copy-back compared and wrote, always.
             let marked = crate::shadow::marked_back_line(report_frames);
-            // mac: the queues' pieces, joined or not (`WINMAC_COALESCE_PIECES`),
+            // mac: the queues' pieces, joined or not (`SVX_COALESCE_PIECES`),
             // always.
             let pieces = joined::frame_line(report_frames);
             let dropped = crate::draw::take_dropped() as f64 / report_frames;
@@ -6515,47 +6515,47 @@ impl Meter {
             unwaited::log(report_frames);
             // mac: the serial path's parts and waits, always.
             crate::serial_clocks::log(report_frames);
-            // mac: `WINMAC_LANDER` (nothing without it).
+            // mac: `SVX_LANDER` (nothing without it).
             lander::log(report_frames);
-            // mac: `WINMAC_WAIT_PROBE` and `WINMAC_MEMORY_KINDS` (nothing without them).
+            // mac: `SVX_WAIT_PROBE` and `SVX_MEMORY_KINDS` (nothing without them).
             crate::wait_probe::log(report_frames);
             crate::memory_kinds::log(report_frames);
-            // mac: `WINMAC_WHOLE_CHANGED` (nothing without it).
+            // mac: `SVX_WHOLE_CHANGED` (nothing without it).
             crate::whole_changed::log(report_frames);
             crate::hot_pages::log(report_frames);
-            // mac: the slot steps, counted (`WINMAC_SLOT_STEPS`), always.
+            // mac: the slot steps, counted (`SVX_SLOT_STEPS`), always.
             crate::slot_steps::log(report_frames);
-            // mac: the copies, thread and wall time (`WINMAC_NMT_COPIES`), always.
+            // mac: the copies, thread and wall time (`SVX_NMT_COPIES`), always.
             crate::nmt_copies::log(report_frames, copy_ms, copy_mb);
             // mac: the texture refreshes and the eviction pass split
-            // (`WINMAC_NMT_TEX`, nothing without it).
+            // (`SVX_NMT_TEX`, nothing without it).
             crate::nmt_tex::log(report_frames, texture_ms, texture_mb);
-            // mac: guarded pages and write faults (`WINMAC_NMT_PAGES`; nothing without it).
+            // mac: guarded pages and write faults (`SVX_NMT_PAGES`; nothing without it).
             crate::nmt_pages::log(report_frames);
-            // mac: `WINMAC_PREP_FLUSH`, `_NULLS`, `_GATHER` (nothing without them).
+            // mac: `SVX_PREP_FLUSH`, `_NULLS`, `_GATHER` (nothing without them).
             crate::prep_cut::log(report_frames);
             crate::ray_skip::log(report_frames);
-            // mac: `WINMAC_DISPATCH_BATCH` (nothing without it).
+            // mac: `SVX_DISPATCH_BATCH` (nothing without it).
             crate::indirect::dispatch_batch::log(report_frames);
             crate::texback::log(report_frames);
             crate::physical_runs::log(report_frames);
             // mac: widened views and their barrier history copies.
             crate::widened::log(report_frames);
-            // mac: the heap locks' waits (`WINMAC_HEAP_LOCKS`).
+            // mac: the heap locks' waits (`SVX_HEAP_LOCKS`).
             crate::descriptor::slots::log(report_frames);
-            // mac: `WINMAC_PLACED_AT_ONCE=read`'s counts.
+            // mac: `SVX_PLACED_AT_ONCE=read`'s counts.
             crate::placed_read::log(report_frames);
-            // mac: the view table and its lock (`WINMAC_VIEW_INLINE`), always.
+            // mac: the view table and its lock (`SVX_VIEW_INLINE`), always.
             crate::descriptor::log_views(report_frames);
-            // mac: `WINMAC_TABLE_MEMO`, with it only.
+            // mac: `SVX_TABLE_MEMO`, with it only.
             crate::draw::table_memo::log(report_frames);
             crate::bindless::log_held(report_frames);
             crate::descriptor::pool::log(report_frames);
-            // mac: `WINMAC_HEAP_SYNC_FAST`'s passes, with it or its A/B only.
+            // mac: `SVX_HEAP_SYNC_FAST`'s passes, with it or its A/B only.
             crate::descriptor::host::sync_fast::log(report_frames);
             crate::descriptor::reports::log(report_frames);
             crate::ambient_estimate::log(report_frames);
-            // mac: `WINMAC_MASK_COUNT=1`'s line, with it only.
+            // mac: `SVX_MASK_COUNT=1`'s line, with it only.
             crate::mask_count::log(report_frames);
             let (textures, bytes, used, shared, saved, replaced) = crate::resource::texture_counts();
             let (heaps, heap_used, heap_free) = crate::placement::stats();
@@ -6658,7 +6658,7 @@ impl Meter {
         *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some((hwnd.0 as usize, text));
         SETTER.call_once(|| {
             let _ = std::thread::Builder::new()
-                .name("winmac-caption".into())
+                .name("silvex-caption".into())
                 .spawn(|| {
                     loop {
                         let next = PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -6679,7 +6679,7 @@ impl Host {
     /// Shows `texture`, which is in `state` (a host state) and stays in it,
     /// as frame `frame` (saved if captures are on), with `overlay` (a
     /// texture and its host state, which it keeps) blended over it when
-    /// `WINMAC_PRESENT_COMPOSITE=1`. `None` if nothing was shown; else, in
+    /// `SVX_PRESENT_COMPOSITE=1`. `None` if nothing was shown; else, in
     /// diagnostics builds, whether the frame was black.
     pub(crate) fn present(
         &self,
@@ -6713,7 +6713,7 @@ impl Host {
         let queue = self.queue();
         let mut shown = None;
         if presenter.as_ref().is_some_and(|p| p.queue != queue) {
-            // mac (`WINMAC_LANDER=2`): its copies in the air first.
+            // mac (`SVX_LANDER=2`): its copies in the air first.
             if let Some(p) = presenter.as_ref() {
                 p.ahead.drain();
             }
@@ -6793,7 +6793,7 @@ impl Host {
         // to the title texture's own above, so the buffers are resized to match
         // before the direct copy.
         if (p.width, p.height, p.format) != (width, height, format) {
-            // mac (`WINMAC_LANDER=2`): with nothing in the air.
+            // mac (`SVX_LANDER=2`): with nothing in the air.
             present_ahead::settle_late(present_ahead::S_RESIZE);
             p.ahead.drain();
             let resized = retry.attempt(Instant::now(), || {
@@ -6823,7 +6823,7 @@ impl Host {
             let Ok(back) = p.swap_chain.GetBuffer::<ID3D12Resource>(index) else {
                 return None;
             };
-            // mac (`WINMAC_LANDER=2`): the copy (and the blend pass, its views
+            // mac (`SVX_LANDER=2`): the copy (and the blend pass, its views
             // in the list's own heap) goes behind the flights on the GPU, not
             // waited for, unless something at this present reads what they
             // write (`present_ahead::wait_reason`; then the present settled).
@@ -6935,7 +6935,7 @@ impl Host {
     ) -> Result<Presenter, (&'static str, windows::core::Error)> {
         let hwnd = match shown.or_else(title_window) {
             Some(hwnd) => hwnd,
-            None if std::env::var("WINMAC_WINDOW_SECONDARY").is_ok_and(|v| {
+            None if std::env::var("SVX_WINDOW_SECONDARY").is_ok_and(|v| {
                 v == "1"
                     || v.split_once(',').is_some_and(|(x, y)| {
                         x.trim().parse::<i32>().is_ok() && y.trim().parse::<i32>().is_ok()
@@ -7057,7 +7057,7 @@ pub(crate) fn legal_for(flags: u32, state: u32) -> u32 {
 }
 
 impl Host {
-    /// Diagnostics, `WINMAC_COPIES_IN_VIDEO_MEMORY`: [`Host::shared_buffer`]s
+    /// Diagnostics, `SVX_COPIES_IN_VIDEO_MEMORY`: [`Host::shared_buffer`]s
     /// (host copies of title memory among them) in video memory the CPU maps
     /// (a GPU upload heap, where the host has one), to measure how much of
     /// the GPU's time is shaders reading the copies over the bus. CPU reads
@@ -7066,7 +7066,7 @@ impl Host {
     fn copies_in_video_memory(&self) -> bool {
         static ON: OnceLock<bool> = OnceLock::new();
         *ON.get_or_init(|| {
-            if !crate::switch::on("WINMAC_COPIES_IN_VIDEO_MEMORY") {
+            if !crate::switch::on("SVX_COPIES_IN_VIDEO_MEMORY") {
                 return false;
             }
             let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS16::default();
@@ -7154,7 +7154,7 @@ static RETIRED: Mutex<Vec<ID3D12Resource>> = Mutex::new(Vec::new());
 /// views.
 pub(crate) fn retire(resource: ID3D12Resource) {
     // mac: taken as before; counted, and tried again first, with
-    // `WINMAC_HEAP_LOCKS` (`crate::descriptor::slots`).
+    // `SVX_HEAP_LOCKS` (`crate::descriptor::slots`).
     crate::descriptor::slots::locked(&RETIRED, crate::descriptor::slots::RETIRED).push(resource);
 }
 
@@ -7185,14 +7185,14 @@ fn release_later(what: Box<dyn std::any::Any + Send>) {
         let (tx, rx) = std::sync::mpsc::channel::<Box<dyn std::any::Any + Send>>();
         // Without the thread the receiver is gone: sends fail and drop here.
         let _ = std::thread::Builder::new()
-            .name("winmac-release".into())
+            .name("silvex-release".into())
             .spawn(move || rx.into_iter().for_each(drop));
         tx
     });
     let _ = release.send(what);
 }
 
-/// Diagnostics: a noted command running a shader `WINMAC_TRACE_SHADERS`
+/// Diagnostics: a noted command running a shader `SVX_TRACE_SHADERS`
 /// names (hashes, comma-separated) is logged with what it binds: all of
 /// them in listed capture frames, the first 500 elsewhere.
 #[cfg(feature = "diagnostics")]
@@ -7206,25 +7206,25 @@ fn traced(what: &str) {
     }
 }
 
-/// The shader hashes `WINMAC_TRACE_SHADERS` lists (comma-separated;
+/// The shader hashes `SVX_TRACE_SHADERS` lists (comma-separated;
 /// diagnostics).
 #[cfg(feature = "diagnostics")]
 pub(crate) fn traced_shaders() -> &'static [String] {
     static HASHES: OnceLock<Vec<String>> = OnceLock::new();
     HASHES.get_or_init(|| {
-        let v = std::env::var("WINMAC_TRACE_SHADERS").unwrap_or_default();
+        let v = std::env::var("SVX_TRACE_SHADERS").unwrap_or_default();
         v.split(',').map(str::trim).filter(|h| !h.is_empty()).map(str::to_owned).collect()
     })
 }
 
-/// The shader hashes `WINMAC_TRACE_READS` lists (comma-separated;
+/// The shader hashes `SVX_TRACE_READS` lists (comma-separated;
 /// diagnostics): in listed capture frames, what a pipeline with one of
 /// them reads is logged (`crate::draw`).
 #[cfg(feature = "diagnostics")]
 pub(crate) fn traced_reads() -> &'static [String] {
     static HASHES: OnceLock<Vec<String>> = OnceLock::new();
     HASHES.get_or_init(|| {
-        let v = std::env::var("WINMAC_TRACE_READS").unwrap_or_default();
+        let v = std::env::var("SVX_TRACE_READS").unwrap_or_default();
         v.split(',').map(str::trim).filter(|h| !h.is_empty()).map(str::to_owned).collect()
     })
 }
@@ -7235,7 +7235,7 @@ pub(crate) fn is_traced(what: &str) -> bool {
     traced_shaders().iter().any(|h| what.contains(h.as_str()))
 }
 
-/// Diagnostics, `WINMAC_GPU_TIMING`: every command of the list during
+/// Diagnostics, `SVX_GPU_TIMING`: every command of the list during
 /// whose run (each list alone) the device was found removed.
 fn removed_during(runs: &[&HostList], list: Option<usize>) -> String {
     #[cfg(feature = "diagnostics")]
@@ -7253,7 +7253,7 @@ fn removed_during(runs: &[&HostList], list: Option<usize>) -> String {
 
 /// For adapters without device-removed data (the software one): the last
 /// commands each list of the failed submission noted (diagnostics, with
-/// `WINMAC_D3D12_DRED`).
+/// `SVX_D3D12_DRED`).
 fn last_notes(runs: &[&HostList]) -> String {
     #[cfg(feature = "diagnostics")]
     {
@@ -7367,7 +7367,7 @@ pub(crate) fn uav_barrier() -> D3D12_RESOURCE_BARRIER {
 pub(crate) fn window(width: u32, height: u32) -> windows::core::Result<HWND> {
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::Builder::new()
-        .name("winmac-window".into())
+        .name("silvex-window".into())
         .spawn(move || {
             let made = make_window(width, height);
             let ok = made.is_ok();
@@ -7394,7 +7394,7 @@ extern "system" fn window_proc(
 }
 
 fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
-    const CLASS: PCWSTR = w!("WinMac");
+    const CLASS: PCWSTR = w!("Silvex");
     let title: Vec<_> = crate::window_title().encode_utf16().chain([0]).collect();
     // SAFETY: registers our class once and creates a window of it.
     unsafe {
@@ -7590,7 +7590,7 @@ mod batch {
         done(pb, Some(b));
     }
 
-    /// `WINMAC_FLUSH_OVERLAPPING`: the same, with
+    /// `SVX_FLUSH_OVERLAPPING`: the same, with
     /// only overlapping refreshes made before a title copy: the disjoint
     /// copy's refresh waits for the submission's flush, once.
     #[test]
@@ -7625,7 +7625,7 @@ mod batch {
         done(pb, Some(b));
     }
 
-    /// `WINMAC_FLUSH_OVERLAPPING`: a title copy flushes only the pending
+    /// `SVX_FLUSH_OVERLAPPING`: a title copy flushes only the pending
     /// refreshes that reach its window, the overlapping copy holds the
     /// bytes from before it, the others stay queued (their places in
     /// `pending` kept right) and take later asks of the same copies.
@@ -7673,7 +7673,7 @@ mod batch {
         done(pc, Some(c));
     }
 
-    /// `WINMAC_FLUSH_OVERLAPPING`: a title copy into memory shown at two
+    /// `SVX_FLUSH_OVERLAPPING`: a title copy into memory shown at two
     /// addresses still makes every pending refresh first, disjoint or not.
     #[test]
     fn a_title_copy_into_memory_shown_twice_still_flushes_everything() {
@@ -7863,7 +7863,7 @@ mod batch {
 
 #[cfg(test)]
 mod withholding {
-    /// mac: `WINMAC_WITHHELD_COPIES=1` with `WINMAC_ALIAS_BUFFERS=1` (under
+    /// mac: `SVX_WITHHELD_COPIES=1` with `SVX_ALIAS_BUFFERS=1` (under
     /// Wine on Rosetta; else skipped): a dispatch's write by a program using
     /// title memory whose list missed, through a root UAV into a title buffer
     /// in an aliased region, lands once (the alias is title memory) and
@@ -7882,7 +7882,7 @@ mod withholding {
         if crate::mac_switches::withheld_copies() != crate::mac_switches::WithheldCopies::Evidence
             || !crate::alias::enabled()
         {
-            eprintln!("skipped: needs WINMAC_WITHHELD_COPIES=1 and WINMAC_ALIAS_BUFFERS=1 under Wine");
+            eprintln!("skipped: needs SVX_WITHHELD_COPIES=1 and SVX_ALIAS_BUFFERS=1 under Wine");
             return;
         }
         let Some(host) = super::host() else {

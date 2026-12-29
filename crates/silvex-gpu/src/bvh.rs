@@ -1,4 +1,4 @@
-//! mac (`WINMAC_METAL_RT=1`): the console's ray-tracing structure
+//! mac (`SVX_METAL_RT=1`): the console's ray-tracing structure
 //! builder (`XboxBvhBuilder.dll`) at its API boundary: the title's calls into it, hooked at
 //! The title's imports (`apps/silvex` places them).
 //!
@@ -101,8 +101,8 @@ static HOOKED: AtomicBool = AtomicBool::new(false);
 /// copy.
 static CONSOLE: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
 
-/// Whether the hooks are wanted: `WINMAC_METAL_RT=1` with the builder running
-/// (`WINMAC_BVH_BUILDER=1`) on the Metal backend.
+/// Whether the hooks are wanted: `SVX_METAL_RT=1` with the builder running
+/// (`SVX_BVH_BUILDER=1`) on the Metal backend.
 pub fn wanted() -> bool {
     crate::mac_switches::metal_rt() && crate::metal::on()
 }
@@ -125,14 +125,14 @@ pub extern "system" fn prebuild(this: usize, inputs: *const u8, stream: *const u
     // SAFETY: the DLL's function as the title's import was bound (set before any call reaches
     // this hook), called as the title calls it.
     let dll: extern "system" fn(usize, *const u8, *const u8, *mut u8) = unsafe { std::mem::transmute(console(0)) };
-    // `WINMAC_METAL_RT=only`: the DLL is not asked; the title is told Metal's sizes.
-    // `WINMAC_METAL_RT_PREBUILD=console` (a diagnostic for `only`): the DLL answers the prebuild, as beside
+    // `SVX_METAL_RT=only`: the DLL is not asked; the title is told Metal's sizes.
+    // `SVX_METAL_RT_PREBUILD=console` (a diagnostic for `only`): the DLL answers the prebuild, as beside
     // it, and nothing else of it is called: what the title does with the console's sizes and Metal's structures.
     static CONSOLE_SIZES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let console_sizes = *CONSOLE_SIZES.get_or_init(|| {
-        let on = crate::mac_switches::metal_rt_only() && std::env::var("WINMAC_METAL_RT_PREBUILD").is_ok_and(|v| v.trim() == "console");
+        let on = crate::mac_switches::metal_rt_only() && std::env::var("SVX_METAL_RT_PREBUILD").is_ok_and(|v| v.trim() == "console");
         if on {
-            tracing::warn!("WINMAC_METAL_RT_PREBUILD=console: the console builder answers the prebuilds; its other functions are not called");
+            tracing::warn!("SVX_METAL_RT_PREBUILD=console: the console builder answers the prebuilds; its other functions are not called");
         }
         on
     });
@@ -173,10 +173,10 @@ pub extern "system" fn rehydrate(this: usize, list: usize, count: u32, descs: *c
     // SAFETY: as in `prebuild`.
     let dll: extern "system" fn(usize, usize, u32, *const u8, *const u64) -> i32 = unsafe { std::mem::transmute(console(2)) };
     // `only`: the DLL's rehydrate is not called; its answer is success (S_OK).
-    // `WINMAC_METAL_RT_REHYDRATE_FIRST=1` (a diagnostic, beside the builder): the descriptions are read and the
+    // `SVX_METAL_RT_REHYDRATE_FIRST=1` (a diagnostic, beside the builder): the descriptions are read and the
     // Metal builds recorded ahead of the DLL's call, as `only` reads them: what the DLL's call does to them.
     static FIRST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let first = *FIRST.get_or_init(|| std::env::var("WINMAC_METAL_RT_REHYDRATE_FIRST").is_ok_and(|v| v.trim() == "1"));
+    let first = *FIRST.get_or_init(|| std::env::var("SVX_METAL_RT_REHYDRATE_FIRST").is_ok_and(|v| v.trim() == "1"));
     if first && !crate::mac_switches::metal_rt_only() {
         crate::rt::rehydrated(list, count, descs);
         return dll(this, list, count, descs, cpu);
@@ -211,7 +211,7 @@ pub(crate) fn rehydrate_answers() -> [usize; 3] {
 }
 
 /// Whether the title's two functions of structure memory are to be observed
-/// (`WINMAC_METAL_RT_FREE=1`): `apps/silvex` detours them before the title runs.
+/// (`SVX_METAL_RT_FREE=1`): `apps/silvex` detours them before the title runs.
 pub fn frees_wanted() -> bool {
     crate::mac_switches::metal_rt_free()
 }
@@ -293,10 +293,10 @@ pub fn now_hooked(console: [usize; 4]) {
     }
     HOOKED.store(true, Ordering::Release);
     if crate::mac_switches::metal_rt_only() {
-        tracing::info!("WINMAC_METAL_RT=only: the title's calls into the ray-tracing structure builder are taken (prebuild, build, rehydrate, copy); the builder's own functions are not called");
+        tracing::info!("SVX_METAL_RT=only: the title's calls into the ray-tracing structure builder are taken (prebuild, build, rehydrate, copy); the builder's own functions are not called");
     } else {
         tracing::info!(
-            "WINMAC_METAL_RT=1: the title's calls into the ray-tracing structure builder are observed (prebuild, build, \
+            "SVX_METAL_RT=1: the title's calls into the ray-tracing structure builder are observed (prebuild, build, \
              rehydrate, copy); the builder's own functions still run"
         );
     }

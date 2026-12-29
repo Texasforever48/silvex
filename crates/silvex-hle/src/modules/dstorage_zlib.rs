@@ -1,5 +1,5 @@
 //! DirectStorage RFC 1950 zlib inflation using `zlib-rs` + SIMD Adler-32 by
-//! default (`WINMAC_DSTORAGE_ZLIB=0` or `miniz` falls back to `miniz_oxide`).
+//! default (`SVX_DSTORAGE_ZLIB=0` or `miniz` falls back to `miniz_oxide`).
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::cell::RefCell;
@@ -9,11 +9,11 @@ use std::sync::OnceLock;
 const INVALID_DATA: i32 = 0x8007_000D_u32 as i32;
 
 /// Whether DirectStorage zlib inflation uses `zlib-rs` with SIMD Adler-32.
-/// On by default; set `WINMAC_DSTORAGE_ZLIB=0` or `miniz` to fall back to `miniz_oxide`.
+/// On by default; set `SVX_DSTORAGE_ZLIB=0` or `miniz` to fall back to `miniz_oxide`.
 pub(crate) fn use_zlib_rs_inflate() -> bool {
     static ZLIB_RS: OnceLock<bool> = OnceLock::new();
     *ZLIB_RS.get_or_init(|| {
-        let off = std::env::var("WINMAC_DSTORAGE_ZLIB").is_ok_and(|v| {
+        let off = std::env::var("SVX_DSTORAGE_ZLIB").is_ok_and(|v| {
             let v = v.trim();
             v == "0"
                 || v.eq_ignore_ascii_case("false")
@@ -23,7 +23,7 @@ pub(crate) fn use_zlib_rs_inflate() -> bool {
         });
         if off {
             tracing::info!(
-                "WINMAC_DSTORAGE_ZLIB=miniz: DirectStorage zlib inflation uses miniz_oxide fallback"
+                "SVX_DSTORAGE_ZLIB=miniz: DirectStorage zlib inflation uses miniz_oxide fallback"
             );
         }
         !off

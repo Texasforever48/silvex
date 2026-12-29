@@ -1,4 +1,4 @@
-//! mac: what the settings menu (`winmac_hle::settings`) changes on the
+//! mac: what the settings menu (`silvex_hle::settings`) changes on the
 //! native Metal backend while the title runs: MetalFX frame interpolation,
 //! the present filter and the frame-rate counter, each read once from the
 //! environment by the bridge until now. Asked for from any thread; the
@@ -65,7 +65,7 @@ pub fn state(option: Live) -> Option<(u32, bool)> {
 
 /// The title's frame reset begins (no caller at present: a hook of the title's frame reset would call it): the
 /// render targets it gives up from here on may be released once nothing
-/// uses them (`WINMAC_METAL_TARGET_EVICT`, `crate::metal::texture`).
+/// uses them (`SVX_METAL_TARGET_EVICT`, `crate::metal::texture`).
 pub fn frame_reset_begins() {
     #[cfg(windows)]
     crate::metal::texture::frame_reset_begins();
@@ -75,7 +75,7 @@ pub fn frame_reset_begins() {
 /// its frame (a row marked "now, resets", the upscaler's mode): `Some` with
 /// a line for the panel when the change is refused, the device having too
 /// little memory left for the title's old and new render targets together
-/// (`WINMAC_METAL_GOVERNOR=1`, `crate::metal::governor`). `None`: go on.
+/// (`SVX_METAL_GOVERNOR=1`, `crate::metal::governor`). `None`: go on.
 pub fn reset_refused() -> Option<String> {
     #[cfg(windows)]
     return crate::metal::governor::reset_refusal();

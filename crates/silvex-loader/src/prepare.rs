@@ -1,8 +1,8 @@
 //! Turns a title's image into something the Windows loader maps but does
 //! not run. Pure byte manipulation, so it is testable on any host.
 
-use winmac_pe::layout::{self, dir, dll_flags, file_flags};
-use winmac_pe::{ImageInfo, PeError};
+use silvex_pe::layout::{self, dir, dll_flags, file_flags};
+use silvex_pe::{ImageInfo, PeError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PrepareError {
@@ -27,7 +27,7 @@ pub struct PreparedImage {
 impl PreparedImage {
     /// File name for the patched copy, unique per original build.
     pub fn file_name(&self) -> String {
-        format!("winmac-image-{}.dll", &self.original_hash.to_hex()[..16])
+        format!("silvex-image-{}.dll", &self.original_hash.to_hex()[..16])
     }
 }
 
@@ -192,7 +192,7 @@ mod tests {
     /// An `ImageInfo` with one section mapping `rva` to `file_offset`.
     fn info_with_section(rva: u32, file_offset: u32, file_size: u32) -> ImageInfo {
         ImageInfo {
-            machine: winmac_pe::MACHINE_AMD64,
+            machine: silvex_pe::MACHINE_AMD64,
             characteristics: 0,
             timestamp: 0,
             subsystem: 0,
@@ -202,7 +202,7 @@ mod tests {
             entry_rva: 0,
             stack_reserve: 0,
             stack_commit: 0,
-            sections: vec![winmac_pe::SectionInfo {
+            sections: vec![silvex_pe::SectionInfo {
                 name: ".sec".into(),
                 rva,
                 virtual_size: file_size,
@@ -299,7 +299,7 @@ mod tests {
         d[..2].copy_from_slice(b"MZ");
         d[layout::DOS_E_LFANEW..layout::DOS_E_LFANEW + 4].copy_from_slice(&0x40u32.to_le_bytes());
         d[0x40..0x44].copy_from_slice(b"PE\0\0");
-        d[0x44..0x46].copy_from_slice(&winmac_pe::MACHINE_AMD64.to_le_bytes());
+        d[0x44..0x46].copy_from_slice(&silvex_pe::MACHINE_AMD64.to_le_bytes());
         d[0x46..0x48].copy_from_slice(&1u16.to_le_bytes()); // one section
         d[0x54..0x56].copy_from_slice(&240u16.to_le_bytes()); // optional header size
         d[0x56..0x58].copy_from_slice(&0x2022u16.to_le_bytes()); // characteristics

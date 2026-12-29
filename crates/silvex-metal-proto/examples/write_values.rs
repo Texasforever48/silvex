@@ -1,4 +1,4 @@
-//! End-to-end test of `Cmd::WriteValues` under Wine: `winmac-metal-host`
+//! End-to-end test of `Cmd::WriteValues` under Wine: `silvex-metal-host`
 //! injected, bottom-of-pipe value writes stored by the GPU into title-style
 //! memory (private and a section view), checked from the CPU. No metallib.
 //!   write_values.exe
@@ -17,7 +17,7 @@ fn main() {
 #[cfg(windows)]
 mod win {
     use std::time::{Duration, Instant};
-    use winmac_metal_proto::{Client, Record, ValueWrite};
+    use silvex_metal_proto::{Client, Record, ValueWrite};
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::System::Memory::*;
 

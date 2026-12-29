@@ -18,7 +18,7 @@ impl Drop for ScratchDir {
 fn census_reports_unreadable_files_and_continues_scanning() {
     let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let path = std::env::temp_dir().join(format!(
-        "winmac-census-unreadable-{}-{}",
+        "silvex-census-unreadable-{}-{}",
         std::process::id(),
         timestamp.as_nanos()
     ));
@@ -47,7 +47,7 @@ fn census_reports_unreadable_files_and_continues_scanning() {
         Some(32), // ERROR_SHARING_VIOLATION
     );
 
-    let output = Command::new(env!("CARGO_BIN_EXE_winmac"))
+    let output = Command::new(env!("CARGO_BIN_EXE_silvex"))
         .args(["census", "--strict"])
         .args([&locked, &empty, &short, &text, &readable])
         .output()

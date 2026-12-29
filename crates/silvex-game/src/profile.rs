@@ -1,4 +1,4 @@
-//! The sections of a title profile (`winmac_core::profile`): what each
+//! The sections of a title profile (`silvex_core::profile`): what each
 //! subsystem reads from the user's file as its table.
 //!
 //! Where a section names a function or a global it gives its name in the
@@ -20,7 +20,7 @@ pub struct Code {
     pub bytes: Vec<u8>,
 }
 
-/// `[bvh]`: the ray-tracing structures' memory (`WINMAC_METAL_RT_FREE`).
+/// `[bvh]`: the ray-tracing structures' memory (`SVX_METAL_RT_FREE`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Bvh {
@@ -33,7 +33,7 @@ pub struct Bvh {
 }
 
 /// `[pager]`: the streaming pager replaced by the layer's allocator
-/// (`WINMAC_PAGER_ARENA`).
+/// (`SVX_PAGER_ARENA`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pager {
@@ -82,7 +82,7 @@ macro_rules! names {
 
 names! {
     /// `[mips.calls]`: the title functions the mip streaming's replacements
-    /// call (`winmac_game::mips::Calls`).
+    /// call (`silvex_game::mips::Calls`).
     MipsCalls {
         pool_release, round_size, file_offset, file_object, read, issued_seq, create_texture, name_hash,
         take_storage, release_ref, set_min_mip, slot_set_min_mip, level_bytes, requested_bytes, push_free,
@@ -96,7 +96,7 @@ names! {
 
 names! {
     /// `[mips.globals]`: the title's globals they use
-    /// (`winmac_game::mips::Globals` but for `readback_hash`, a value).
+    /// (`silvex_game::mips::Globals` but for `readback_hash`, a value).
     MipsGlobals {
         classes, slots, jobs_pending, jobs_reading, jobs_reading_tail, tracked, readback_done, readback_dict,
         readback_texture, readback_item, readback_table, tls_index, loaded_vtable, view_params_all, virtual_free,
@@ -104,7 +104,7 @@ names! {
     }
 }
 
-/// `[mips]`: the mip streaming replaced (`WINMAC_MIPS_ON_CARD`).
+/// `[mips]`: the mip streaming replaced (`SVX_MIPS_ON_CARD`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Mips {
@@ -134,7 +134,7 @@ pub struct Mips {
     pub globals: MipsGlobals,
 }
 
-/// A CPU sampler view's fill (`winmac_game::mips::ViewFill`).
+/// A CPU sampler view's fill (`silvex_game::mips::ViewFill`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ViewFill {
@@ -163,7 +163,7 @@ pub enum ViewLayout {
 }
 
 /// What a table of the recording threads is addressed by
-/// (`winmac_game::subrender::By`).
+/// (`silvex_game::subrender::By`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum By {
@@ -191,7 +191,7 @@ pub enum Act {
 }
 
 /// A static table with an element per recording thread
-/// (`winmac_game::subrender::Table`).
+/// (`silvex_game::subrender::Table`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Table {
@@ -270,8 +270,8 @@ pub struct Particles {
     pub uses: Vec<(u32, usize)>,
 }
 
-/// `[subrender]`: more recording threads (`WINMAC_SUBRENDER_WORKERS`),
-/// field for field `winmac_game::subrender::Subrender`.
+/// `[subrender]`: more recording threads (`SVX_SUBRENDER_WORKERS`),
+/// field for field `silvex_game::subrender::Subrender`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Subrender {
@@ -305,7 +305,7 @@ pub struct Subrender {
 }
 
 /// A store of the title's descriptor-table fillers
-/// (`winmac_loader::descriptor_sites::Site`).
+/// (`silvex_loader::descriptor_sites::Site`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DescriptorSite {
@@ -315,14 +315,14 @@ pub struct DescriptorSite {
     pub bytes: Vec<u8>,
 }
 
-/// `[descriptor_sites]` (`WINMAC_HEAP_REPORTS`).
+/// `[descriptor_sites]` (`SVX_HEAP_REPORTS`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DescriptorSites {
     pub sites: Vec<DescriptorSite>,
 }
 
-/// `[map_budget]` (`WINMAC_MAPDATA_BUDGET`): the governor's limits and
+/// `[map_budget]` (`SVX_MAPDATA_BUDGET`): the governor's limits and
 /// where their immediates lie in the site.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -335,7 +335,7 @@ pub struct MapBudget {
     pub lower: u32,
 }
 
-/// `[probe_guard]` (`WINMAC_GUARD_LOOKUP`).
+/// `[probe_guard]` (`SVX_GUARD_LOOKUP`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProbeGuard {
@@ -352,7 +352,7 @@ pub struct Float {
     pub value: f32,
 }
 
-/// `[time_step]` (`WINMAC_TIME_STEP_MAX`).
+/// `[time_step]` (`SVX_TIME_STEP_MAX`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TimeStep {
@@ -364,7 +364,7 @@ pub struct TimeStep {
     pub longer: Vec<Float>,
 }
 
-/// `[stream_budget]` (`WINMAC_STREAM_BUDGET`, `WINMAC_STREAM_POOL`).
+/// `[stream_budget]` (`SVX_STREAM_BUDGET`, `SVX_STREAM_POOL`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StreamBudget {
@@ -388,7 +388,7 @@ pub struct Shaders {
     pub exposure: Option<Exposure>,
 }
 
-/// The program whose step `WINMAC_EXPOSURE_REALTIME` replaces.
+/// The program whose step `SVX_EXPOSURE_REALTIME` replaces.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Exposure {
@@ -396,12 +396,12 @@ pub struct Exposure {
     pub step_byte: u32,
 }
 
-/// `[resolution]` (`WINMAC_OUTPUT`): where the title hands its saved output
+/// `[resolution]` (`SVX_OUTPUT`): where the title hands its saved output
 /// size to its screen size, and what must change with a smaller one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Resolution {
-    /// The block that applies the saved size (`winmac_loader::resolution`
+    /// The block that applies the saved size (`silvex_loader::resolution`
     /// says the instructions it must hold).
     pub output: Code,
     /// The back buffers' pool check: `cmp rax, imm32 ; jbe +1 ; int3`.
@@ -416,7 +416,7 @@ pub struct Resolution {
     pub modes: Vec<[u32; 2]>,
 }
 
-/// `[upscaler]` (`WINMAC_UPSCALER`, `WINMAC_RENDER_SCALE`, `WINMAC_RENDER_SIZE`):
+/// `[upscaler]` (`SVX_UPSCALER`, `SVX_RENDER_SCALE`, `SVX_RENDER_SIZE`):
 /// upscaler picker functions and render-scale sites for both upscaler paths.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -435,9 +435,9 @@ pub struct Upscaler {
     pub ffx_scale: Code,
 }
 
-/// `[virtual_ui]` (`WINMAC_VIRTUAL_4K_UI=1`): the 14 sites that keep UI layout
+/// `[virtual_ui]` (`SVX_VIRTUAL_4K_UI=1`): the 14 sites that keep UI layout
 /// in virtual 3840x2160 and rescale viewports and pause-map coordinates into
-/// a non-4K `WINMAC_OUTPUT` size.
+/// a non-4K `SVX_OUTPUT` size.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VirtualUi {

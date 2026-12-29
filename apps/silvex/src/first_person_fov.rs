@@ -3,7 +3,7 @@
 //! Covered by `NOTICE` for earlier GPL-3.0-or-later sources. Uses the
 //! horizontal 16:9 FOV convention (70..=120 degrees).
 
-use winmac_loader::callhook::{self, Regs};
+use silvex_loader::callhook::{self, Regs};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -25,7 +25,7 @@ static BASE: AtomicUsize = AtomicUsize::new(0);
 
 fn trace_lens() -> bool {
     static TRACE: OnceLock<bool> = OnceLock::new();
-    *TRACE.get_or_init(|| std::env::var("WINMAC_TRACE_FOV").as_deref() == Ok("1"))
+    *TRACE.get_or_init(|| std::env::var("SVX_TRACE_FOV").as_deref() == Ok("1"))
 }
 
 /// The reference is approximate. Apply a constant magnification change to
@@ -150,10 +150,10 @@ fn apply(lens: &mut f32, native: f32, horizontal: f32) {
 }
 
 unsafe extern "C" fn before_publish(regs: *mut Regs) {
-    let Some(horizontal) = winmac_hle::settings::first_person_fov() else {
+    let Some(horizontal) = silvex_hle::settings::first_person_fov() else {
         return;
     };
-    if !winmac_hle::firstperson::on() {
+    if !silvex_hle::firstperson::on() {
         return;
     }
     let base = BASE.load(Ordering::Acquire);

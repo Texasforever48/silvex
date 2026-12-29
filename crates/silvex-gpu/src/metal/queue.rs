@@ -1,4 +1,4 @@
-//! mac: the title's queues on Metal (`WINMAC_GPU=metal`).
+//! mac: the title's queues on Metal (`SVX_GPU=metal`).
 //!
 //! What the title submits is held per queue in order, behind the memory
 //! values its segments wait for (`crate::hold`, as on the D3D12 path).
@@ -221,15 +221,15 @@ static HOLDING: AtomicBool = AtomicBool::new(false);
 /// Pieces of held work the completion thread's 1 ms test has run.
 static POLL_RUNS: AtomicU64 = AtomicU64::new(0);
 
-/// `WINMAC_METAL_HELD_POLL=1`: while work is held behind a wait, the completion thread
+/// `SVX_METAL_HELD_POLL=1`: while work is held behind a wait, the completion thread
 /// tests it every millisecond instead of every 50, and a fence's CPU Signal and a read of its completed value run
 /// held work that is ready (`crate::queue::pump_held`). Off unless set.
 pub(crate) fn held_poll() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_METAL_HELD_POLL"))
+    *ON.get_or_init(|| crate::switch::on("SVX_METAL_HELD_POLL"))
 }
 
-/// Pieces run by the 1 ms test since the last call (`WINMAC_METAL_HELD_POLL`).
+/// Pieces run by the 1 ms test since the last call (`SVX_METAL_HELD_POLL`).
 pub(crate) fn take_poll_runs() -> u64 {
     POLL_RUNS.swap(0, Ordering::Relaxed)
 }
@@ -246,7 +246,7 @@ fn try_state() -> Option<std::sync::MutexGuard<'static, State>> {
     }
 }
 
-/// At a present of frame `frame` (called on `winmac metal submit` or after
+/// At a present of frame `frame` (called on `silvex metal submit` or after
 /// `flush_submits`, so all prior submissions are already committed): reaps
 /// finished deferred frees.
 fn note_present_on_submit(frame: u64) {
@@ -264,9 +264,9 @@ fn note_present_on_submit(frame: u64) {
 /// Enqueues a present onto the async Metal submit worker so `PresentX` never
 /// stalls the title's render thread waiting for command-buffer encoding or
 /// drawable acquisition; runs synchronously only when attaching or refitting
-/// the window layer (`macdrv->on_main_thread`). `WINMAC_METAL_PRESENT_DEPTH`
+/// the window layer (`macdrv->on_main_thread`). `SVX_METAL_PRESENT_DEPTH`
 /// presents may be in flight at once (1 unless set). `pq`: `texture` is the
-/// title's HDR10 plane (`WINMAC_HDR`).
+/// title's HDR10 plane (`SVX_HDR`).
 pub(crate) fn present(
     frame: u64,
     size: Option<(u32, u32)>,
@@ -275,7 +275,7 @@ pub(crate) fn present(
     overlay: Option<Arc<super::texture::MetalTexture>>,
 ) {
     super::rain_layer::presented();
-    // `WINMAC_WIRE_OVERLAY`: coverage no upscale used this frame goes, unless work held behind a wait may
+    // `SVX_WIRE_OVERLAY`: coverage no upscale used this frame goes, unless work held behind a wait may
     // still bring its upscale.
     if super::wire_overlay::on()
         && let Some(s) = try_state()
@@ -372,30 +372,30 @@ fn capture_photo_if_pending(m: &super::Metal, texture: Option<&super::texture::M
     unsafe { std::alloc::dealloc(ptr, layout) };
 }
 
-/// Presents the title may have in flight at once (`WINMAC_METAL_PRESENT_DEPTH`,
+/// Presents the title may have in flight at once (`SVX_METAL_PRESENT_DEPTH`,
 /// 1 unless set, capped at 3). At 1 the render thread waits for the previous
 /// present before it records the next frame, so its encode cannot overlap the
 /// GPU; at 2 the submit worker encodes frame n+1 while the GPU runs frame n.
 fn present_depth() -> u64 {
     static DEPTH: OnceLock<u64> = OnceLock::new();
     *DEPTH.get_or_init(|| {
-        let depth = std::env::var("WINMAC_METAL_PRESENT_DEPTH")
+        let depth = std::env::var("SVX_METAL_PRESENT_DEPTH")
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())
             .unwrap_or(1)
             .clamp(1, 3);
         if depth != 1 {
-            tracing::info!(depth, "WINMAC_METAL_PRESENT_DEPTH: presents in flight");
+            tracing::info!(depth, "SVX_METAL_PRESENT_DEPTH: presents in flight");
         }
         depth
     })
 }
 
-/// Diagnostic (`WINMAC_METAL_SYNC=1`, off by default): each submission
+/// Diagnostic (`SVX_METAL_SYNC=1`, off by default): each submission
 /// waits until the GPU ran it, so the GPU never lags the title.
 fn sync() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_METAL_SYNC"))
+    *ON.get_or_init(|| crate::switch::on("SVX_METAL_SYNC"))
 }
 
 /// A memory value the title's waits read.
@@ -512,7 +512,7 @@ fn pump(s: &mut State) -> u32 {
     let fence = |f: usize| pending_fence_value(f);
     let submit_chunk = |items: Vec<(Arc<Segment>, bool)>| {
         static REUSE: OnceLock<bool> = OnceLock::new();
-        let reuse = *REUSE.get_or_init(|| crate::switch::on("WINMAC_PACKET_REUSE"));
+        let reuse = *REUSE.get_or_init(|| crate::switch::on("SVX_PACKET_REUSE"));
         let first_words = items.first().map_or(0, |(segment, _)| segment.stream.words().len());
         let mut batch_words = Packet::for_batch(reuse, items.len(), first_words);
         let mut keep_bytes: Vec<Vec<u128>> = Vec::new();
@@ -524,7 +524,7 @@ fn pump(s: &mut State) -> u32 {
         // `BUILDING.write()` before sampling `pending_token()`) is guaranteed to
         // capture a token >= this batch's `seq`.
         let _building = super::memory::BUILDING.read();
-        // `WINMAC_METAL_PUMP_WRAP_CACHE`; dropped before `_building`.
+        // `SVX_METAL_PUMP_WRAP_CACHE`; dropped before `_building`.
         let _wrap_cache = super::memory::pump_wrap_cache().then(super::memory::WrapCacheGuard::enter);
         for (segment, need_barrier) in items {
             o.writes.extend_from_slice(&segment.after);
@@ -548,7 +548,7 @@ fn pump(s: &mut State) -> u32 {
                 if !prelude.is_empty() {
                     batch_words.stream(prelude);
                 }
-                // `WINMAC_WIRE_OVERLAY`: the frame's first wire coverage starts from none.
+                // `SVX_WIRE_OVERLAY`: the frame's first wire coverage starts from none.
                 if let Some(clear) = segment.wire_cover.and_then(super::wire_overlay::submitted) {
                     batch_words.stream(clear);
                 }
@@ -583,7 +583,7 @@ fn pump(s: &mut State) -> u32 {
                 }
                 any_commands = true;
             }
-            // `WINMAC_WIRE_OVERLAY`: the frame's wire coverage, over the output of the upscale this segment
+            // `SVX_WIRE_OVERLAY`: the frame's wire coverage, over the output of the upscale this segment
             // ends with.
             if let Some(resolve) = segment.wire_resolve.as_ref().and_then(super::wire_overlay::resolve) {
                 batch_words.stream(resolve);
@@ -617,7 +617,7 @@ fn pump(s: &mut State) -> u32 {
         enqueue_submit(SubmitJob::Batch { seq: 0, words: batch_words, keep_bytes, owed: o });
     };
     // Stream large batches as reasonably-sized command buffers: first chunk
-    // smaller so the GPU wakes up in < 0.7 ms while `winmac metal submit`
+    // smaller so the GPU wakes up in < 0.7 ms while `silvex metal submit`
     // encodes the rest in parallel, without over-splitting into tiny CBs.
     let submit_batch = |items: Vec<(Arc<Segment>, bool)>| {
         const FIRST_MAX_SEGS: usize = 16;
@@ -763,10 +763,10 @@ pub(crate) fn execute(queue: This, lists: &[This]) {
 }
 
 /// Whether the phases' times are kept
-/// (`WINMAC_METAL_STATS`; the write watch's takes time their steps with it).
+/// (`SVX_METAL_STATS`; the write watch's takes time their steps with it).
 pub(crate) fn stats_timing_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WINMAC_METAL_STATS").is_some_and(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var_os("SVX_METAL_STATS").is_some_and(|v| v != "0"))
 }
 
 /// Per-phase CPU time and count accumulators gated behind [`stats_timing_on`].
@@ -786,7 +786,7 @@ static SUBMIT_WAIT_NS: AtomicU64 = AtomicU64::new(0);
 static PRESENT_WAIT_NS: AtomicU64 = AtomicU64::new(0);
 
 /// Per-frame Rust-side Metal queue phase breakdown reported every 5 s when
-/// `WINMAC_METAL_STATS=1` is set.
+/// `SVX_METAL_STATS=1` is set.
 pub(crate) struct PhaseStats {
     pub(crate) exec: f64,
     pub(crate) bitmap_ms: f64,
@@ -829,7 +829,7 @@ pub(crate) fn take_phase_stats(frames: f64) -> PhaseStats {
 
 /// CPU time in [`upload_viewed`] (ns).
 static UPLOAD_NS: AtomicU64 = AtomicU64::new(0);
-/// The same, never reset: for a long frame's line (`WINMAC_METAL_HITCH_MS`).
+/// The same, never reset: for a long frame's line (`SVX_METAL_HITCH_MS`).
 static UPLOAD_ALL_NS: AtomicU64 = AtomicU64::new(0);
 
 /// [`UPLOAD_ALL_NS`].
@@ -876,7 +876,7 @@ fn upload_viewed() {
     } else {
         super::texture::refresh_untried(frame, &mut uploads)
     };
-    // `WINMAC_MIPS_ON_CARD`: the mip handles' uploads, card copies and exchanges, in the order queued; the
+    // `SVX_MIPS_ON_CARD`: the mip handles' uploads, card copies and exchanges, in the order queued; the
     // slots an exchange writes again take their entries late, below.
     let _mips = crate::mips::on().then(|| MIP_WORK.lock().unwrap_or_else(|e| e.into_inner()));
     if crate::mips::on() {
@@ -896,7 +896,7 @@ fn upload_viewed() {
     }
 }
 
-/// Queues the uploads in `uploads`, then `WINMAC_METAL_LATE_ENTRIES` and deferred-forget descriptor patches: the entries
+/// Queues the uploads in `uploads`, then `SVX_METAL_LATE_ENTRIES` and deferred-forget descriptor patches: the entries
 /// of slots that waited for them, followed by any GPU-ordered page-table patches.
 pub(crate) fn queue_uploads(mut uploads: super::Stream, mut staging: Vec<super::texture::Staging>) {
     let _patches = PATCHES.lock().unwrap_or_else(|e| e.into_inner());
@@ -983,8 +983,8 @@ fn merge_window(work: &VecDeque<SubmitJob>, wider: bool) -> usize {
 fn workers() {
     static STARTED: OnceLock<()> = OnceLock::new();
     STARTED.get_or_init(|| {
-        let _ = std::thread::Builder::new().name("winmac metal submit".into()).spawn(|| {
-            let wider = std::env::var("WINMAC_PACKET_WINDOW").as_deref() == Ok("1");
+        let _ = std::thread::Builder::new().name("silvex metal submit".into()).spawn(|| {
+            let wider = std::env::var("SVX_PACKET_WINDOW").as_deref() == Ok("1");
             let Some(m) = super::metal() else { return };
             super::bridge::promote_frame_thread("submit");
             let mut scratch = Vec::new();
@@ -999,7 +999,7 @@ fn workers() {
                         SUBMIT_WAIT_NS.fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
                     }
                     let first = q.pop_front().unwrap();
-                    // When uploads carry GPU-ordered patches (or `WINMAC_METAL_LATE_ENTRIES`),
+                    // When uploads carry GPU-ordered patches (or `SVX_METAL_LATE_ENTRIES`),
                     // `execute` enqueues its batch right after: wait briefly to commit them together.
                     if matches!(first, SubmitJob::Uploads { coalesce_hint: true, .. }) && q.is_empty() {
                         q = SUBMIT_CV.wait_timeout(q, Duration::from_millis(1)).unwrap_or_else(|e| e.into_inner()).0;
@@ -1170,7 +1170,7 @@ fn workers() {
                 }
             }
         });
-        let _ = std::thread::Builder::new().name("winmac metal completion".into()).spawn(|| {
+        let _ = std::thread::Builder::new().name("silvex metal completion".into()).spawn(|| {
             let Some(m) = super::metal() else { return };
             super::bridge::promote_frame_thread("completion");
             loop {

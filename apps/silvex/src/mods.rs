@@ -1,8 +1,8 @@
 //! Opt-in native mod loader for `.dll` and `.asi` plugins via `LoadLibraryW`.
 //!
 //! Covered by `NOTICE` for earlier GPL-3.0-or-later sources.
-//! Opt-in on macOS: set `WINMAC_MODS=1` (loads from `mods/` beside the
-//! executable) or `WINMAC_MODS_DIR=<path>`.
+//! Opt-in on macOS: set `SVX_MODS=1` (loads from `mods/` beside the
+//! executable) or `SVX_MODS_DIR=<path>`.
 //!
 //! Note: script and gameplay mods work under Wine, while mods that hook
 //! Windows D3D12 APIs directly will not work on the native Metal backend.
@@ -105,10 +105,10 @@ fn load_folders(
 
 fn mod_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(dir) = std::env::var_os("WINMAC_MODS_DIR").filter(|v| !v.is_empty()) {
+    if let Some(dir) = std::env::var_os("SVX_MODS_DIR").filter(|v| !v.is_empty()) {
         dirs.push(PathBuf::from(dir));
     }
-    if std::env::var("WINMAC_MODS").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"))
+    if std::env::var("SVX_MODS").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"))
         && let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join("mods")))
         && !dirs.contains(&dir)
     {
@@ -117,7 +117,7 @@ fn mod_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// Loads `.dll` and `.asi` plugins when `WINMAC_MODS=1` or `WINMAC_MODS_DIR` is set.
+/// Loads `.dll` and `.asi` plugins when `SVX_MODS=1` or `SVX_MODS_DIR` is set.
 pub fn load_mods() {
     let dirs = mod_dirs();
     if dirs.is_empty() {

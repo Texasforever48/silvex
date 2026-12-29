@@ -26,11 +26,11 @@ use crate::{HleExport, HleModule};
 mod bind;
 #[path = "gameinput_play.rs"]
 mod play;
-// macOS port: the pad of a benchmark scene (`WINMAC_BENCHMARK`, `WINMAC_SCENE`; docs/scenes.md).
+// macOS port: the pad of a benchmark scene (`SVX_BENCHMARK`, `SVX_SCENE`; docs/scenes.md).
 #[cfg(windows)]
 #[path = "gameinput_benchmark.rs"]
 mod benchmark;
-// macOS port: input switches of our own (`WINMAC_INPUT_*`), off by default.
+// macOS port: input switches of our own (`SVX_INPUT_*`), off by default.
 #[path = "gameinput_mac.rs"]
 mod mac;
 #[cfg(any(windows, test))]
@@ -44,19 +44,19 @@ pub(crate) mod sticks;
 #[cfg(windows)]
 pub fn stop_dualsense() {
     if dualsense::enabled() {
-        winmac_gpu::dualsense::stop();
+        silvex_gpu::dualsense::stop();
     }
 }
 
 // macOS port: the keyboard, mouse and trackpad controls now (the settings menu's Controls page over the launcher's).
 #[path = "gameinput_controls.rs"]
 pub(crate) mod controls;
-// macOS port: `WINMAC_KEYS=menu:<key>`, presses at the start screens by state.
+// macOS port: `SVX_KEYS=menu:<key>`, presses at the start screens by state.
 #[cfg(any(windows, test))]
 #[path = "gameinput_menu.rs"]
 mod menu;
 
-type PromptKeys = Vec<(winmac_core::pad::PadControl, Vec<u8>)>;
+type PromptKeys = Vec<(silvex_core::pad::PadControl, Vec<u8>)>;
 
 /// Gameplay and menu bindings, respectively.
 /// What the on-screen prompts show for each pad control: the keys `controls.ini` binds to it, first choice
@@ -70,7 +70,7 @@ pub fn bound_keys() -> Option<(PromptKeys, PromptKeys)> {
 }
 
 fn prompt_keys(bindings: &bind::Bindings, menu: bool, mouse: bool) -> PromptKeys {
-    use winmac_core::pad::PadControl as C;
+    use silvex_core::pad::PadControl as C;
     let of = |actions: &[&str]| actions.iter().flat_map(|a| bindings.keys(a)).copied().collect::<Vec<u8>>();
     let actions: [(C, &[&str]); 20] = [
         (C::Menu, &["menu", "pause"]),
@@ -116,7 +116,7 @@ fn prompt_keys(bindings: &bind::Bindings, menu: bool, mouse: bool) -> PromptKeys
 
 #[test]
 fn menu_prompts_prefer_confirm_and_fall_back_to_gameplay() {
-    use winmac_core::pad::PadControl;
+    use silvex_core::pad::PadControl;
     let first = |text, menu| {
         prompt_keys(&bind::Bindings::parse(text), menu, true)
             .into_iter().find(|(button, _)| *button == PadControl::A).unwrap().1[0]
@@ -180,7 +180,7 @@ pub fn spin_key() -> Option<u8> {
     bind::load().keys("spin").first().copied()
 }
 
-/// A `WINMAC_KEYS` key: a letter, a digit, or `Enter`, `Esc`, `Tab`, `Back`,
+/// A `SVX_KEYS` key: a letter, a digit, or `Enter`, `Esc`, `Tab`, `Back`,
 /// `Up`, `Down`, `Left`, `Right` (the stand-in pad's table maps them to
 /// buttons).
 #[cfg(any(windows, test))]
@@ -418,7 +418,7 @@ const CLASSIC_BUTTONS: [(u8, u32); 20] = [
 ];
 
 fn mouse_pad_enabled() -> bool {
-    !std::env::var("WINMAC_MOUSE_PAD").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false"))
+    !std::env::var("SVX_MOUSE_PAD").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false"))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -430,7 +430,7 @@ enum Layout {
 
 fn layout() -> Layout {
     static LAYOUT: LazyLock<Layout> = LazyLock::new(|| {
-        let name = std::env::var("WINMAC_KEYMAP").unwrap_or_default();
+        let name = std::env::var("SVX_KEYMAP").unwrap_or_default();
         let layout = match name.trim().to_ascii_lowercase().as_str() {
             "pc" => Layout::Pc,
             "xbox" => Layout::Classic,
@@ -453,7 +453,7 @@ fn pc_keymap_enabled() -> bool {
 fn steer_ramp_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        !std::env::var("WINMAC_STEER_RAMP")
+        !std::env::var("SVX_STEER_RAMP")
             .ok()
             .is_some_and(|v| matches!(v.trim(), "0" | "off" | "false"))
     })
@@ -480,7 +480,7 @@ fn ramp_steer(cur: f32, target: f32, dt_s: f32) -> f32 {
     }
 }
 
-/// Default radial deadzone compensation for mouse-to-right-stick (`WINMAC_MOUSE_DEADZONE`).
+/// Default radial deadzone compensation for mouse-to-right-stick (`SVX_MOUSE_DEADZONE`).
 #[cfg(any(windows, test))]
 const DEFAULT_MOUSE_DEADZONE: f64 = 0.16;
 
@@ -566,12 +566,12 @@ trait Source: Send {
     fn pad(&mut self, slot: usize) -> Option<PadState>;
     /// Keys held down; none while the title's window lacks focus.
     fn keys(&mut self) -> Vec<KeyState>;
-    /// Scripted diagnostic keys (`WINMAC_KEYS`), independent of focus.
+    /// Scripted diagnostic keys (`SVX_KEYS`), independent of focus.
     #[cfg(any(test, feature = "diagnostics"))]
     fn scripted_keys(&mut self) -> Vec<KeyState> {
         Vec::new()
     }
-    /// The scripted keys (`WINMAC_KEYS`) among the last `keys`: the PC layout leaves them on the old table.
+    /// The scripted keys (`SVX_KEYS`) among the last `keys`: the PC layout leaves them on the old table.
     fn script_keys(&mut self) -> Vec<u8> {
         Vec::new()
     }
@@ -631,7 +631,7 @@ fn fallback(keys: &[KeyState]) -> PadState {
     fallback_with(keys, false)
 }
 
-/// Combines `extra` (from mouse look or `WINMAC_KEYS`) onto `base`.
+/// Combines `extra` (from mouse look or `SVX_KEYS`) onto `base`.
 fn merge_pad(base: PadState, extra: PadState) -> PadState {
     PadState {
         buttons: base.buttons | extra.buttons,
@@ -644,7 +644,7 @@ fn merge_pad(base: PadState, extra: PadState) -> PadState {
     }
 }
 
-/// Applies `scripted` keys to the first connected host pad, so `WINMAC_KEYS`
+/// Applies `scripted` keys to the first connected host pad, so `SVX_KEYS`
 /// works even when an XInput or virtual controller disables `FALLBACK`.
 #[cfg(any(test, feature = "diagnostics"))]
 fn merge_scripted(pads: &mut [Option<PadState>; PADS], scripted: &[KeyState]) {
@@ -714,7 +714,7 @@ fn kind(index: usize) -> u32 {
 impl Device {
     fn new(index: usize, one_pad: bool, trigger_motors: bool) -> Device {
         let mut id = [0; 32];
-        id[..6].copy_from_slice(b"winmac");
+        id[..6].copy_from_slice(b"silvex");
         id[31] = index as u8 + 1;
         // GameInput exposes a fixed capability mask for the lifetime of
         // the virtual pad. XInput still consumes only the first two levels.
@@ -860,7 +860,7 @@ struct State {
     running: Vec<(u64, ThreadId)>,
     /// macOS port: our input switches.
     mac: mac::Mac,
-    /// Smoothed keyboard steering axis (`left_x`) and previous poll timestamp (`WINMAC_STEER_RAMP`).
+    /// Smoothed keyboard steering axis (`left_x`) and previous poll timestamp (`SVX_STEER_RAMP`).
     steer_x: f32,
     last_steer_us: u64,
     /// The PC layout's bindings and state.
@@ -875,7 +875,7 @@ pub struct Hub {
     /// Apart from the state: XInput can be slow, and the title reads
     /// readings every frame.
     source: Mutex<Box<dyn Source>>,
-    /// macOS port: the title sees one pad (`WINMAC_ONE_PAD`, gameinput_mac.rs).
+    /// macOS port: the title sees one pad (`SVX_ONE_PAD`, gameinput_mac.rs).
     one_pad: bool,
     state: Mutex<State>,
     /// A device callback returned.
@@ -992,7 +992,7 @@ impl Hub {
             static F11_HELD: AtomicBool = AtomicBool::new(false);
             let f11 = keys.iter().any(|k| k.virtual_key == 0x7A);
             if f11 && !F11_HELD.swap(true, Ordering::AcqRel) {
-                winmac_gpu::advisor::toggle();
+                silvex_gpu::advisor::toggle();
             } else if !f11 {
                 F11_HELD.store(false, Ordering::Release);
             }
@@ -1014,9 +1014,9 @@ impl Hub {
         #[cfg(windows)]
         {
             if dualsense::enabled() {
-                winmac_gpu::dualsense::menu_active(taken);
+                silvex_gpu::dualsense::menu_active(taken);
             }
-            winmac_loader::ps5_rumble::set_active(connection != 0);
+            silvex_loader::ps5_rumble::set_active(connection != 0);
         }
         let events = {
             let mut state = self.state();
@@ -1162,7 +1162,7 @@ impl State {
         events
     }
 
-    /// macOS port: [`State::poll`] with `WINMAC_ONE_PAD` (gameinput_mac.rs):
+    /// macOS port: [`State::poll`] with `SVX_ONE_PAD` (gameinput_mac.rs):
     /// the host slots stay empty and the keyboard's stand-in, always there,
     /// takes the keys, scripted keys and every host pad.
     fn poll_one_pad(
@@ -1755,7 +1755,7 @@ extern "system" fn device_status(this: *const Device) -> u32 {
 extern "system" fn set_rumble(this: *const Device, params: *const [f32; 4]) {
     // SAFETY: one of our devices.
     let device = unsafe { &*this };
-    // macOS port: the one pad is every host pad (`WINMAC_ONE_PAD`).
+    // macOS port: the one pad is every host pad (`SVX_ONE_PAD`).
     let one_pad = device.hub().one_pad && device.index == FALLBACK;
     if device.index >= PADS && !one_pad {
         return;
@@ -2361,30 +2361,30 @@ mod host {
 
     const POLL_INTERVAL: Duration = Duration::from_millis(4);
 
-    /// `WINMAC_XINPUT_ASYNC=1` (off by default): poll XInput controllers and
+    /// `SVX_XINPUT_ASYNC=1` (off by default): poll XInput controllers and
     /// dispatch rumble on background threads so Wine HID stalls do not block
     /// the title thread.
     fn async_xinput_on() -> bool {
         static ON: OnceLock<bool> = OnceLock::new();
         *ON.get_or_init(|| {
-            let on = std::env::var_os("WINMAC_XINPUT_ASYNC").is_some_and(|v| v == "1");
+            let on = std::env::var_os("SVX_XINPUT_ASYNC").is_some_and(|v| v == "1");
             if on {
                 tracing::info!(
-                    "WINMAC_XINPUT_ASYNC=1: XInput polling and rumble run on background threads"
+                    "SVX_XINPUT_ASYNC=1: XInput polling and rumble run on background threads"
                 );
             }
             on
         })
     }
 
-    /// Whether host XInput pads are enabled (`WINMAC_HOST_PADS!=0`).
+    /// Whether host XInput pads are enabled (`SVX_HOST_PADS!=0`).
     fn host_pads_enabled() -> bool {
-        // macOS port: `WINMAC_HOST_PADS=0` leaves every XInput slot empty, so
+        // macOS port: `SVX_HOST_PADS=0` leaves every XInput slot empty, so
         // only the keyboard's stand-in pad exists (bench runs: a controller
         // waking over Bluetooth took over from the scripted keys and paused
         // The title, queue89 29 Nov).
         static HOST_PADS: OnceLock<bool> = OnceLock::new();
-        *HOST_PADS.get_or_init(|| std::env::var("WINMAC_HOST_PADS").as_deref() != Ok("0"))
+        *HOST_PADS.get_or_init(|| std::env::var("SVX_HOST_PADS").as_deref() != Ok("0"))
     }
 
     fn poll_xinput_hw(slot: usize) -> Option<(PadState, u32)> {
@@ -2461,7 +2461,7 @@ mod host {
 
     /// The triggers `(right, left)` of a poll's buttons: the left button (bit 0) is RT, the right button (bit 1)
     /// LT, each a full press.
-    fn mouse_triggers(m: &winmac_gpu::MetalMouse) -> (f32, f32) {
+    fn mouse_triggers(m: &silvex_gpu::MetalMouse) -> (f32, f32) {
         (f32::from(u8::from(m.buttons & 1 != 0)), f32::from(u8::from(m.buttons & 2 != 0)))
     }
 
@@ -2481,7 +2481,7 @@ mod host {
     }
 
     impl MousePad {
-        /// `WINMAC_MOUSE_PAD` (on unless 0): mouse look and buttons on the
+        /// `SVX_MOUSE_PAD` (on unless 0): mouse look and buttons on the
         /// keyboard's stand-in pad.
         fn enabled() -> bool {
             static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -2492,7 +2492,7 @@ mod host {
                         sens = Self::sensitivity(),
                         deadzone = Self::deadzone(),
                         keymap = ?layout(),
-                        "mouse-to-gamepad look enabled (WINMAC_MOUSE_PAD): click game window to capture cursor, Option+Esc releases"
+                        "mouse-to-gamepad look enabled (SVX_MOUSE_PAD): click game window to capture cursor, Option+Esc releases"
                     );
                 }
                 on
@@ -2502,7 +2502,7 @@ mod host {
         fn sensitivity() -> f64 {
             static SENS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
             *SENS.get_or_init(|| {
-                std::env::var("WINMAC_MOUSE_SENS")
+                std::env::var("SVX_MOUSE_SENS")
                     .ok()
                     .and_then(|v| v.trim().parse::<f64>().ok())
                     .filter(|v| v.is_finite() && *v > 0.0)
@@ -2521,7 +2521,7 @@ mod host {
         fn deadzone() -> f64 {
             static DZ: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
             *DZ.get_or_init(|| {
-                std::env::var("WINMAC_MOUSE_DEADZONE")
+                std::env::var("SVX_MOUSE_DEADZONE")
                     .ok()
                     .and_then(|v| v.trim().parse::<f64>().ok())
                     .filter(|v| v.is_finite() && *v >= 0.0)
@@ -2577,7 +2577,7 @@ mod host {
             }
             // Prefer native macOS AppKit relative mouse deltas + click-to-capture
             // + scroll wheel via the Metal bridge when active.
-            if let Some(m) = winmac_gpu::metal_poll_mouse() {
+            if let Some(m) = silvex_gpu::metal_poll_mouse() {
                 if m.captured != self.was_captured {
                     self.was_captured = m.captured;
                     tracing::info!(captured = m.captured, "mouse look: cursor capture");
@@ -2611,7 +2611,7 @@ mod host {
             }
             // mac: under the Metal backend the bridge is the mouse's only source (before its window's monitor
             // is in, nothing); the Win32 cursor below is for the D3D12 host.
-            if std::env::var("WINMAC_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("metal")) {
+            if std::env::var("SVX_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("metal")) {
                 return PadState::default();
             }
             let Some(hwnd) = focused_window() else {
@@ -2709,11 +2709,11 @@ mod host {
     pub(super) struct Host {
         empty_until: [Option<Instant>; PADS],
         native: dualsense::NativePad,
-        /// macOS port: `WINMAC_INPUT_REFOCUS`.
+        /// macOS port: `SVX_INPUT_REFOCUS`.
         refocus: super::mac::Refocus,
-        /// macOS port: `WINMAC_INPUT_WATCH`.
+        /// macOS port: `SVX_INPUT_WATCH`.
         watch: super::mac::Watch,
-        /// macOS port: `WINMAC_PAD_REARM`.
+        /// macOS port: `SVX_PAD_REARM`.
         rearm: super::mac::PadRearm,
         /// Virtual-gamepad right stick and triggers from host mouse.
         mouse: MousePad,
@@ -2746,7 +2746,7 @@ mod host {
             }
             if dualsense::enabled() {
                 let before = self.native.connection;
-                let route = self.native.pad(slot, winmac_gpu::dualsense::poll);
+                let route = self.native.pad(slot, silvex_gpu::dualsense::poll);
                 if before != self.native.connection {
                     self.empty_until.fill(None);
                     if self.native.connection != 0 && let Some(xinput) = XINPUT.get() {
@@ -2795,7 +2795,7 @@ mod host {
                 self.watch.pad(slot, None, t);
                 return self.rearm.pad(slot, Some(None), t);
             }
-            // macOS port: XInput is not asked while `WINMAC_PAD_REARM`
+            // macOS port: XInput is not asked while `SVX_PAD_REARM`
             // re-arms its reads; the slot reports what the watchdog says.
             if !self.rearm.may_ask(t) {
                 return self.rearm.pad(slot, None, t);
@@ -2820,17 +2820,17 @@ mod host {
 
         fn keys(&mut self) -> Vec<KeyState> {
             // macOS port: scripted keys also in the normal build, so a test
-            // run needs nobody at the keyboard (empty unless WINMAC_KEYS is set).
+            // run needs nobody at the keyboard (empty unless SVX_KEYS is set).
             let mut down = scripted();
             self.script.clone_from(&down);
             let focused = focused();
             let mut held = Vec::new();
-            // macOS port: `WINMAC_HOST_KEYS=0` reads no key of the host's
+            // macOS port: `SVX_HOST_KEYS=0` reads no key of the host's
             // keyboard, so only the scripted keys reach the title (bench runs:
             // keys pressed at the Mac while a scripted run had the focus walked
-            // the man and swung the camera, 7 Dec). As `WINMAC_HOST_PADS=0`.
+            // the man and swung the camera, 7 Dec). As `SVX_HOST_PADS=0`.
             static HOST_KEYS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            if focused && *HOST_KEYS.get_or_init(|| std::env::var("WINMAC_HOST_KEYS").as_deref() != Ok("0")) {
+            if focused && *HOST_KEYS.get_or_init(|| std::env::var("SVX_HOST_KEYS").as_deref() != Ok("0")) {
                 // Left/right modifier keys only, as devices report them; no
                 // mouse buttons (below 0x08).
                 held = (0x08..=0xFE_u8)
@@ -2872,15 +2872,15 @@ mod host {
             if self.native.connection != 0 {
                 // Never write to Wine's duplicate of the native pad.
                 if slot == 0 && dualsense::feedback_enabled() {
-                    winmac_gpu::dualsense::feedback(self.native.connection, levels);
+                    silvex_gpu::dualsense::feedback(self.native.connection, levels);
                 }
                 return;
             }
             if !host_pads_enabled() {
                 return;
             }
-            // macOS port: `WINMAC_PAD_RUMBLE=0` drops it; not while
-            // `WINMAC_PAD_REARM` re-arms XInput.
+            // macOS port: `SVX_PAD_RUMBLE=0` drops it; not while
+            // `SVX_PAD_REARM` re-arms XInput.
             let allowed = self.rearm.rumble(slot, low, high, t);
             if super::mac::rumble_dropped() {
                 if async_xinput_on() {
@@ -2899,7 +2899,7 @@ mod host {
         }
     }
 
-    /// Debugging aid: `WINMAC_KEYS=<seconds>:<key>,...` holds each key for
+    /// Debugging aid: `SVX_KEYS=<seconds>:<key>,...` holds each key for
     /// 0.2 s that long after input starts, with or without focus. A key is a
     /// letter, a digit, or `Enter`, `Esc`, `Tab`, `Back`, `Up`, `Down`,
     /// `Left`, `Right` (the stand-in pad's table maps them to buttons).
@@ -2913,12 +2913,12 @@ mod host {
         // (`menu`), alone or with timed entries.
         type Script = (Instant, Vec<(Duration, u8, Duration)>, Mutex<Vec<super::menu::State>>);
         static SCRIPT: LazyLock<Script> = LazyLock::new(|| {
-            let list = std::env::var("WINMAC_KEYS").unwrap_or_default();
+            let list = std::env::var("SVX_KEYS").unwrap_or_default();
             let mut menus = Vec::new();
             for entry in list.split(',').filter(|e| e.trim().starts_with("menu:")) {
                 match super::menu::parse(entry, super::virtual_key) {
                     Some(menu) => menus.push(super::menu::State::new(menu)),
-                    None => tracing::warn!(entry, "WINMAC_KEYS: a menu entry that does not parse; left out"),
+                    None => tracing::warn!(entry, "SVX_KEYS: a menu entry that does not parse; left out"),
                 }
             }
             let keys = list.split(',').filter_map(|entry| {
@@ -2948,8 +2948,8 @@ mod host {
             .collect();
         let mut menus = lock(menus);
         if !menus.is_empty() {
-            let (frames, draws) = winmac_gpu::queue::last_presented();
-            let waiting = winmac_gpu::pipeline::waiting();
+            let (frames, draws) = silvex_gpu::queue::last_presented();
+            let waiting = silvex_gpu::pipeline::waiting();
             let sample = super::menu::Sample {
                 frames,
                 draws,
@@ -3017,8 +3017,8 @@ mod tests {
     use super::*;
     use crate::HleResolver;
     use crate::HostPolicy;
-    use winmac_loader::Provenance;
-    use winmac_pe::ImportSymbol;
+    use silvex_loader::Provenance;
+    use silvex_pe::ImportSymbol;
 
     #[derive(Default)]
     struct FakeHost {
@@ -3289,7 +3289,7 @@ mod tests {
         assert_eq!(r.classify("GameInput.dll", &ImportSymbol::Ordinal(2)), None);
     }
 
-    /// `WINMAC_ONE_PAD`: a host pad switched on
+    /// `SVX_ONE_PAD`: a host pad switched on
     /// feeds the stand-in beside the keyboard and the scripted keys, takes
     /// its rumble, and no device comes or goes.
     #[test]

@@ -1,6 +1,6 @@
 //! Translate the known console cache-line clearing loops before the title starts.
 //! A CLZERO clears the 64-byte line containing RAX, even if RAX is unaligned.
-use winmac_pe::{ImageInfo, layout::section_flags::MEM_EXECUTE};
+use silvex_pe::{ImageInfo, layout::section_flags::MEM_EXECUTE};
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
 use windows_sys::Win32::System::Memory::{MEM_RELEASE, PAGE_EXECUTE_READ, VirtualFree, VirtualProtect};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;

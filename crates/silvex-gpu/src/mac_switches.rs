@@ -1,4 +1,4 @@
-//! The Mac line's translation switches (`winmac_shader::emit::Options`,
+//! The Mac line's translation switches (`silvex_shader::emit::Options`,
 //! `lower::mac` there): read once from the environment, and part of the
 //! shader cache key ([`key`], used by `shader_cache`), so translations made
 //! with and without one never mix. The rules are here, outside the
@@ -10,44 +10,44 @@ use std::sync::OnceLock;
 
 /// Whether pixel programs that ask for the depth test before the shader
 /// get DXIL's early depth-stencil flag
-/// (`winmac_shader::emit::Options::early_depth`): by default under Wine
+/// (`silvex_shader::emit::Options::early_depth`): by default under Wine
 /// (`wine`), where the title's see-through pre-pass is the cost of a frame
-/// and hidden fragments ran it. `WINMAC_EARLY_DEPTH=0` or `1` overrides.
+/// and hidden fragments ran it. `SVX_EARLY_DEPTH=0` or `1` overrides.
 pub(crate) fn early_depth(wine: bool) -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_EARLY_DEPTH").ok().as_deref(), wine);
+        let on = setting(std::env::var("SVX_EARLY_DEPTH").ok().as_deref(), wine);
         tracing::info!(
             on,
-            "WINMAC_EARLY_DEPTH: pixel programs that ask for the depth test first get the early depth-stencil flag"
+            "SVX_EARLY_DEPTH: pixel programs that ask for the depth test first get the early depth-stencil flag"
         );
         on
     })
 }
 
-/// `WINMAC_RAIN_LAYER=1` (off unless set): falling rain is drawn into a layer of its own and goes over the picture after
+/// `SVX_RAIN_LAYER=1` (off unless set): falling rain is drawn into a layer of its own and goes over the picture after
 /// the upscale (`crate::metal::rain_layer`). Part of the translation of two pixel programs (`crate::shader_cache`).
 pub(crate) fn rain_layer() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_RAIN_LAYER").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_RAIN_LAYER").ok().as_deref(), false);
         if on {
-            tracing::info!("WINMAC_RAIN_LAYER=1: rain goes over the picture after the upscale");
+            tracing::info!("SVX_RAIN_LAYER=1: rain goes over the picture after the upscale");
         }
         on
     })
 }
 
-/// `WINMAC_GLASS_SMOOTH=<1..50>` (off unless set above 1): how many times as much the neighbouring rays count where the
+/// `SVX_GLASS_SMOOTH=<1..50>` (off unless set above 1): how many times as much the neighbouring rays count where the
 /// title makes its half size reflections on glass full size. The title takes nearly only the nearest ray and keeps what
 /// it has for half a second, so on glass that moves one frame's noise stays as blocks. Part of the translation of one
 /// compute program (`crate::shader_cache`).
 pub(crate) fn glass_smooth() -> Option<f32> {
     static TIMES: OnceLock<Option<f32>> = OnceLock::new();
     *TIMES.get_or_init(|| {
-        let times = smooth_times(std::env::var("WINMAC_GLASS_SMOOTH").ok().as_deref());
+        let times = smooth_times(std::env::var("SVX_GLASS_SMOOTH").ok().as_deref());
         if let Some(times) = times {
-            tracing::info!(times, "WINMAC_GLASS_SMOOTH: neighbouring rays count more in the reflections on glass");
+            tracing::info!(times, "SVX_GLASS_SMOOTH: neighbouring rays count more in the reflections on glass");
         }
         times
     })
@@ -58,21 +58,21 @@ fn smooth_times(value: Option<&str>) -> Option<f32> {
 }
 
 /// Which lanes stay out of the lock loop of a 64-bit image atomic
-/// (`winmac_shader::emit::Options::atomic_lock_helpers` and
+/// (`silvex_shader::emit::Options::atomic_lock_helpers` and
 /// `atomic_lock_keys`; they act only where atomic locks are on): by default
 /// under Wine (`wine`) both the helper lanes of pixel programs and the lanes
-/// whose `umax` key is below the texel's. `WINMAC_ATOMIC_LOCK_WRITERS=0`:
+/// whose `umax` key is below the texel's. `SVX_ATOMIC_LOCK_WRITERS=0`:
 /// every lane takes the lock, as before; `helpers`: only helper lanes stay
 /// out; `1`: both, anywhere.
 pub(crate) fn lock_writers(wine: bool) -> [bool; 2] {
     static ON: OnceLock<[bool; 2]> = OnceLock::new();
     *ON.get_or_init(|| {
-        let value = std::env::var("WINMAC_ATOMIC_LOCK_WRITERS").ok();
+        let value = std::env::var("SVX_ATOMIC_LOCK_WRITERS").ok();
         let [helpers, keys] = writers(value.as_deref(), wine);
         tracing::info!(
             helpers,
             keys,
-            "WINMAC_ATOMIC_LOCK_WRITERS: lanes that cannot change the texel stay out of the lock loop of 64-bit image atomics"
+            "SVX_ATOMIC_LOCK_WRITERS: lanes that cannot change the texel stay out of the lock loop of 64-bit image atomics"
         );
         [helpers, keys]
     })
@@ -84,24 +84,24 @@ pub(crate) fn lock_writers(wine: bool) -> [bool; 2] {
 /// (`crate::census_maps`), and buffer shader views made from one lookup
 /// (`crate::descriptor::host`, "quick"). By default both under Wine (`wine`
 /// says whether; asked once), where a frame's CPU part is the cost.
-/// `WINMAC_QUICK_SYNC=0`: neither, as before; `maps` or `views`: that part
+/// `SVX_QUICK_SYNC=0`: neither, as before; `maps` or `views`: that part
 /// alone; `1`: both, anywhere. Neither changes what a slot shows.
 ///
-/// mac: `WINMAC_AB=WINMAC_QUICK_SYNC` (`crate::ab`) flips the views part
+/// mac: `SVX_AB=SVX_QUICK_SYNC` (`crate::ab`) flips the views part
 /// only (read once a heap sync pass); the maps are how a census is made.
 pub(crate) fn quick_sync(wine: impl Fn() -> bool) -> [bool; 2] {
     static ON: OnceLock<[bool; 2]> = OnceLock::new();
     let [maps, views] = *ON.get_or_init(|| {
-        let value = std::env::var("WINMAC_QUICK_SYNC").ok();
+        let value = std::env::var("SVX_QUICK_SYNC").ok();
         let [maps, views] = quick(value.as_deref(), wine());
         tracing::info!(
             maps,
             views,
-            "WINMAC_QUICK_SYNC: the heap census in hash maps, buffer shader views of a heap sync made from one lookup"
+            "SVX_QUICK_SYNC: the heap census in hash maps, buffer shader views of a heap sync made from one lookup"
         );
         [maps, views]
     });
-    [maps, crate::ab::flag("WINMAC_QUICK_SYNC", views, |v| quick(Some(v), wine())[1])]
+    [maps, crate::ab::flag("SVX_QUICK_SYNC", views, |v| quick(Some(v), wine())[1])]
 }
 
 /// [`quick_sync`]'s rule: census maps, views.
@@ -115,19 +115,19 @@ fn quick(value: Option<&str>, default: bool) -> [bool; 2] {
 
 /// Whether a compute group of one console wave that shares LDS in a way
 /// barriers at its common blocks cannot order by themselves gets the finer
-/// order of `winmac_shader::emit::lower::lds_order`
-/// (`winmac_shader::emit::Options::lds_order`,
-/// "Shared LDS"): only with `WINMAC_HALVES_LDS_ORDER=1`. Exact where it
+/// order of `silvex_shader::emit::lower::lds_order`
+/// (`silvex_shader::emit::Options::lds_order`,
+/// "Shared LDS"): only with `SVX_HALVES_LDS_ORDER=1`. Exact where it
 /// applies; a program it cannot order stays refused, or runs unsynced with
-/// `WINMAC_HALVES_SHARED_LDS=1`. This global form is only the `=1` setting;
+/// `SVX_HALVES_SHARED_LDS=1`. This global form is only the `=1` setting;
 /// a hash list is read per container by [`lds_order_for`].
 pub(crate) fn lds_order() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_HALVES_LDS_ORDER").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_HALVES_LDS_ORDER").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_HALVES_LDS_ORDER=1: one-wave64 groups that share LDS get group barriers where every lane runs, when that orders the LDS exactly"
+                "SVX_HALVES_LDS_ORDER=1: one-wave64 groups that share LDS get group barriers where every lane runs, when that orders the LDS exactly"
             );
         }
         on
@@ -135,26 +135,26 @@ pub(crate) fn lds_order() -> bool {
 }
 
 /// Whether the program in `container` gets the LDS order: with
-/// `WINMAC_HALVES_LDS_ORDER=1`, or when the variable lists its hash.
+/// `SVX_HALVES_LDS_ORDER=1`, or when the variable lists its hash.
 pub(crate) fn lds_order_for(container: &[u8]) -> bool {
-    let (all, only) = order_rule("WINMAC_HALVES_LDS_ORDER");
+    let (all, only) = order_rule("SVX_HALVES_LDS_ORDER");
     all || (!only.is_empty() && only.contains(&blake3::hash(container).to_hex()[..16].to_owned()))
 }
 
 /// Whether a lane read across the two 32-lane halves of a console wave64,
 /// in a block every lane runs once, is handed over through group-shared
-/// memory at a group barrier (`winmac_shader::emit::lower::exchange`,
-/// `winmac_shader::emit::Options::halves_exchange`;
-/// `notes/ray-tracing-plan.md`): only with `WINMAC_HALVES_EXCHANGE=1`.
+/// memory at a group barrier (`silvex_shader::emit::lower::exchange`,
+/// `silvex_shader::emit::Options::halves_exchange`;
+/// `notes/ray-tracing-plan.md`): only with `SVX_HALVES_EXCHANGE=1`.
 /// Exact where it applies; a read it does not cover stays refused, or is
-/// answered by the reader's half with `WINMAC_HALVES_LOCAL=1`.
+/// answered by the reader's half with `SVX_HALVES_LOCAL=1`.
 pub(crate) fn exchange() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_HALVES_EXCHANGE").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_HALVES_EXCHANGE").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_HALVES_EXCHANGE=1: lane reads across 32-lane halves are handed over through group-shared memory where every lane runs"
+                "SVX_HALVES_EXCHANGE=1: lane reads across 32-lane halves are handed over through group-shared memory where every lane runs"
             );
         }
         on
@@ -162,21 +162,21 @@ pub(crate) fn exchange() -> bool {
 }
 
 /// Whether, in a program in halves with half-local reads
-/// (`WINMAC_HALVES_LOCAL=1`), a read across the halves is handed over as
+/// (`SVX_HALVES_LOCAL=1`), a read across the halves is handed over as
 /// where every lane of the group runs together
-/// (`winmac_shader::emit::Options::halves_across`) before it is answered
-/// from the reader's own half: only with `WINMAC_HALVES_ACROSS=1`. This
-/// line's own exchange (`WINMAC_HALVES_EXCHANGE=1`) still comes first.
+/// (`silvex_shader::emit::Options::halves_across`) before it is answered
+/// from the reader's own half: only with `SVX_HALVES_ACROSS=1`. This
+/// line's own exchange (`SVX_HALVES_EXCHANGE=1`) still comes first.
 /// Unset, a translation with half-local reads is what it was before that
 /// hand-over was merged; without half-local reads the hand-over is always
 /// made, where the read would otherwise be refused.
 pub(crate) fn across() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_HALVES_ACROSS").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_HALVES_ACROSS").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_HALVES_ACROSS=1: reads across 32-lane halves are handed over as where every lane of the group runs together, before half-local reads answer them"
+                "SVX_HALVES_ACROSS=1: reads across 32-lane halves are handed over as where every lane of the group runs together, before half-local reads answer them"
             );
         }
         on
@@ -186,21 +186,21 @@ pub(crate) fn across() -> bool {
 /// Whether a compute group of one console wave that shares LDS across the
 /// rounds of a loop, with lanes that leave the program before it, gets
 /// group barriers where every thread that has not ended meets
-/// (`winmac_shader::emit::lower::lds_rounds`,
-/// `winmac_shader::emit::Options::lds_rounds`,
-/// "HairOnly, 27 November"): only with `WINMAC_HALVES_LDS_ROUNDS=1`. The
+/// (`silvex_shader::emit::lower::lds_rounds`,
+/// `silvex_shader::emit::Options::lds_rounds`,
+/// "HairOnly, 27 November"): only with `SVX_HALVES_LDS_ROUNDS=1`. The
 /// title's hair shadow masks then no longer race
 /// between the halves. Exact for the LDS where it applies; a program it
 /// does not order stays as it was (refused, or raced with
-/// `WINMAC_HALVES_SHARED_LDS=1`). It rests on a thread that has ended not
+/// `SVX_HALVES_SHARED_LDS=1`). It rests on a thread that has ended not
 /// holding up a group barrier, measured on D3DMetal.
 pub(crate) fn lds_rounds() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_HALVES_LDS_ROUNDS").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_HALVES_LDS_ROUNDS").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_HALVES_LDS_ROUNDS=1: one-wave64 groups that share LDS across loop rounds get group barriers where every thread that has not ended meets, when that orders the LDS exactly"
+                "SVX_HALVES_LDS_ROUNDS=1: one-wave64 groups that share LDS across loop rounds get group barriers where every thread that has not ended meets, when that orders the LDS exactly"
             );
         }
         on
@@ -210,8 +210,8 @@ pub(crate) fn lds_rounds() -> bool {
 /// Whether a wave64 compute program of more than 32 threads that
 /// loads a UAV after a UAV store with no group barrier between gets group
 /// barriers where every lane of the group runs together
-/// (`winmac_shader::emit::Options::halves_order`): only with
-/// `WINMAC_HALVES_ORDER=1`. The console wave's lockstep orders such a load
+/// (`silvex_shader::emit::Options::halves_order`): only with
+/// `SVX_HALVES_ORDER=1`. The console wave's lockstep orders such a load
 /// after another lane's store; two 32-lane host waves do not. The programs
 /// that have it are logged at translation either way ("UAV order across
 /// 32-lane halves"). This global form is only the `=1` setting; a hash list
@@ -219,10 +219,10 @@ pub(crate) fn lds_rounds() -> bool {
 pub(crate) fn halves_order() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_HALVES_ORDER").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_HALVES_ORDER").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_HALVES_ORDER=1: wave64 compute programs that load a UAV after another lane's store get group barriers where every lane runs together"
+                "SVX_HALVES_ORDER=1: wave64 compute programs that load a UAV after another lane's store get group barriers where every lane runs together"
             );
         }
         on
@@ -230,37 +230,37 @@ pub(crate) fn halves_order() -> bool {
 }
 
 /// Whether the float lowering leaves out what a known operand makes
-/// unnecessary (`winmac_shader::emit::Options::fast_math`): the signed-zero
+/// unnecessary (`silvex_shader::emit::Options::fast_math`): the signed-zero
 /// fix-up of a minimum or maximum of one value twice or with a constant that
 /// is no zero, the flush of the other operand where that constant beats every
 /// denormal, and the zero tests of a legacy multiply with a constant, of a
 /// square, or of a positive constant times a value converted from an integer.
-/// Only with `WINMAC_FAST_MATH=1`. The same results, bit for bit.
+/// Only with `SVX_FAST_MATH=1`. The same results, bit for bit.
 pub(crate) fn fast_math() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_FAST_MATH").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_FAST_MATH").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_FAST_MATH=1: minimum, maximum and legacy multiply leave out the fix-ups a known operand makes unnecessary"
+                "SVX_FAST_MATH=1: minimum, maximum and legacy multiply leave out the fix-ups a known operand makes unnecessary"
             );
         }
         on
     })
 }
 
-/// The fused pair exchange: whether, with `WINMAC_HALVES_WHOLE_WAVE=1`, a
+/// The fused pair exchange: whether, with `SVX_HALVES_WHOLE_WAVE=1`, a
 /// first-lane read under a narrowed EXEC is handed over across the 32-lane
 /// halves at one group barrier, each half's ballot and its own first lane's
-/// value together, instead of two (`winmac_shader::emit::Options::halves_fast_first`).
-/// Only with `WINMAC_HALVES_FAST_FIRST=1`. The same value.
+/// value together, instead of two (`silvex_shader::emit::Options::halves_fast_first`).
+/// Only with `SVX_HALVES_FAST_FIRST=1`. The same value.
 pub(crate) fn fast_first() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_HALVES_FAST_FIRST").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_HALVES_FAST_FIRST").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_HALVES_FAST_FIRST=1: a first-lane read under a narrowed EXEC is handed over across the halves at one barrier"
+                "SVX_HALVES_FAST_FIRST=1: a first-lane read under a narrowed EXEC is handed over across the halves at one barrier"
             );
         }
         on
@@ -270,31 +270,31 @@ pub(crate) fn fast_first() -> bool {
 /// Whether, in a wave64 program run as two 32-lane
 /// halves, the cross-lane ops that stay within a half read EXEC from a ballot
 /// made where EXEC is written instead of inside the branch that uses it
-/// (`winmac_shader::emit::Options::halves_exec_ballot`). Only with
-/// `WINMAC_HALVES_EXEC_BALLOT=1`.
+/// (`silvex_shader::emit::Options::halves_exec_ballot`). Only with
+/// `SVX_HALVES_EXEC_BALLOT=1`.
 pub(crate) fn exec_ballot() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_HALVES_EXEC_BALLOT").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_HALVES_EXEC_BALLOT").ok().as_deref(), false);
         if on {
-            tracing::info!("WINMAC_HALVES_EXEC_BALLOT=1: within a half, EXEC is balloted where it is written, not in the branch that uses it");
+            tracing::info!("SVX_HALVES_EXEC_BALLOT=1: within a half, EXEC is balloted where it is written, not in the branch that uses it");
         }
         on
     })
 }
 
 /// Whether the console's flush of 32-bit denormals is left out where the
-/// value cannot be one (`winmac_shader::emit::Options::fast_flush`): the
+/// value cannot be one (`silvex_shader::emit::Options::fast_flush`): the
 /// result of a minimum, maximum or median, after an output modifier, a
 /// flushed value clamped, a converted integer, a constant. Only with
-/// `WINMAC_FAST_FLUSH=1`. The same results, bit for bit.
+/// `SVX_FAST_FLUSH=1`. The same results, bit for bit.
 pub(crate) fn fast_flush() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_FAST_FLUSH").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_FAST_FLUSH").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_FAST_FLUSH=1: values that cannot be denormals are not flushed again"
+                "SVX_FAST_FLUSH=1: values that cannot be denormals are not flushed again"
             );
         }
         on
@@ -303,15 +303,15 @@ pub(crate) fn fast_flush() -> bool {
 
 /// Whether float min/max/med3 lower directly to DXIL `FMin`/`FMax` without
 /// bitcast denormal flushes or signed-zero ordering
-/// (`winmac_shader::emit::Options::fast_minmax`). Only with
-/// `WINMAC_FAST_MINMAX=1` (off by default).
+/// (`silvex_shader::emit::Options::fast_minmax`). Only with
+/// `SVX_FAST_MINMAX=1` (off by default).
 pub(crate) fn fast_minmax() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_FAST_MINMAX").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_FAST_MINMAX").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_FAST_MINMAX=1: float min/max/med3 lower directly to DXIL FMin/FMax without bitcast flushes or signed-zero fix-ups"
+                "SVX_FAST_MINMAX=1: float min/max/med3 lower directly to DXIL FMin/FMax without bitcast flushes or signed-zero fix-ups"
             );
         }
         on
@@ -319,15 +319,15 @@ pub(crate) fn fast_minmax() -> bool {
 }
 
 /// Whether `v_mul_legacy_f32`, `v_mad_legacy_f32`, and `v_mac_legacy_f32` lower
-/// directly to plain `fmul`/`FMad` (`winmac_shader::emit::Options::fast_legacy_mul`).
-/// Only with `WINMAC_FAST_LEGACY_MUL=1` (off by default).
+/// directly to plain `fmul`/`FMad` (`silvex_shader::emit::Options::fast_legacy_mul`).
+/// Only with `SVX_FAST_LEGACY_MUL=1` (off by default).
 pub(crate) fn fast_legacy_mul() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_FAST_LEGACY_MUL").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_FAST_LEGACY_MUL").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_FAST_LEGACY_MUL=1: legacy float mul/mad/mac lower directly to plain fmul/FMad"
+                "SVX_FAST_LEGACY_MUL=1: legacy float mul/mad/mac lower directly to plain fmul/FMad"
             );
         }
         on
@@ -336,15 +336,15 @@ pub(crate) fn fast_legacy_mul() -> bool {
 
 /// Whether floating-point DXIL binary ops carry LLVM 3.7 fast-math flags
 /// (`UnsafeAlgebra | NoSignedZeros | AllowReciprocal`,
-/// `winmac_shader::emit::Options::dxil_fast_math`). Only with
-/// `WINMAC_DXIL_FAST_MATH=1` (off by default).
+/// `silvex_shader::emit::Options::dxil_fast_math`). Only with
+/// `SVX_DXIL_FAST_MATH=1` (off by default).
 pub(crate) fn dxil_fast_math() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_DXIL_FAST_MATH").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_DXIL_FAST_MATH").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_DXIL_FAST_MATH=1: emitting LLVM fast-math flags on float DXIL binary ops"
+                "SVX_DXIL_FAST_MATH=1: emitting LLVM fast-math flags on float DXIL binary ops"
             );
         }
         on
@@ -352,15 +352,15 @@ pub(crate) fn dxil_fast_math() -> bool {
 }
 
 /// Whether exact shorter f16 roundings apply
-/// (`winmac_shader::emit::Options::f16_lean`, `lower::f16_lean`): only with
-/// `WINMAC_F16_LEAN=1`. Produces the same bits as the default exact forms.
+/// (`silvex_shader::emit::Options::f16_lean`, `lower::f16_lean`): only with
+/// `SVX_F16_LEAN=1`. Produces the same bits as the default exact forms.
 pub(crate) fn f16_lean() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_F16_LEAN").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_F16_LEAN").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_F16_LEAN=1: f16 narrowing by f32 addition, fused f16 multiply-adds through a round-to-odd sum"
+                "SVX_F16_LEAN=1: f16 narrowing by f32 addition, fused f16 multiply-adds through a round-to-odd sum"
             );
         }
         on
@@ -368,31 +368,31 @@ pub(crate) fn f16_lean() -> bool {
 }
 
 /// Whether f16 additions, subtractions, multiplications and multiply-adds use
-/// native binary16 arithmetic (`winmac_shader::emit::Options::native_f16`,
-/// `lower::native16`): only with `WINMAC_NATIVE_F16=1`.
+/// native binary16 arithmetic (`silvex_shader::emit::Options::native_f16`,
+/// `lower::native16`): only with `SVX_NATIVE_F16=1`.
 pub(crate) fn native_f16() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_NATIVE_F16").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_NATIVE_F16").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_NATIVE_F16=1: f16 sums, products and multiply-adds use native binary16 arithmetic"
+                "SVX_NATIVE_F16=1: f16 sums, products and multiply-adds use native binary16 arithmetic"
             );
         }
         on
     })
 }
 
-/// Whether `WINMAC_HALVES_WHOLE_WAVE=1` preserves non-trivial opened
+/// Whether `SVX_HALVES_WHOLE_WAVE=1` preserves non-trivial opened
 /// `s_cbranch_execz` skips as threadgroup-uniform lockstep branches instead of
-/// flattening them (`winmac_shader::emit::Options::halves_group_skip`).
+/// flattening them (`silvex_shader::emit::Options::halves_group_skip`).
 pub(crate) fn group_skip() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_HALVES_GROUP_SKIP").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_HALVES_GROUP_SKIP").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_HALVES_GROUP_SKIP=1: opened execz skips run as threadgroup-uniform lockstep branches so empty groups skip the body"
+                "SVX_HALVES_GROUP_SKIP=1: opened execz skips run as threadgroup-uniform lockstep branches so empty groups skip the body"
             );
         }
         on
@@ -402,17 +402,17 @@ pub(crate) fn group_skip() -> bool {
 /// Whether the analysis of values one per console wave in halves leaves out three
 /// lane-dependent inputs (`v_div_fmas`'s VCC, the inline sources 251-254
 /// and attributes, a MAC's accumulator and `v_swap_b32`'s other side;
-/// `winmac_shader::emit::Options::halves_uniform_strict`): only with
-/// `WINMAC_HALVES_UNIFORM_STRICT=1`. More conservative only: a first-lane
+/// `silvex_shader::emit::Options::halves_uniform_strict`): only with
+/// `SVX_HALVES_UNIFORM_STRICT=1`. More conservative only: a first-lane
 /// read of such a value is handed over across the halves, or the program
 /// refused, where it was kept as the host wave's first lane before.
 pub(crate) fn uniform_strict() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_HALVES_UNIFORM_STRICT").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_HALVES_UNIFORM_STRICT").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_HALVES_UNIFORM_STRICT=1: in halves, VCC of v_div_fmas, inline sources 251-254, attributes and implicit MAC/swap reads are not one value per console wave"
+                "SVX_HALVES_UNIFORM_STRICT=1: in halves, VCC of v_div_fmas, inline sources 251-254, attributes and implicit MAC/swap reads are not one value per console wave"
             );
         }
         on
@@ -420,59 +420,59 @@ pub(crate) fn uniform_strict() -> bool {
 }
 
 /// Whether 64-bit image `umax` and `umin` with no old value asked for run as Metal's own texture atomics and not under
-/// locks (`winmac_shader::emit::Options::atomic_native`): `WINMAC_NATIVE_ATOMICS=1` on the native Metal backend (the
+/// locks (`silvex_shader::emit::Options::atomic_native`): `SVX_NATIVE_ATOMICS=1` on the native Metal backend (the
 /// launcher sets it on Apple family 9 and later, which has them). A lane at a held lock tries it 2^22 times: with the
 /// same input the title's hair raster took 0.4 ms, and now and then 60 to 360 ms.
 pub(crate) fn native_atomics() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_NATIVE_ATOMICS").ok().as_deref(), false) && crate::metal::on();
+        let on = setting(std::env::var("SVX_NATIVE_ATOMICS").ok().as_deref(), false) && crate::metal::on();
         if on {
-            tracing::info!("WINMAC_NATIVE_ATOMICS=1: 64-bit image maxima and minima are Metal's own atomics, not locks");
+            tracing::info!("SVX_NATIVE_ATOMICS=1: 64-bit image maxima and minima are Metal's own atomics, not locks");
         }
         on
     })
 }
 
 /// Whether a traced ray also needs finite components and a direction that is not zero
-/// (`winmac_shader::emit::Options::ray_strict`, sahib453/WinMac#512): only with `WINMAC_RAY_STRICT=1`. It
+/// (`silvex_shader::emit::Options::ray_strict`, sahib453/WinMac#512): only with `SVX_RAY_STRICT=1`. It
 /// changes translations of the ray-traced programs.
 pub(crate) fn ray_strict() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_RAY_STRICT").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_RAY_STRICT").ok().as_deref(), false);
         if on {
-            tracing::info!("WINMAC_RAY_STRICT=1: rays with an infinite component or no direction are misses");
+            tracing::info!("SVX_RAY_STRICT=1: rays with an infinite component or no direction are misses");
         }
         on
     })
 }
 
-/// Whether NaN tests are made on a float's bits (`winmac_shader::emit::Options::nan_bits`): only with
-/// `WINMAC_NAN_BITS=1`. The Metal bridge reads the same variable and then leaves the shader converter's
+/// Whether NaN tests are made on a float's bits (`silvex_shader::emit::Options::nan_bits`): only with
+/// `SVX_NAN_BITS=1`. The Metal bridge reads the same variable and then leaves the shader converter's
 /// compatibility flag 0x200 out, so the converter optimises on the assumption of no NaNs or infinities while
 /// the translation's NaN tests stay. It changes translations.
 pub(crate) fn nan_bits() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_NAN_BITS").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_NAN_BITS").ok().as_deref(), false);
         if on {
-            tracing::info!("WINMAC_NAN_BITS=1: NaN tests on the bits; the shader converter's NaN/Inf optimisation on");
+            tracing::info!("SVX_NAN_BITS=1: NaN tests on the bits; the shader converter's NaN/Inf optimisation on");
         }
         on
     })
 }
 
 /// Whether a first-lane read of a value that is the same in every lane of the console wave is the lane's own
-/// value outside halves too (`winmac_shader::emit::Options::uniform_first`): only with
-/// `WINMAC_UNIFORM_FIRST=1`. Fewer wave operations, and descriptor words that can be merged; it changes
+/// value outside halves too (`silvex_shader::emit::Options::uniform_first`): only with
+/// `SVX_UNIFORM_FIRST=1`. Fewer wave operations, and descriptor words that can be merged; it changes
 /// translations. Not measured on any Apple family yet.
 pub(crate) fn uniform_first() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_UNIFORM_FIRST").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_UNIFORM_FIRST").ok().as_deref(), false);
         if on {
-            tracing::info!("WINMAC_UNIFORM_FIRST=1: a first-lane read of a value the same in every lane is the lane's own value");
+            tracing::info!("SVX_UNIFORM_FIRST=1: a first-lane read of a value the same in every lane is the lane's own value");
         }
         on
     })
@@ -480,9 +480,9 @@ pub(crate) fn uniform_first() -> bool {
 
 /// Whether the halves' walk also opens regions holding whole-wave code, and
 /// a first-lane read under a narrowed EXEC is handed over across the halves
-/// (`winmac_shader::emit::Options::halves_whole_wave`):
-/// only with `WINMAC_HALVES_WHOLE_WAVE=1`, and only where
-/// `WINMAC_HALVES_EXCHANGE=1` and `WINMAC_HALVES_WALK=1` are on. The
+/// (`silvex_shader::emit::Options::halves_whole_wave`):
+/// only with `SVX_HALVES_WHOLE_WAVE=1`, and only where
+/// `SVX_HALVES_EXCHANGE=1` and `SVX_HALVES_WALK=1` are on. The
 /// title's ray bin offsets and shader bin offsets then count over the
 /// whole console wave instead of each half alone, and one-wave groups whose
 /// LDS raced between the halves behind an early-out or `if` (the ray
@@ -492,10 +492,10 @@ pub(crate) fn uniform_first() -> bool {
 pub(crate) fn whole_wave() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_HALVES_WHOLE_WAVE").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_HALVES_WHOLE_WAVE").ok().as_deref(), false);
         if on {
             tracing::info!(
-                "WINMAC_HALVES_WHOLE_WAVE=1: the halves' walk opens regions with whole-wave code, and first-lane reads under a narrowed EXEC are handed over, where that is exact"
+                "SVX_HALVES_WHOLE_WAVE=1: the halves' walk opens regions with whole-wave code, and first-lane reads under a narrowed EXEC are handed over, where that is exact"
             );
         }
         on
@@ -503,9 +503,9 @@ pub(crate) fn whole_wave() -> bool {
 }
 
 /// Whether the program `container` keeps the LDS part of
-/// `WINMAC_HALVES_WHOLE_WAVE=1` (the walk opening the code round unsynced
+/// `SVX_HALVES_WHOLE_WAVE=1` (the walk opening the code round unsynced
 /// one-wave LDS, which barriers then order):
-/// `WINMAC_HALVES_WHOLE_WAVE_LDS` unset or empty is every program (as
+/// `SVX_HALVES_WHOLE_WAVE_LDS` unset or empty is every program (as
 /// before the list came), `0` none, a comma list of 16-digit shader hashes
 /// those programs only. The list to test (28 November) is the ray chain,
 /// the ray budgeting and the six ray pre-passes: runs
@@ -522,18 +522,18 @@ pub(crate) fn whole_wave_lds_for(container: &[u8]) -> bool {
 fn whole_wave_lds_rule() -> &'static Option<Vec<String>> {
     static RULE: OnceLock<Option<Vec<String>>> = OnceLock::new();
     RULE.get_or_init(|| {
-        let rule = whole_wave_lds(crate::title_defaults::switch("WINMAC_HALVES_WHOLE_WAVE_LDS").as_deref());
+        let rule = whole_wave_lds(crate::title_defaults::switch("SVX_HALVES_WHOLE_WAVE_LDS").as_deref());
         if let Some(only) = &rule {
             tracing::info!(
                 programs = ?only,
-                "WINMAC_HALVES_WHOLE_WAVE_LDS: the whole-wave walk orders one-wave LDS in these programs only"
+                "SVX_HALVES_WHOLE_WAVE_LDS: the whole-wave walk orders one-wave LDS in these programs only"
             );
         }
         rule
     })
 }
 
-/// `WINMAC_HALVES_WHOLE_WAVE_LDS`'s rule: `None` is every program (unset,
+/// `SVX_HALVES_WHOLE_WAVE_LDS`'s rule: `None` is every program (unset,
 /// empty or unreadable: today's behaviour), `Some` the programs listed
 /// (`0`: none).
 fn whole_wave_lds(value: Option<&str>) -> Option<Vec<String>> {
@@ -553,17 +553,17 @@ fn whole_wave_lds(value: Option<&str>) -> Option<Vec<String>> {
 
 /// Whether typed buffer views whose start is off Metal's 16-byte grid get
 /// native entries, their shaders adding the view's gap to every typed index
-/// (`winmac_shader::emit::Options::typed_gap`): `WINMAC_METAL_TYPED_FOLD=1`
-/// with `WINMAC_METAL_TYPED=1`. Off by default.
+/// (`silvex_shader::emit::Options::typed_gap`): `SVX_METAL_TYPED_FOLD=1`
+/// with `SVX_METAL_TYPED=1`. Off by default.
 pub(crate) fn typed_gap() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_METAL_TYPED") && crate::switch::on("WINMAC_METAL_TYPED_FOLD"))
+    *ON.get_or_init(|| crate::switch::on("SVX_METAL_TYPED") && crate::switch::on("SVX_METAL_TYPED_FOLD"))
 }
 
 /// Whether a size query on a writable image asks for level 0 in every
-/// program (`winmac_shader::emit::Options::uav_size_level0`): only with
-/// `WINMAC_UAV_SIZE_LEVEL0=1`. D3DMetal answers the undefined level DXC
-/// writes with a size of 0 (measured: `uav_size_tests` in `winmac-shader`),
+/// program (`silvex_shader::emit::Options::uav_size_level0`): only with
+/// `SVX_UAV_SIZE_LEVEL0=1`. D3DMetal answers the undefined level DXC
+/// writes with a size of 0 (measured: `uav_size_tests` in `silvex-shader`),
 /// so the title's 35 programs that compute with such a size are wrong
 /// without it. Off by default until the picture with
 /// it is checked. A list of shader hashes instead of `1` turns it on for
@@ -573,7 +573,7 @@ pub(crate) fn uav_size_level0() -> bool {
 }
 
 /// Whether the program in `container` gets the level-0 size query: with
-/// `WINMAC_UAV_SIZE_LEVEL0=1`, or when the variable lists its hash (16
+/// `SVX_UAV_SIZE_LEVEL0=1`, or when the variable lists its hash (16
 /// digits, as `shader translated` lines print it; several with commas), to
 /// try the change on one program at a time.
 pub(crate) fn uav_size_level0_for(container: &[u8]) -> bool {
@@ -584,13 +584,13 @@ pub(crate) fn uav_size_level0_for(container: &[u8]) -> bool {
 fn uav_size_rule() -> &'static (bool, Vec<String>) {
     static RULE: OnceLock<(bool, Vec<String>)> = OnceLock::new();
     RULE.get_or_init(|| {
-        let rule = uav_size(crate::title_defaults::switch("WINMAC_UAV_SIZE_LEVEL0").as_deref());
+        let rule = uav_size(crate::title_defaults::switch("SVX_UAV_SIZE_LEVEL0").as_deref());
         if rule.0 {
-            tracing::info!("WINMAC_UAV_SIZE_LEVEL0=1: size queries on writable images ask for level 0");
+            tracing::info!("SVX_UAV_SIZE_LEVEL0=1: size queries on writable images ask for level 0");
         } else if !rule.1.is_empty() {
             tracing::info!(
                 programs = ?rule.1,
-                "WINMAC_UAV_SIZE_LEVEL0: size queries on writable images ask for level 0 in these programs only"
+                "SVX_UAV_SIZE_LEVEL0: size queries on writable images ask for level 0 in these programs only"
             );
         }
         rule
@@ -598,13 +598,13 @@ fn uav_size_rule() -> &'static (bool, Vec<String>) {
 }
 
 /// Whether the program in `container` gets the UAV order: with
-/// `WINMAC_HALVES_ORDER=1`, or when the variable lists its hash.
+/// `SVX_HALVES_ORDER=1`, or when the variable lists its hash.
 pub(crate) fn halves_order_for(container: &[u8]) -> bool {
-    let (all, only) = order_rule("WINMAC_HALVES_ORDER");
+    let (all, only) = order_rule("SVX_HALVES_ORDER");
     all || (!only.is_empty() && only.contains(&blake3::hash(container).to_hex()[..16].to_owned()))
 }
 
-/// The 27 programs `WINMAC_HALVES_LOCAL_FOR=known` names: 3.4 to 2.0 ms of GPU time a frame on an M5 (Apple family 10),
+/// The 27 programs `SVX_HALVES_LOCAL_FOR=known` names: 3.4 to 2.0 ms of GPU time a frame on an M5 (Apple family 10),
 /// standing. Two that made shadows of trees flicker in sunlight are not among them.
 const HALVES_APART: [&str; 27] = [
     "0a5d4f9047b3dce4", "0c028454b58543f0", "11eeb27c2d15980d", "136986812880cead", "17af15c4015cb4b6",
@@ -616,21 +616,21 @@ const HALVES_APART: [&str; 27] = [
 ];
 
 /// Whether the wave64 program in `container` runs with each 32-lane half as a wave of its own
-/// (`WINMAC_HALVES_LOCAL_FOR=<16-hex hash>[,<hash>...]`, `known` for [`HALVES_APART`], `1` for every
+/// (`SVX_HALVES_LOCAL_FOR=<16-hex hash>[,<hash>...]`, `known` for [`HALVES_APART`], `1` for every
 /// program), without the hand-overs that keep the halves in step. Less exact: a read across the halves
 /// sees only its own half then, which is not what the console computes. Off unless set.
 pub(crate) fn halves_local_for(container: &[u8]) -> bool {
     static RULE: OnceLock<(bool, Vec<String>)> = OnceLock::new();
     let (all, only) = RULE.get_or_init(|| {
-        let raw = std::env::var("WINMAC_HALVES_LOCAL_FOR").unwrap_or_default();
+        let raw = std::env::var("SVX_HALVES_LOCAL_FOR").unwrap_or_default();
         let raw = if raw.trim() == "known" { HALVES_APART.join(",") } else { raw };
         let rule = uav_size(Some(&raw));
         if rule.0 {
-            tracing::info!("WINMAC_HALVES_LOCAL_FOR=1: every wave64 program runs its halves apart");
+            tracing::info!("SVX_HALVES_LOCAL_FOR=1: every wave64 program runs its halves apart");
         } else if !rule.1.is_empty() {
-            tracing::info!(count = rule.1.len(), programs = ?rule.1, "WINMAC_HALVES_LOCAL_FOR: these programs run their halves apart");
+            tracing::info!(count = rule.1.len(), programs = ?rule.1, "SVX_HALVES_LOCAL_FOR: these programs run their halves apart");
         } else if !matches!(raw.trim(), "" | "0") {
-            tracing::warn!(value = %raw, "WINMAC_HALVES_LOCAL_FOR: not `1` or a comma list of 16-hex shader hashes; off");
+            tracing::warn!(value = %raw, "SVX_HALVES_LOCAL_FOR: not `1` or a comma list of 16-hex shader hashes; off");
         }
         rule
     });
@@ -638,8 +638,8 @@ pub(crate) fn halves_local_for(container: &[u8]) -> bool {
 }
 
 /// `options` with nothing that keeps the halves of a wave64 program in step ([`halves_local_for`]).
-pub(crate) fn halves_apart(options: winmac_shader::emit::Options) -> winmac_shader::emit::Options {
-    winmac_shader::emit::Options {
+pub(crate) fn halves_apart(options: silvex_shader::emit::Options) -> silvex_shader::emit::Options {
+    silvex_shader::emit::Options {
         halves_exchange: false,
         halves_walk: false,
         halves_whole_wave: false,
@@ -676,7 +676,7 @@ fn order_rule(name: &'static str) -> (bool, Vec<String>) {
         .clone()
 }
 
-/// `WINMAC_UAV_SIZE_LEVEL0`'s rule: `1` is every program; a list of
+/// `SVX_UAV_SIZE_LEVEL0`'s rule: `1` is every program; a list of
 /// 16-digit shader hashes is those programs; anything else is off.
 fn uav_size(value: Option<&str>) -> (bool, Vec<String>) {
     let value = value.unwrap_or_default().trim();
@@ -694,22 +694,22 @@ fn uav_size(value: Option<&str>) -> (bool, Vec<String>) {
 /// Whether a console wave64 program whose hand-overs across the halves
 /// sit in code only some lanes run is translated with those skips left
 /// out, every lane walking the skipped code with its EXEC bit clear
-/// (`winmac_shader::emit::walk`, `winmac_shader::emit::Options::halves_walk`;
+/// (`silvex_shader::emit::walk`, `silvex_shader::emit::Options::halves_walk`;
 /// `notes/ray-tracing-plan.md`, "Tiled sun-shadow programs"): only with
-/// `WINMAC_HALVES_WALK=1`, and only together with
-/// `WINMAC_HALVES_EXCHANGE=1` (alone it changes nothing, and is then left
+/// `SVX_HALVES_WALK=1`, and only together with
+/// `SVX_HALVES_EXCHANGE=1` (alone it changes nothing, and is then left
 /// out of the cache key too). Exact where it applies; a program it does
 /// not make exact is translated as without it.
 pub(crate) fn walk() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_HALVES_WALK").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_HALVES_WALK").ok().as_deref(), false);
         if on && exchange() {
             tracing::info!(
-                "WINMAC_HALVES_WALK=1: every lane walks the skips around a hand-over across 32-lane halves, where that makes the program exact"
+                "SVX_HALVES_WALK=1: every lane walks the skips around a hand-over across 32-lane halves, where that makes the program exact"
             );
         } else if on {
-            tracing::warn!("WINMAC_HALVES_WALK=1 does nothing without WINMAC_HALVES_EXCHANGE=1");
+            tracing::warn!("SVX_HALVES_WALK=1 does nothing without SVX_HALVES_EXCHANGE=1");
         }
         on && exchange()
     })
@@ -717,7 +717,7 @@ pub(crate) fn walk() -> bool {
 
 /// Whether a title copy recorded in a list keeps its order with the
 /// commands before it that read what it changes, and the longest read
-/// range looked at: only with `WINMAC_COPY_ORDER=split` (every range) or
+/// range looked at: only with `SVX_COPY_ORDER=split` (every range) or
 /// `split:<bytes>` (ranges of at most so many bytes).
 ///
 /// On the console a list's copies (`CopyBufferRegion`, buffer
@@ -733,7 +733,7 @@ pub(crate) fn walk() -> bool {
 /// anything else leave it off (the diagnostics of `crate::host` read the
 /// same variable).
 ///
-/// This is side A of `WINMAC_AB` (`crate::ab`); what a list records reads
+/// This is side A of `SVX_AB` (`crate::ab`); what a list records reads
 /// its title list's side ([`copy_order_split_at`]).
 pub(crate) fn copy_order_split() -> Option<usize> {
     #[cfg(test)]
@@ -742,14 +742,14 @@ pub(crate) fn copy_order_split() -> Option<usize> {
     }
     static RULE: OnceLock<Option<usize>> = OnceLock::new();
     *RULE.get_or_init(|| {
-        let rule = copy_order(std::env::var("WINMAC_COPY_ORDER").ok().as_deref());
+        let rule = copy_order(std::env::var("SVX_COPY_ORDER").ok().as_deref());
         match rule {
             Some(usize::MAX) => tracing::info!(
-                "WINMAC_COPY_ORDER=split: a title copy that changes what earlier commands of its submission read starts a new host submission"
+                "SVX_COPY_ORDER=split: a title copy that changes what earlier commands of its submission read starts a new host submission"
             ),
             Some(bytes) => tracing::info!(
                 bytes,
-                "WINMAC_COPY_ORDER=split:<bytes>: a title copy that changes a range of at most so many bytes that earlier commands of its submission read starts a new host submission"
+                "SVX_COPY_ORDER=split:<bytes>: a title copy that changes a range of at most so many bytes that earlier commands of its submission read starts a new host submission"
             ),
             None => {}
         }
@@ -757,12 +757,12 @@ pub(crate) fn copy_order_split() -> Option<usize> {
     })
 }
 
-/// mac: [`copy_order_split`] on `WINMAC_AB` side `b` (`crate::ab`): side
+/// mac: [`copy_order_split`] on `SVX_AB` side `b` (`crate::ab`): side
 /// B is off where A splits, else every range, or `=<value>` by the rule.
 pub(crate) fn copy_order_split_at(b: bool) -> Option<usize> {
     let a = copy_order_split();
     crate::ab::value_at(
-        "WINMAC_COPY_ORDER",
+        "SVX_COPY_ORDER",
         b,
         a,
         |a| if a.is_some() { None } else { Some(usize::MAX) },
@@ -770,7 +770,7 @@ pub(crate) fn copy_order_split_at(b: bool) -> Option<usize> {
     )
 }
 
-/// `WINMAC_COPY_ORDER`'s rule for the split: `split` is every read range,
+/// `SVX_COPY_ORDER`'s rule for the split: `split` is every read range,
 /// `split:<bytes>` those of at most `bytes` (1 or more); anything else is
 /// off.
 fn copy_order(value: Option<&str>) -> Option<usize> {
@@ -783,33 +783,33 @@ fn copy_order(value: Option<&str>) -> Option<usize> {
 /// How the clamps of indirect draws are recorded (`crate::indirect`):
 /// whether the clamps of a run of indirect draws go to the host list before
 /// the one that draws, and whether a run's clamps are then one dispatch.
-/// Both only with `WINMAC_BATCH_CLAMPS=1`; `hoist` moves the clamps and
+/// Both only with `SVX_BATCH_CLAMPS=1`; `hoist` moves the clamps and
 /// leaves each a dispatch of its own (to tell the two steps apart in a
 /// run). Off by default: each clamp is a dispatch of ours just before its
 /// draw, about 4,200 a world frame, each between two draws.
 ///
-/// This is side A of `WINMAC_AB` (`crate::ab`); lists read their title
+/// This is side A of `SVX_AB` (`crate::ab`); lists read their title
 /// list's side ([`batch_clamps_at`]).
 pub(crate) fn batch_clamps() -> [bool; 2] {
     static ON: OnceLock<[bool; 2]> = OnceLock::new();
     *ON.get_or_init(|| {
-        let [hoist, batch] = clamps(std::env::var("WINMAC_BATCH_CLAMPS").ok().as_deref());
+        let [hoist, batch] = clamps(std::env::var("SVX_BATCH_CLAMPS").ok().as_deref());
         if hoist {
             tracing::info!(
                 batch,
-                "WINMAC_BATCH_CLAMPS: the clamps of a run of indirect draws go to the host list before it (batch: as one dispatch a run)"
+                "SVX_BATCH_CLAMPS: the clamps of a run of indirect draws go to the host list before it (batch: as one dispatch a run)"
             );
         }
         [hoist, batch]
     })
 }
 
-/// mac: [`batch_clamps`] on `WINMAC_AB` side `b` (`crate::ab`), a title
+/// mac: [`batch_clamps`] on `SVX_AB` side `b` (`crate::ab`), a title
 /// list's from its reset: side B is off where A hoists, else both, or
 /// `=<value>` by the rule.
 pub(crate) fn batch_clamps_at(b: bool) -> [bool; 2] {
     crate::ab::value_at(
-        "WINMAC_BATCH_CLAMPS",
+        "SVX_BATCH_CLAMPS",
         b,
         batch_clamps(),
         |a| if a[0] { [false, false] } else { [true, true] },
@@ -817,7 +817,7 @@ pub(crate) fn batch_clamps_at(b: bool) -> [bool; 2] {
     )
 }
 
-/// `WINMAC_BATCH_CLAMPS`'s rule: hoisted, batched. `1` is both, `hoist`
+/// `SVX_BATCH_CLAMPS`'s rule: hoisted, batched. `1` is both, `hoist`
 /// the first alone; anything else is off.
 fn clamps(value: Option<&str>) -> [bool; 2] {
     match value.map(str::trim) {
@@ -828,69 +828,69 @@ fn clamps(value: Option<&str>) -> [bool; 2] {
 }
 
 /// Whether the clamps of indirect dispatches go to the host list before
-/// too, as those of draws do with `WINMAC_BATCH_CLAMPS` (`crate::indirect`,
-/// `crate::list`): `WINMAC_DISPATCH_CLAMPS=1`, and only where
-/// `WINMAC_BATCH_CLAMPS` hoists (`1` batches them, `hoist` leaves each a
+/// too, as those of draws do with `SVX_BATCH_CLAMPS` (`crate::indirect`,
+/// `crate::list`): `SVX_DISPATCH_CLAMPS=1`, and only where
+/// `SVX_BATCH_CLAMPS` hoists (`1` batches them, `hoist` leaves each a
 /// dispatch of its own). A run of them ends at the title's next barrier,
 /// pipeline sync, copy, clear or immediate write, not at its dispatches.
 /// Off by default: each indirect dispatch has a clamp of ours just before
 /// it, about 960 a frame at the prison.
 ///
-/// mac: on `WINMAC_AB` side `b` (`crate::ab`; false is the switch as set),
+/// mac: on `SVX_AB` side `b` (`crate::ab`; false is the switch as set),
 /// a title list's from its reset: asked for on that side (the opposite of
 /// side A's asking, or `=<value>`), and only where that side hoists
 /// ([`batch_clamps_at`]: a toggle of the draws' clamps takes these along).
 pub(crate) fn dispatch_clamps_at(b: bool) -> bool {
     static ASKED: OnceLock<bool> = OnceLock::new();
     let asked = *ASKED.get_or_init(|| {
-        let asked = dispatch_rule(std::env::var("WINMAC_DISPATCH_CLAMPS").ok().as_deref());
+        let asked = dispatch_rule(std::env::var("SVX_DISPATCH_CLAMPS").ok().as_deref());
         if asked && batch_clamps()[0] {
             tracing::info!(
                 batch = batch_clamps()[1],
-                "WINMAC_DISPATCH_CLAMPS: the clamps of a run of indirect dispatches go to the host list before it too (a run ends at the title's next barrier)"
+                "SVX_DISPATCH_CLAMPS: the clamps of a run of indirect dispatches go to the host list before it too (a run ends at the title's next barrier)"
             );
         } else if asked {
-            tracing::warn!("WINMAC_DISPATCH_CLAMPS=1 does nothing without WINMAC_BATCH_CLAMPS=1 or hoist");
+            tracing::warn!("SVX_DISPATCH_CLAMPS=1 does nothing without SVX_BATCH_CLAMPS=1 or hoist");
         }
         asked
     });
-    crate::ab::flag_at("WINMAC_DISPATCH_CLAMPS", b, asked, |v| dispatch_rule(Some(v))) && batch_clamps_at(b)[0]
+    crate::ab::flag_at("SVX_DISPATCH_CLAMPS", b, asked, |v| dispatch_rule(Some(v))) && batch_clamps_at(b)[0]
 }
 
 /// Whether the clamps of a run of indirect dispatches are one dispatch of
 /// ours in the title's own host list (`crate::indirect::dispatch_batch`):
-/// `WINMAC_DISPATCH_BATCH=1`, off by default. The run ends where `WINMAC_DISPATCH_CLAMPS`'s does, but
+/// `SVX_DISPATCH_BATCH=1`, off by default. The run ends where `SVX_DISPATCH_CLAMPS`'s does, but
 /// The title list is not cut: the first dispatch of a run records the
 /// batch, the others add their entry to its table. Where
-/// `WINMAC_DISPATCH_CLAMPS` hoists a dispatch's clamp, that comes first.
+/// `SVX_DISPATCH_CLAMPS` hoists a dispatch's clamp, that comes first.
 ///
-/// mac: on `WINMAC_AB` side `b` (`crate::ab`), a title list's from its
+/// mac: on `SVX_AB` side `b` (`crate::ab`), a title list's from its
 /// reset, as [`dispatch_clamps_at`].
 pub(crate) fn dispatch_batch_at(b: bool) -> bool {
     static ASKED: OnceLock<bool> = OnceLock::new();
     let asked = *ASKED.get_or_init(|| {
-        let asked = dispatch_rule(std::env::var("WINMAC_DISPATCH_BATCH").ok().as_deref());
+        let asked = dispatch_rule(std::env::var("SVX_DISPATCH_BATCH").ok().as_deref());
         if asked {
             tracing::info!(
-                "WINMAC_DISPATCH_BATCH=1: the clamps of a run of indirect dispatches are one dispatch in the title's list (a run ends at the title's next barrier)"
+                "SVX_DISPATCH_BATCH=1: the clamps of a run of indirect dispatches are one dispatch in the title's list (a run ends at the title's next barrier)"
             );
         }
         asked
     });
-    crate::ab::flag_at("WINMAC_DISPATCH_BATCH", b, asked, |v| dispatch_rule(Some(v)))
+    crate::ab::flag_at("SVX_DISPATCH_BATCH", b, asked, |v| dispatch_rule(Some(v)))
 }
 
 /// Whether a compute program's walks of a ray-tracing structure are translated as host ray queries
-/// (`winmac_shader::emit::Options::ray_queries`, `winmac_shader::emit::queries`): `WINMAC_RAY_QUERIES=1`, or
-/// `WINMAC_RAY_QUERIES=<hash>[,<hash>...]` for those programs only (16 hex digits each, as `shader translated`
+/// (`silvex_shader::emit::Options::ray_queries`, `silvex_shader::emit::queries`): `SVX_RAY_QUERIES=1`, or
+/// `SVX_RAY_QUERIES=<hash>[,<hash>...]` for those programs only (16 hex digits each, as `shader translated`
 /// lines print them), to try one program at a time. Off by default. Only a program whose every walk the
-/// translator explains is taken. Needs the host structures (`WINMAC_METAL_RT`).
+/// translator explains is taken. Needs the host structures (`SVX_METAL_RT`).
 pub(crate) fn ray_queries() -> bool {
     let (all, only) = ray_queries_rule();
     *all || !only.is_empty()
 }
 
-/// [`ray_queries`] for the program in `container`. A program `WINMAC_SHADER_REPLACE` names takes its
+/// [`ray_queries`] for the program in `container`. A program `SVX_SHADER_REPLACE` names takes its
 /// replacement, which fits the translation that walks, not the one that traces: it is not one.
 pub(crate) fn ray_queries_for(container: &[u8]) -> bool {
     let (all, only) = ray_queries_rule();
@@ -909,7 +909,7 @@ pub(crate) fn ray_queries_for(container: &[u8]) -> bool {
 fn ray_queries_rule() -> &'static (bool, Vec<String>) {
     static RULE: OnceLock<(bool, Vec<String>)> = OnceLock::new();
     RULE.get_or_init(|| {
-        let value = std::env::var("WINMAC_RAY_QUERIES").unwrap_or_default();
+        let value = std::env::var("SVX_RAY_QUERIES").unwrap_or_default();
         let value = value.trim();
         let all = value == "1";
         let only: Vec<String> = if all {
@@ -922,33 +922,33 @@ fn ray_queries_rule() -> &'static (bool, Vec<String>) {
                 .collect()
         };
         if all {
-            tracing::info!("WINMAC_RAY_QUERIES=1: walks of a ray-tracing structure the translator explains are translated as host ray queries");
+            tracing::info!("SVX_RAY_QUERIES=1: walks of a ray-tracing structure the translator explains are translated as host ray queries");
         } else if !only.is_empty() {
-            tracing::info!(programs = ?only, "WINMAC_RAY_QUERIES: walks are translated as host ray queries in these programs only");
+            tracing::info!(programs = ?only, "SVX_RAY_QUERIES: walks are translated as host ray queries in these programs only");
         }
         (all, only)
     })
 }
 
 /// Whether every BVH node test misses without reading the node
-/// (`winmac_shader::emit::Options::bvh_miss`): `WINMAC_BVH_MISS=1`. Off by default. This line holds the structure
+/// (`silvex_shader::emit::Options::bvh_miss`): `SVX_BVH_MISS=1`. Off by default. This line holds the structure
 /// builder back, so the title's reflection rays walk memory that was never
 /// built: at the boat, whole 8x8 tiles of the reflections came back dark
-/// once the denoiser's history reached the lighting (`WINMAC_PLACED_TWIN`;
+/// once the denoiser's history reached the lighting (`SVX_PLACED_TWIN`;
 /// run 08-32-25 of 27 November without the ray binning pass had none).
 pub(crate) fn bvh_miss() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_BVH_MISS").is_ok_and(|v| v.trim() == "1");
+        let on = std::env::var("SVX_BVH_MISS").is_ok_and(|v| v.trim() == "1");
         if on {
-            tracing::info!("WINMAC_BVH_MISS=1: every BVH node test misses without reading the node (the title's rays find nothing)");
+            tracing::info!("SVX_BVH_MISS=1: every BVH node test misses without reading the node (the title's rays find nothing)");
         }
         on
     })
 }
 
 /// The BVH node test by node kind
-/// (`winmac_shader::emit::Options::bvh_branch`): `WINMAC_BVH_BRANCH=1`,
+/// (`silvex_shader::emit::Options::bvh_branch`): `SVX_BVH_BRANCH=1`,
 /// each of the box and triangle tests in a branch on the node's kind
 /// (measured elsewhere: ray-tracing shaders went from 1.41 to 1.23 ms a
 /// frame); `=2`, that with a box node's bounds decoded on a branch per
@@ -956,11 +956,11 @@ pub(crate) fn bvh_miss() -> bool {
 /// Mode 4 also branches before loading a box tail across a page.
 /// Off (0) by default: both tests on every lane, as before.
 /// Same results; it matters only where rays are traced
-/// (`WINMAC_BVH_BUILDER=1`, the ray passes not skipped).
+/// (`SVX_BVH_BUILDER=1`, the ray passes not skipped).
 pub(crate) fn bvh_branch() -> u8 {
     static AT: OnceLock<u8> = OnceLock::new();
     *AT.get_or_init(|| {
-        let at = match std::env::var("WINMAC_BVH_BRANCH").as_deref().map(str::trim) {
+        let at = match std::env::var("SVX_BVH_BRANCH").as_deref().map(str::trim) {
             Ok("1") => 1,
             Ok("2") => 2,
             Ok("3") => 3,
@@ -968,7 +968,7 @@ pub(crate) fn bvh_branch() -> u8 {
             _ => 0,
         };
         if at != 0 {
-            tracing::info!("WINMAC_BVH_BRANCH={at}: BVH node tests branch on the node's kind");
+            tracing::info!("SVX_BVH_BRANCH={at}: BVH node tests branch on the node's kind");
         }
         at
     })
@@ -976,51 +976,51 @@ pub(crate) fn bvh_branch() -> u8 {
 
 /// Whether a ray-tracing structure's shader view (dimension 11, no
 /// resource) gives shaders its structure's address
-/// (`descriptor::host::structure_location`): `WINMAC_STRUCTURE_VIEWS=1`,
+/// (`descriptor::host::structure_location`): `SVX_STRUCTURE_VIEWS=1`,
 /// Off by default: such a view's address
 /// is 0, so a traversal that reads it as the structure's root walks memory
 /// at 0 and every ray misses. On, the memory holding the structure is also
 /// named in the page table, as a buffer view's is. Matters only with the
-/// structures built (`WINMAC_BVH_BUILDER=1`) and the ray passes run.
+/// structures built (`SVX_BVH_BUILDER=1`) and the ray passes run.
 pub(crate) fn structure_views() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_STRUCTURE_VIEWS").is_ok_and(|v| v.trim() == "1");
+        let on = std::env::var("SVX_STRUCTURE_VIEWS").is_ok_and(|v| v.trim() == "1");
         if on {
-            tracing::info!("WINMAC_STRUCTURE_VIEWS=1: a ray-tracing structure's view gives shaders its structure's address");
+            tracing::info!("SVX_STRUCTURE_VIEWS=1: a ray-tracing structure's view gives shaders its structure's address");
         }
         on
     })
 }
 
-/// mac, `WINMAC_METAL_RT=1` (off unless set; `docs/metal/ray-tracing-roadmap.md`, Stage 1):
+/// mac, `SVX_METAL_RT=1` (off unless set; `docs/metal/ray-tracing-roadmap.md`, Stage 1):
 /// Metal acceleration structures are built from the title's own builder calls, beside the
 /// console's structures (`crate::bvh`, `crate::metal::rt`). It needs the builder running
-/// (`WINMAC_BVH_BUILDER=1`): without it the switch is said to be ignored and stays off.
+/// (`SVX_BVH_BUILDER=1`): without it the switch is said to be ignored and stays off.
 pub(crate) fn metal_rt() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let asked = std::env::var("WINMAC_METAL_RT").ok();
-        let builder = std::env::var("WINMAC_BVH_BUILDER").ok();
+        let asked = std::env::var("SVX_METAL_RT").ok();
+        let builder = std::env::var("SVX_BVH_BUILDER").ok();
         let on = metal_rt_setting(asked.as_deref(), builder.as_deref());
         if on && metal_rt_only() {
-            tracing::info!("WINMAC_METAL_RT=only: Metal acceleration structures are built and the console's are not");
+            tracing::info!("SVX_METAL_RT=only: Metal acceleration structures are built and the console's are not");
         } else if on {
-            tracing::info!("WINMAC_METAL_RT=1: Metal acceleration structures are built beside the console's");
+            tracing::info!("SVX_METAL_RT=1: Metal acceleration structures are built beside the console's");
         } else if asked.as_deref().is_some_and(|v| v.trim() == "1") {
-            tracing::warn!("WINMAC_METAL_RT=1 is ignored: it needs WINMAC_BVH_BUILDER=1");
+            tracing::warn!("SVX_METAL_RT=1 is ignored: it needs SVX_BVH_BUILDER=1");
         }
         on
     })
 }
 
-/// mac, `WINMAC_METAL_RT_POSITIONS_MB` (1 to 4095: an offset is a dword): the size asked for the pool of the
+/// mac, `SVX_METAL_RT_POSITIONS_MB` (1 to 4095: an offset is a dword): the size asked for the pool of the
 /// triangles' positions, with [`metal_rt`] on; 0 for no pool. One rule for the game, which makes the pool
 /// (`crate::metal::rt`), and for the native shader preparation, which has none but must name its cache entries as the
 /// game does (`crate::shader_cache`).
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn rt_positions_mb() -> u64 {
-    let asked = std::env::var("WINMAC_METAL_RT_POSITIONS_MB").ok();
+    let asked = std::env::var("SVX_METAL_RT_POSITIONS_MB").ok();
     rt_positions_rule(metal_rt(), asked.as_deref())
 }
 
@@ -1033,25 +1033,25 @@ fn rt_positions_rule(structures: bool, asked: Option<&str>) -> u64 {
         .unwrap_or(0)
 }
 
-/// [`metal_rt`]'s rule: `WINMAC_METAL_RT` is `1` and `WINMAC_BVH_BUILDER` is `1` or `keep`.
+/// [`metal_rt`]'s rule: `SVX_METAL_RT` is `1` and `SVX_BVH_BUILDER` is `1` or `keep`.
 /// Or it is `only`, whatever the builder's switch says.
 fn metal_rt_setting(asked: Option<&str>, builder: Option<&str>) -> bool {
     asked.is_some_and(|v| v.trim() == "only") || (asked.is_some_and(|v| v.trim() == "1") && builder.is_some_and(|v| matches!(v.trim(), "1" | "keep")))
 }
 
-/// mac, `WINMAC_METAL_RT=only` (the roadmap's Stage 7): as `1`, and the console
+/// mac, `SVX_METAL_RT=only` (the roadmap's Stage 7): as `1`, and the console
 /// builder's four functions are not called: the prebuild is answered with Metal's sizes, the
 /// title's asks for a compacted size with the Metal structure's, the builder's programs never
 /// run (nothing records them) and the title's structure memory is never written. A program
 /// that still walks the console's structures (one with no replacement taken) has nothing to
-/// walk: its dispatches are dropped and counted. `WINMAC_BVH_BUILDER` is not needed, and is
+/// walk: its dispatches are dropped and counted. `SVX_BVH_BUILDER` is not needed, and is
 /// said to be ignored if set.
 pub fn metal_rt_only() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_METAL_RT").is_ok_and(|v| v.trim() == "only");
-        if on && std::env::var("WINMAC_BVH_BUILDER").is_ok_and(|v| matches!(v.trim(), "1" | "keep")) {
-            tracing::warn!("WINMAC_METAL_RT=only: WINMAC_BVH_BUILDER is set and does nothing here: the builder's functions are not called");
+        let on = std::env::var("SVX_METAL_RT").is_ok_and(|v| v.trim() == "only");
+        if on && std::env::var("SVX_BVH_BUILDER").is_ok_and(|v| matches!(v.trim(), "1" | "keep")) {
+            tracing::warn!("SVX_METAL_RT=only: SVX_BVH_BUILDER is set and does nothing here: the builder's functions are not called");
         }
         on
     })
@@ -1065,104 +1065,104 @@ fn metal_rt_and(on: &'static OnceLock<bool>, name: &str, what: &str) -> bool {
         if on {
             tracing::info!("{name}=1: {what}");
         } else if asked {
-            tracing::warn!("{name}=1 is ignored: it needs WINMAC_METAL_RT=1");
+            tracing::warn!("{name}=1 is ignored: it needs SVX_METAL_RT=1");
         }
         on
     })
 }
 
-/// mac, `WINMAC_METAL_RT_FREE=1` (off unless set; needs [`metal_rt`]; the roadmap's Stage 3): a
+/// mac, `SVX_METAL_RT_FREE=1` (off unless set; needs [`metal_rt`]; the roadmap's Stage 3): a
 /// Metal structure, and its copy in the positions' pool, ends when the title frees the memory
 /// its console structure is in (`xmem_free_bvh`, observed) and when streamed memory under it
 /// is taken back (`crate::pager`). Unset, a structure ends only where its address is built at
 /// again.
 pub fn metal_rt_free() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    metal_rt_and(&ON, "WINMAC_METAL_RT_FREE", "a Metal structure ends when the title frees its structure memory or streamed memory under it is taken back")
+    metal_rt_and(&ON, "SVX_METAL_RT_FREE", "a Metal structure ends when the title frees its structure memory or streamed memory under it is taken back")
 }
 
-/// mac, `WINMAC_METAL_RT_SIZES=1` (a diagnostic, off unless set; needs `WINMAC_METAL_RT=1`): at each
+/// mac, `SVX_METAL_RT_SIZES=1` (a diagnostic, off unless set; needs `SVX_METAL_RT=1`): at each
 /// prebuild the console builder answers, Metal's sizes of the same inputs are asked too, and the
-/// counters' lines have both sums: what `WINMAC_METAL_RT=only` would tell the title instead.
+/// counters' lines have both sums: what `SVX_METAL_RT=only` would tell the title instead.
 pub(crate) fn metal_rt_sizes() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    metal_rt_and(&ON, "WINMAC_METAL_RT_SIZES", "Metal's prebuild sizes are summed beside the console builder's")
+    metal_rt_and(&ON, "SVX_METAL_RT_SIZES", "Metal's prebuild sizes are summed beside the console builder's")
 }
 
-/// mac, `WINMAC_METAL_RT_REFIT=1` (off unless set; needs [`metal_rt`]; the roadmap's Stage 3): a
+/// mac, `SVX_METAL_RT_REFIT=1` (off unless set; needs [`metal_rt`]; the roadmap's Stage 3): a
 /// build the title asks as an update of a bottom level where it stands, of a structure built
 /// to allow updates and with the same triangles a geometry, is a Metal refit. Unset, and for
 /// every other update, a full build.
 pub(crate) fn metal_rt_refit() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    metal_rt_and(&ON, "WINMAC_METAL_RT_REFIT", "a bottom level's update where it stands is a Metal refit")
+    metal_rt_and(&ON, "SVX_METAL_RT_REFIT", "a bottom level's update where it stands is a Metal refit")
 }
 
-/// mac, `WINMAC_METAL_RT_TOP_REFIT` (0 unless set; needs [`metal_rt`]): the title builds its top levels anew each frame. A
+/// mac, `SVX_METAL_RT_TOP_REFIT` (0 unless set; needs [`metal_rt`]): the title builds its top levels anew each frame. A
 /// number: while their entries keep their places a top level is refitted where it stands, at most so many times in a row,
 /// then built in full. The rays meet the same triangles either way.
 pub(crate) fn metal_rt_top_refit() -> u32 {
     static ON: OnceLock<u32> = OnceLock::new();
     *ON.get_or_init(|| {
-        let asked = std::env::var("WINMAC_METAL_RT_TOP_REFIT").ok().and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0);
+        let asked = std::env::var("SVX_METAL_RT_TOP_REFIT").ok().and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0);
         if metal_rt() { asked } else { 0 }
     })
 }
 
-/// mac, `WINMAC_METAL_RT_FAST_TRACE` (0 unless set; needs [`metal_rt`]; not measured on any Apple family yet):
+/// mac, `SVX_METAL_RT_FAST_TRACE` (0 unless set; needs [`metal_rt`]; not measured on any Apple family yet):
 /// which structures are built for faster ray traversal (`MTLAccelerationStructureUsagePreferFastIntersection`)
 /// at the cost of slower builds. `1`: every top level. `2`: also the bottom levels the title asks to trace fast
 /// (D3D12 `PREFER_FAST_TRACE`) and never updates, which are built once; they may grow.
 pub(crate) fn metal_rt_fast_trace() -> u8 {
     static ON: OnceLock<u8> = OnceLock::new();
     *ON.get_or_init(|| {
-        let asked = std::env::var("WINMAC_METAL_RT_FAST_TRACE").ok().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(0);
+        let asked = std::env::var("SVX_METAL_RT_FAST_TRACE").ok().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(0);
         let on = if metal_rt() { asked.min(2) } else { 0 };
         if on != 0 {
-            tracing::info!("WINMAC_METAL_RT_FAST_TRACE={on}: ray structures built for fast traversal (1 top levels, 2 static bottom levels too)");
+            tracing::info!("SVX_METAL_RT_FAST_TRACE={on}: ray structures built for fast traversal (1 top levels, 2 static bottom levels too)");
         } else if asked != 0 {
-            tracing::warn!("WINMAC_METAL_RT_FAST_TRACE is ignored: it needs WINMAC_METAL_RT=1");
+            tracing::warn!("SVX_METAL_RT_FAST_TRACE is ignored: it needs SVX_METAL_RT=1");
         }
         on
     })
 }
 
-/// mac, `WINMAC_METAL_RT_FAST_BUILD` (0 unless set; needs [`metal_rt`]): bottom levels are built with
+/// mac, `SVX_METAL_RT_FAST_BUILD` (0 unless set; needs [`metal_rt`]): bottom levels are built with
 /// `MTLAccelerationStructureUsagePreferFastBuild`, whatever the title asks. `1`: those it never updates. `2`: also those it
 /// updates. Metal alone, made-up triangles, Apple family 10 (M5 Pro): a build of 6,500 triangles 139 -> 67 us, of 30,000
 /// 702 -> 344 us; with updates 79 -> 68 and 382 -> 346; rays 3 % slower to 4 % faster. Not measured in the title yet.
 pub(crate) fn metal_rt_fast_build() -> u8 {
     static ON: OnceLock<u8> = OnceLock::new();
     *ON.get_or_init(|| {
-        let asked = std::env::var("WINMAC_METAL_RT_FAST_BUILD").ok().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(0);
+        let asked = std::env::var("SVX_METAL_RT_FAST_BUILD").ok().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(0);
         let on = if metal_rt() { asked.min(2) } else { 0 };
         if on != 0 {
-            tracing::info!("WINMAC_METAL_RT_FAST_BUILD={on}: bottom levels are built fast (1 those never updated, 2 all)");
+            tracing::info!("SVX_METAL_RT_FAST_BUILD={on}: bottom levels are built fast (1 those never updated, 2 all)");
         } else if asked != 0 {
-            tracing::warn!("WINMAC_METAL_RT_FAST_BUILD is ignored: it needs WINMAC_METAL_RT=1");
+            tracing::warn!("SVX_METAL_RT_FAST_BUILD is ignored: it needs SVX_METAL_RT=1");
         }
         on
     })
 }
 
-/// mac, `WINMAC_METAL_RT_COPY=1` (off unless set; needs [`metal_rt`]; Stage 3): the title's copy of
+/// mac, `SVX_METAL_RT_COPY=1` (off unless set; needs [`metal_rt`]; Stage 3): the title's copy of
 /// a bottom level makes a Metal structure of its own at the destination, copied on the title's
 /// list. Unset, the destination names the source's structure.
 pub(crate) fn metal_rt_copy() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    metal_rt_and(&ON, "WINMAC_METAL_RT_COPY", "The title's copy of a bottom level makes a Metal structure of its own")
+    metal_rt_and(&ON, "SVX_METAL_RT_COPY", "The title's copy of a bottom level makes a Metal structure of its own")
 }
 
-/// mac, `WINMAC_METAL_RT_COMPACT=1` (off unless set; needs [`metal_rt_copy`]; Stage 3): a bottom
+/// mac, `SVX_METAL_RT_COMPACT=1` (off unless set; needs [`metal_rt_copy`]; Stage 3): a bottom
 /// level built to allow compaction has its compacted size written into a buffer of the layer's
 /// after its build, and the title's compacting copy of it, once that size is there, is a Metal
 /// copy-and-compact into a structure of that size.
 pub(crate) fn metal_rt_compact() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    metal_rt_and(&ON, "WINMAC_METAL_RT_COMPACT", "a compacting copy compacts the Metal structure") && metal_rt_copy()
+    metal_rt_and(&ON, "SVX_METAL_RT_COMPACT", "a compacting copy compacts the Metal structure") && metal_rt_copy()
 }
 
-/// mac, `WINMAC_METAL_RT_ORDERED=1` (off unless set; needs [`metal_rt`]): what a replacement reads
+/// mac, `SVX_METAL_RT_ORDERED=1` (off unless set; needs [`metal_rt`]): what a replacement reads
 /// beside a top level (its instances' contributions, and their copies' places in the
 /// positions' pool) is kept in one buffer per Metal structure and written by a copy on the
 /// title's list beside the build, so it changes when the structure does, in the lists' order.
@@ -1170,28 +1170,28 @@ pub(crate) fn metal_rt_compact() -> bool {
 /// reads it against whatever build of the same structure ran last before it.
 pub(crate) fn metal_rt_ordered() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    metal_rt_and(&ON, "WINMAC_METAL_RT_ORDERED", "a top level's contributions and instance array are written on the list beside its build")
+    metal_rt_and(&ON, "SVX_METAL_RT_ORDERED", "a top level's contributions and instance array are written on the list beside its build")
 }
 
-/// mac, `WINMAC_METAL_RT_VIEW=1` (off unless set; needs [`metal_rt`]): a map traced
+/// mac, `SVX_METAL_RT_VIEW=1` (off unless set; needs [`metal_rt`]): a map traced
 /// straight down through the scene's Metal top level (the one with the most instances that
 /// name a built bottom level) is drawn in a corner of the picture
 /// (`crate::metal::rt`).
 pub(crate) fn metal_rt_view() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let asked = std::env::var("WINMAC_METAL_RT_VIEW").is_ok_and(|v| v.trim() == "1");
+        let asked = std::env::var("SVX_METAL_RT_VIEW").is_ok_and(|v| v.trim() == "1");
         let on = asked && metal_rt();
         if on {
-            tracing::info!("WINMAC_METAL_RT_VIEW=1: a map traced through the scene's Metal top level is drawn in the top left corner");
+            tracing::info!("SVX_METAL_RT_VIEW=1: a map traced through the scene's Metal top level is drawn in the top left corner");
         } else if asked {
-            tracing::warn!("WINMAC_METAL_RT_VIEW=1 is ignored: it needs WINMAC_METAL_RT=1");
+            tracing::warn!("SVX_METAL_RT_VIEW=1 is ignored: it needs SVX_METAL_RT=1");
         }
         on
     })
 }
 
-/// mac, `WINMAC_METAL_RT_DECODE` (on unless `0`; under [`metal_rt`]): a geometry with the
+/// mac, `SVX_METAL_RT_DECODE` (on unless `0`; under [`metal_rt`]): a geometry with the
 /// console's packed indices (index format 53) or quantised positions (vertex format 16) is
 /// decoded by a compute pass of the layer's ahead of its Metal build (`crate::metal::rt`,
 /// `DECODE` and `POSITIONS`). `0`: such a geometry refuses its bottom level and is
@@ -1199,21 +1199,21 @@ pub(crate) fn metal_rt_view() -> bool {
 pub(crate) fn metal_rt_decode() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = metal_rt_decode_setting(std::env::var("WINMAC_METAL_RT_DECODE").ok().as_deref());
+        let on = metal_rt_decode_setting(std::env::var("SVX_METAL_RT_DECODE").ok().as_deref());
         if !on && metal_rt() {
-            tracing::info!("WINMAC_METAL_RT_DECODE=0: bottom levels with packed indices or quantised positions get no Metal structure");
+            tracing::info!("SVX_METAL_RT_DECODE=0: bottom levels with packed indices or quantised positions get no Metal structure");
         }
         on
     })
 }
 
-/// mac, `WINMAC_METAL_RT_CHECK=1` (a diagnostic, off unless set; under [`metal_rt`]): each
+/// mac, `SVX_METAL_RT_CHECK=1` (a diagnostic, off unless set; under [`metal_rt`]): each
 /// geometry a Metal build is recorded for has its inputs read on the CPU at the call, and
 /// what a build or a decode pass would read out of bounds is counted and said
 /// (`crate::metal::rt`, `check`).
 pub(crate) fn metal_rt_check() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("WINMAC_METAL_RT_CHECK").is_ok_and(|v| v.trim() == "1"))
+    *ON.get_or_init(|| std::env::var("SVX_METAL_RT_CHECK").is_ok_and(|v| v.trim() == "1"))
 }
 
 /// [`metal_rt_decode`]'s rule: on unless the variable is `0`.
@@ -1223,46 +1223,46 @@ fn metal_rt_decode_setting(asked: Option<&str>) -> bool {
 
 /// Whether a vector buffer load through a descriptor a program builds
 /// around its own constant table reads the table
-/// (`winmac_shader::emit::Options::code_table_loads`):
-/// `WINMAC_CODE_TABLE_LOADS=1`. Off by default: such a load is a missing
+/// (`silvex_shader::emit::Options::code_table_loads`):
+/// `SVX_CODE_TABLE_LOADS=1`. Off by default: such a load is a missing
 /// value, as before, which has left the display LUT one value and the world
 /// flat grey.
 pub(crate) fn code_table_loads() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_CODE_TABLE_LOADS").is_ok_and(|v| v.trim() == "1");
+        let on = std::env::var("SVX_CODE_TABLE_LOADS").is_ok_and(|v| v.trim() == "1");
         if on {
-            tracing::info!("WINMAC_CODE_TABLE_LOADS=1: buffer loads through a descriptor around the code's constant table read the table");
+            tracing::info!("SVX_CODE_TABLE_LOADS=1: buffer loads through a descriptor around the code's constant table read the table");
         }
         on
     })
 }
 
 /// Whether a read of title memory that crosses onto the next 64 KiB page
-/// reads that page's copy (`winmac_shader::emit::Options::cross_page_reads`):
-/// `WINMAC_CROSS_PAGE_READS=1`. Off by default: the dwords past the first page then read
+/// reads that page's copy (`silvex_shader::emit::Options::cross_page_reads`):
+/// `SVX_CROSS_PAGE_READS=1`. Off by default: the dwords past the first page then read
 /// through its copy, 0 where another copy follows, as before.
 pub(crate) fn cross_page_reads() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_CROSS_PAGE_READS").is_ok_and(|v| v.trim() == "1");
+        let on = std::env::var("SVX_CROSS_PAGE_READS").is_ok_and(|v| v.trim() == "1");
         if on {
-            tracing::info!("WINMAC_CROSS_PAGE_READS=1: a title-memory read that crosses onto the next page reads that page's copy");
+            tracing::info!("SVX_CROSS_PAGE_READS=1: a title-memory read that crosses onto the next page reads that page's copy");
         }
         on
     })
 }
 
 /// Whether the dwords of one console load are read four a call
-/// (`winmac_shader::emit::Options::wide_loads`): bit 64 of
-/// `WINMAC_SHADER_OPT` (a number, decimal or `0x` hex; its other bits are
+/// (`silvex_shader::emit::Options::wide_loads`): bit 64 of
+/// `SVX_SHADER_OPT` (a number, decimal or `0x` hex; its other bits are
 /// not read here). Off by default. Measured: 19
 /// to 29 ms less GPU time of about 150 in a recorded frame on the same Wine
 /// and D3DMetal route.
 pub(crate) fn wide_loads() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let env = std::env::var("WINMAC_SHADER_OPT").ok();
+        let env = std::env::var("SVX_SHADER_OPT").ok();
         let on = match env.as_deref() {
             Some(v) => shader_opt_wide(Some(v)),
             None => {
@@ -1283,7 +1283,7 @@ pub(crate) fn wide_loads() -> bool {
     })
 }
 
-/// `WINMAC_SHADER_OPT`'s bit 64; off when unset or unreadable.
+/// `SVX_SHADER_OPT`'s bit 64; off when unset or unreadable.
 fn shader_opt_wide(value: Option<&str>) -> bool {
     let bits = value.map(str::trim).and_then(|v| match v.strip_prefix("0x") {
         Some(hex) => u32::from_str_radix(hex, 16).ok(),
@@ -1293,9 +1293,9 @@ fn shader_opt_wide(value: Option<&str>) -> bool {
 }
 
 /// The clean-up passes over each translated module
-/// (`winmac_shader::emit::Options::shader_clean`): `WINMAC_SHADER_CLEAN=1` turns them on, every
-/// pass unless `WINMAC_SHADER_CLEAN_PASSES` names some (a mask of
-/// `winmac_shader::emit::clean`'s bits, decimal or `0x` hex: 1 dead code,
+/// (`silvex_shader::emit::Options::shader_clean`): `SVX_SHADER_CLEAN=1` turns them on, every
+/// pass unless `SVX_SHADER_CLEAN_PASSES` names some (a mask of
+/// `silvex_shader::emit::clean`'s bits, decimal or `0x` hex: 1 dead code,
 /// 2 constants and identities, 4 one instruction for one value, 8 what a
 /// branch taken says, 16 one read for one place within a block, 32 one read for one place of the host's
 /// own tables wherever an earlier one reaches, 64 old register values nothing reads, 128 meetings of a thread
@@ -1305,11 +1305,11 @@ fn shader_opt_wide(value: Option<&str>) -> bool {
 pub(crate) fn shader_clean() -> u32 {
     static PASSES: OnceLock<u32> = OnceLock::new();
     *PASSES.get_or_init(|| {
-        let on = std::env::var("WINMAC_SHADER_CLEAN").ok();
-        let passes = std::env::var("WINMAC_SHADER_CLEAN_PASSES").ok();
+        let on = std::env::var("SVX_SHADER_CLEAN").ok();
+        let passes = std::env::var("SVX_SHADER_CLEAN_PASSES").ok();
         let passes = shader_clean_passes(on.as_deref(), passes.as_deref());
         if passes != 0 {
-            tracing::info!(passes, "WINMAC_SHADER_CLEAN=1: translated modules get the clean-up passes");
+            tracing::info!(passes, "SVX_SHADER_CLEAN=1: translated modules get the clean-up passes");
         }
         passes
     })
@@ -1321,7 +1321,7 @@ fn shader_clean_passes(on: Option<&str>, passes: Option<&str>) -> u32 {
     if on.map(str::trim) != Some("1") {
         return 0;
     }
-    let all = winmac_shader::emit::clean::ALL;
+    let all = silvex_shader::emit::clean::ALL;
     let mask = passes.map(str::trim).and_then(|v| match v.strip_prefix("0x") {
         Some(hex) => u32::from_str_radix(hex, 16).ok(),
         None => v.parse().ok(),
@@ -1329,8 +1329,8 @@ fn shader_clean_passes(on: Option<&str>, passes: Option<&str>) -> u32 {
     mask.map_or(all, |m: u32| m & (all | TABLE_READS))
 }
 
-/// The clean-up pass that is not among [`winmac_shader::emit::clean::ALL`] and runs only when named: one read for one
-/// place of the host's own tables wherever an earlier one reaches (`winmac-shader`'s `emit/bitcode/opt.rs`, `TABLES`).
+/// The clean-up pass that is not among [`silvex_shader::emit::clean::ALL`] and runs only when named: one read for one
+/// place of the host's own tables wherever an earlier one reaches (`silvex-shader`'s `emit/bitcode/opt.rs`, `TABLES`).
 const TABLE_READS: u32 = 32;
 
 #[cfg(test)]
@@ -1339,7 +1339,7 @@ mod shader_clean_tests {
 
     #[test]
     fn the_clean_up_switch_is_off_or_names_its_passes() {
-        let all = winmac_shader::emit::clean::ALL;
+        let all = silvex_shader::emit::clean::ALL;
         assert_eq!(shader_clean_passes(None, None), 0);
         assert_eq!(shader_clean_passes(Some("0"), Some("31")), 0);
         assert_eq!(shader_clean_passes(Some("on"), None), 0);
@@ -1373,8 +1373,8 @@ mod wide_load_tests {
 
 /// Whether 16-bit float results are the
 /// host's conversion and the fused `v_fma_f16` an f32 multiply-add before it
-/// (`winmac_shader::emit::Options::f16_host`, `lower::host16` there): only
-/// with `WINMAC_F16_HOST=1`. The results are the exact forms' where the
+/// (`silvex_shader::emit::Options::f16_host`, `lower::host16` there): only
+/// with `SVX_F16_HOST=1`. The results are the exact forms' where the
 /// host's conversion rounds to nearest even and keeps f16 denormals, apart
 /// from a fused multiply-add whose f32 sum lands on an f16 midpoint (one
 /// f16 ulp). D3DMetal's conversion is measured by
@@ -1385,9 +1385,9 @@ mod wide_load_tests {
 pub(crate) fn f16_host() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_F16_HOST").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_F16_HOST").ok().as_deref(), false);
         if on {
-            tracing::info!("WINMAC_F16_HOST=1: 16-bit float results go through the host's conversion, fused f16 multiply-adds through an f32 multiply-add");
+            tracing::info!("SVX_F16_HOST=1: 16-bit float results go through the host's conversion, fused f16 multiply-adds through an f32 multiply-add");
         }
         on
     })
@@ -1398,9 +1398,9 @@ pub(crate) fn f16_host() -> bool {
 pub(crate) fn native_f16_rne() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_METAL_F16_RNE").is_ok_and(|v| v == "1");
+        let on = std::env::var("SVX_METAL_F16_RNE").is_ok_and(|v| v == "1");
         if on {
-            tracing::info!("WINMAC_METAL_F16_RNE=1: native half narrowing for nearest-even results");
+            tracing::info!("SVX_METAL_F16_RNE=1: native half narrowing for nearest-even results");
         }
         on
     })
@@ -1410,20 +1410,20 @@ pub(crate) fn native_f16_rne() -> bool {
 /// permutations in pixel and mesh programs that swap lanes across X, Y or
 /// the diagonal, read one lane or none are one quad operation instead of
 /// four quad reads and a select
-/// (`winmac_shader::emit::Options::quad_swap`, `lower::quad_swap` there):
-/// only with `WINMAC_QUAD_SWAP=1`. Exact.
+/// (`silvex_shader::emit::Options::quad_swap`, `lower::quad_swap` there):
+/// only with `SVX_QUAD_SWAP=1`. Exact.
 pub(crate) fn quad_swap() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = setting(std::env::var("WINMAC_QUAD_SWAP").ok().as_deref(), false);
+        let on = setting(std::env::var("SVX_QUAD_SWAP").ok().as_deref(), false);
         if on {
-            tracing::info!("WINMAC_QUAD_SWAP=1: quad swaps and broadcasts are one quad operation");
+            tracing::info!("SVX_QUAD_SWAP=1: quad swaps and broadcasts are one quad operation");
         }
         on
     })
 }
 
-/// `WINMAC_DISPATCH_CLAMPS`'s rule: on only for `1`.
+/// `SVX_DISPATCH_CLAMPS`'s rule: on only for `1`.
 fn dispatch_rule(value: Option<&str>) -> bool {
     value.map(str::trim) == Some("1")
 }
@@ -1433,53 +1433,53 @@ fn dispatch_rule(value: Option<&str>) -> bool {
 /// are kept apart and their answer kept until they change, so a list's
 /// heap-writing draws no longer walk every range of the census under its
 /// lock at each barrier, and a heap sync enters the slots of a pass a batch
-/// at a time, not one lock a slot. Only with `WINMAC_CENSUS_FAST=1`, read
+/// at a time, not one lock a slot. Only with `SVX_CENSUS_FAST=1`, read
 /// once (at the first view heap). What a slot shows, what a submission
 /// refreshes and what widened views get stay as they are.
 pub(crate) fn census_fast() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = census_rule(std::env::var("WINMAC_CENSUS_FAST").ok().as_deref());
+        let on = census_rule(std::env::var("SVX_CENSUS_FAST").ok().as_deref());
         if on {
             tracing::info!(
-                "WINMAC_CENSUS_FAST=1: view heap censuses keep their unordered ranges apart with a kept answer, and heap syncs enter their slots in batches"
+                "SVX_CENSUS_FAST=1: view heap censuses keep their unordered ranges apart with a kept answer, and heap syncs enter their slots in batches"
             );
         }
         on
     })
 }
 
-/// `WINMAC_CENSUS_FAST`'s rule: on only for `1`.
+/// `SVX_CENSUS_FAST`'s rule: on only for `1`.
 fn census_rule(value: Option<&str>) -> bool {
     value.map(str::trim) == Some("1")
 }
 
 /// Whether a submission's refresh of a buffer
 /// range none of whose pages the title wrote since the host copy took them
-/// is left out (`WINMAC_SYNC_EPOCH=1`, `crate::shadow::Shadow::synced`):
+/// is left out (`SVX_SYNC_EPOCH=1`, `crate::shadow::Shadow::synced`):
 /// `Shadow::update` would copy nothing there, and asking costs the copy's
 /// locks and a place in the submission's batch. Off (unset, `0`, or
 /// anything else): every request is refreshed, as before. Nothing with
-/// `WINMAC_FLIGHTS=1`, where refreshes are asked for while the submission
+/// `SVX_FLIGHTS=1`, where refreshes are asked for while the submission
 /// before still runs and its copy-back can still change title memory.
 ///
-/// mac: `WINMAC_AB=WINMAC_SYNC_EPOCH` (`crate::ab`) flips it per range
-/// asked; refused with `WINMAC_FLIGHTS=1` ([`ab_blocked`]).
+/// mac: `SVX_AB=SVX_SYNC_EPOCH` (`crate::ab`) flips it per range
+/// asked; refused with `SVX_FLIGHTS=1` ([`ab_blocked`]).
 pub(crate) fn sync_epoch(flights: impl FnOnce() -> bool) -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     let a = *ON.get_or_init(|| {
-        let asked = epoch(std::env::var("WINMAC_SYNC_EPOCH").ok().as_deref());
+        let asked = epoch(std::env::var("SVX_SYNC_EPOCH").ok().as_deref());
         let on = asked && !flights();
         if on {
             tracing::info!(
-                "WINMAC_SYNC_EPOCH=1: a refresh of a buffer range no page of changed since the copy took it is left out"
+                "SVX_SYNC_EPOCH=1: a refresh of a buffer range no page of changed since the copy took it is left out"
             );
         } else if asked {
-            tracing::warn!("WINMAC_SYNC_EPOCH=1 does nothing with WINMAC_FLIGHTS=1");
+            tracing::warn!("SVX_SYNC_EPOCH=1 does nothing with SVX_FLIGHTS=1");
         }
         on
     });
-    crate::ab::flag("WINMAC_SYNC_EPOCH", a, |v| epoch(Some(v)))
+    crate::ab::flag("SVX_SYNC_EPOCH", a, |v| epoch(Some(v)))
 }
 
 /// [`sync_epoch`]'s rule: `1` turns it on; every other value leaves it off.
@@ -1487,7 +1487,7 @@ fn epoch(value: Option<&str>) -> bool {
     setting(value, false)
 }
 
-/// `WINMAC_TEXTURE_WORKERS`'s rule
+/// `SVX_TEXTURE_WORKERS`'s rule
 /// (`crate::texture`'s worker threads): a count of 2 or more, at most the
 /// CPUs, asks for that many; anything else (and unset) leaves the quarter
 /// of the CPUs, four at most, as before. `None` where that is fewer than
@@ -1503,22 +1503,22 @@ pub(crate) fn texture_workers(value: Option<&str>, cpus: usize) -> Option<usize>
 /// Whether a heap sync pass also holds the census updates of the slots
 /// `HostHeap::mirror` and `HostHeap::make_null` make in it, and enters them
 /// a batch at a time (`crate::bindless::Pass`, `crate::census_fast::Hold`)
-/// instead of one census lock a slot. Only with `WINMAC_CENSUS_BATCH=1`
-/// and `WINMAC_CENSUS_FAST=1` (whose tickets keep a slot's last making),
+/// instead of one census lock a slot. Only with `SVX_CENSUS_BATCH=1`
+/// and `SVX_CENSUS_FAST=1` (whose tickets keep a slot's last making),
 /// read once (at the first view heap). Every held update is entered before
 /// the pass returns.
 pub(crate) fn census_batch() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let asked = census_rule(std::env::var("WINMAC_CENSUS_BATCH").ok().as_deref());
+        let asked = census_rule(std::env::var("SVX_CENSUS_BATCH").ok().as_deref());
         let on = asked && census_fast();
         if on {
             tracing::info!(
-                "WINMAC_CENSUS_BATCH=1: heap sync passes hold the census updates of mirror and make_null too, \
+                "SVX_CENSUS_BATCH=1: heap sync passes hold the census updates of mirror and make_null too, \
                  entered 256 at a time and before the pass returns"
             );
         } else if asked {
-            tracing::warn!("WINMAC_CENSUS_BATCH=1 does nothing without WINMAC_CENSUS_FAST=1");
+            tracing::warn!("SVX_CENSUS_BATCH=1 does nothing without SVX_CENSUS_FAST=1");
         }
         on
     })
@@ -1531,20 +1531,20 @@ pub(crate) fn census_batch() -> bool {
 /// A title can reuse BC5 memory as BC7. Such memory then gets its
 /// own host texture, as on hosts that refuse castable lists, and a copy that
 /// asked for a same-family cast (BC5 UNORM as SNORM) no longer finds it in the
-/// list. Only with `WINMAC_METAL_BC_CASTS=1` and under Wine (`wine`, asked
+/// list. Only with `SVX_METAL_BC_CASTS=1` and under Wine (`wine`, asked
 /// only then), read once (at the first colour host texture).
 pub(crate) fn metal_bc_casts(wine: impl FnOnce() -> bool) -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let asked = bc_casts_rule(std::env::var("WINMAC_METAL_BC_CASTS").ok().as_deref());
+        let asked = bc_casts_rule(std::env::var("SVX_METAL_BC_CASTS").ok().as_deref());
         let on = asked && wine();
         if on {
             tracing::info!(
-                "WINMAC_METAL_BC_CASTS=1: block-compressed host textures are castable only to their sRGB partner; \
+                "SVX_METAL_BC_CASTS=1: block-compressed host textures are castable only to their sRGB partner; \
                  memory viewed in another compression gets its own host texture"
             );
         } else if asked {
-            tracing::warn!("WINMAC_METAL_BC_CASTS=1 does nothing outside Wine");
+            tracing::warn!("SVX_METAL_BC_CASTS=1 does nothing outside Wine");
         }
         on
     })
@@ -1559,26 +1559,26 @@ pub(crate) fn metal_bc_casts(wine: impl FnOnce() -> bool) -> bool {
 /// blocks), and makes the list of a barrier's expanded writes again each
 /// time. In place, the buffers stay with the list, and keep their room from
 /// one use to the next. The same writes reach `sync` in the same order.
-/// Only with `WINMAC_WIDENED_IN_PLACE=1`, read once (at the first barrier).
+/// Only with `SVX_WIDENED_IN_PLACE=1`, read once (at the first barrier).
 ///
-/// This is side A of `WINMAC_AB` (`crate::ab`); a host list reads its
+/// This is side A of `SVX_AB` (`crate::ab`); a host list reads its
 /// title list's side from its reset to its close ([`widened_in_place_at`]).
 pub(crate) fn widened_in_place() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = in_place_rule(std::env::var("WINMAC_WIDENED_IN_PLACE").ok().as_deref());
+        let on = in_place_rule(std::env::var("SVX_WIDENED_IN_PLACE").ok().as_deref());
         if on {
             tracing::info!(
-                "WINMAC_WIDENED_IN_PLACE=1: buffer barriers take new UAV writes into the widened history without copying it"
+                "SVX_WIDENED_IN_PLACE=1: buffer barriers take new UAV writes into the widened history without copying it"
             );
         }
         on
     })
 }
 
-/// mac: [`widened_in_place`] on `WINMAC_AB` side `b` (`crate::ab`).
+/// mac: [`widened_in_place`] on `SVX_AB` side `b` (`crate::ab`).
 pub(crate) fn widened_in_place_at(b: bool) -> bool {
-    crate::ab::flag_at("WINMAC_WIDENED_IN_PLACE", b, widened_in_place(), |v| in_place_rule(Some(v)))
+    crate::ab::flag_at("SVX_WIDENED_IN_PLACE", b, widened_in_place(), |v| in_place_rule(Some(v)))
 }
 
 /// Whether a write snapshot keeps only
@@ -1586,9 +1586,9 @@ pub(crate) fn widened_in_place_at(b: bool) -> bool {
 /// (`crate::snapshot_spans::Spans`), instead of merging overlapping
 /// declarations into one segment copied again whenever it grows. Only for
 /// unmarked writes (marked ones keep no snapshot). Only with
-/// `WINMAC_SNAPSHOT_SPANS=1`, read once.
+/// `SVX_SNAPSHOT_SPANS=1`, read once.
 ///
-/// mac: `WINMAC_AB=WINMAC_SNAPSHOT_SPANS` (`crate::ab`): a snapshot keeps
+/// mac: `SVX_AB=SVX_SNAPSHOT_SPANS` (`crate::ab`): a snapshot keeps
 /// the form its first capture took until copy-back empties it
 /// (`crate::shadow::Shadow::writing`), so a flip changes the next ones.
 pub(crate) fn snapshot_spans() -> bool {
@@ -1598,18 +1598,18 @@ pub(crate) fn snapshot_spans() -> bool {
     }
     static ON: OnceLock<bool> = OnceLock::new();
     let a = *ON.get_or_init(|| {
-        let on = spans_rule(std::env::var("WINMAC_SNAPSHOT_SPANS").ok().as_deref());
+        let on = spans_rule(std::env::var("SVX_SNAPSHOT_SPANS").ok().as_deref());
         if on {
             tracing::info!(
-                "WINMAC_SNAPSHOT_SPANS=1: write snapshots copy only the bytes no earlier declaration of the submission took"
+                "SVX_SNAPSHOT_SPANS=1: write snapshots copy only the bytes no earlier declaration of the submission took"
             );
         }
         on
     });
-    crate::ab::flag("WINMAC_SNAPSHOT_SPANS", a, |v| spans_rule(Some(v)))
+    crate::ab::flag("SVX_SNAPSHOT_SPANS", a, |v| spans_rule(Some(v)))
 }
 
-/// `WINMAC_SNAPSHOT_SPANS`'s rule: on only for `1`.
+/// `SVX_SNAPSHOT_SPANS`'s rule: on only for `1`.
 fn spans_rule(value: Option<&str>) -> bool {
     value.map(str::trim) == Some("1")
 }
@@ -1619,22 +1619,22 @@ fn spans_rule(value: Option<&str>) -> bool {
 /// verified-block fast skips, copy staged CPU descriptors via
 /// `CopyDescriptorsSimple`, precompute `descriptor_as_data` words, skip
 /// same-buffer retirements, and update the bindless census in place. Off
-/// unless `WINMAC_HEAP_SYNC_FAST=1`.
+/// unless `SVX_HEAP_SYNC_FAST=1`.
 ///
-/// mac: `WINMAC_AB=WINMAC_HEAP_SYNC_FAST` (`crate::ab`): read per heap-sync
+/// mac: `SVX_AB=SVX_HEAP_SYNC_FAST` (`crate::ab`): read per heap-sync
 /// pass; both sides leave `HostHeap` and `Viewed` in the same state.
 pub(crate) fn heap_sync_fast() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     let a = *ON.get_or_init(|| {
-        let on = heap_sync_fast_rule(std::env::var("WINMAC_HEAP_SYNC_FAST").ok().as_deref());
+        let on = heap_sync_fast_rule(std::env::var("SVX_HEAP_SYNC_FAST").ok().as_deref());
         if on {
             tracing::info!(
-                "WINMAC_HEAP_SYNC_FAST=1: heap syncs batch dirty pages, stage buffer views for CopyDescriptorsSimple, skip same-buffer retirements, and update census slots in place"
+                "SVX_HEAP_SYNC_FAST=1: heap syncs batch dirty pages, stage buffer views for CopyDescriptorsSimple, skip same-buffer retirements, and update census slots in place"
             );
         }
         on
     });
-    crate::ab::flag("WINMAC_HEAP_SYNC_FAST", a, |v| heap_sync_fast_rule(Some(v)))
+    crate::ab::flag("SVX_HEAP_SYNC_FAST", a, |v| heap_sync_fast_rule(Some(v)))
 }
 
 fn heap_sync_fast_rule(value: Option<&str>) -> bool {
@@ -1644,10 +1644,10 @@ fn heap_sync_fast_rule(value: Option<&str>) -> bool {
 /// Whether marked and snapshot copy-backs scan 8 bytes at a time, batch
 /// marked-page tracker and guard locks, and write back only coalesced changed
 /// byte spans (`crate::copy_back_spans`, `crate::shadow::copy_back_fast`).
-/// Worker splitting stays under `WINMAC_COPY_BACK_SPLIT`. Off unless
-/// `WINMAC_COPY_BACK_SPANS=1`.
+/// Worker splitting stays under `SVX_COPY_BACK_SPLIT`. Off unless
+/// `SVX_COPY_BACK_SPANS=1`.
 ///
-/// mac: `WINMAC_AB=WINMAC_COPY_BACK_SPANS` (`crate::ab`): read per copy-back
+/// mac: `SVX_AB=SVX_COPY_BACK_SPANS` (`crate::ab`): read per copy-back
 /// call, and both sides leave `Shadow` and page guards in the same state.
 pub(crate) fn copy_back_spans() -> bool {
     #[cfg(test)]
@@ -1656,18 +1656,18 @@ pub(crate) fn copy_back_spans() -> bool {
     }
     static ON: OnceLock<bool> = OnceLock::new();
     let a = *ON.get_or_init(|| {
-        let on = copy_back_spans_rule(std::env::var("WINMAC_COPY_BACK_SPANS").ok().as_deref());
+        let on = copy_back_spans_rule(std::env::var("SVX_COPY_BACK_SPANS").ok().as_deref());
         if on {
             tracing::info!(
-                "WINMAC_COPY_BACK_SPANS=1: marked and snapshot copy-backs word-scan pages, batch marked-page guard locks, and write back only changed byte spans"
+                "SVX_COPY_BACK_SPANS=1: marked and snapshot copy-backs word-scan pages, batch marked-page guard locks, and write back only changed byte spans"
             );
         }
         on
     });
-    crate::ab::flag("WINMAC_COPY_BACK_SPANS", a, |v| copy_back_spans_rule(Some(v)))
+    crate::ab::flag("SVX_COPY_BACK_SPANS", a, |v| copy_back_spans_rule(Some(v)))
 }
 
-/// `WINMAC_COPY_BACK_SPANS`'s rule: on only for `1`.
+/// `SVX_COPY_BACK_SPANS`'s rule: on only for `1`.
 fn copy_back_spans_rule(value: Option<&str>) -> bool {
     value.map(str::trim) == Some("1")
 }
@@ -1677,42 +1677,42 @@ fn copy_back_spans_rule(value: Option<&str>) -> bool {
 /// only the pending refreshes whose queued ranges reach its window, leaving
 /// the others queued until the submission's flush (`crate::host`,
 /// `Batch::title_copied`). Off: every title copy makes all pending
-/// refreshes first, as before. Only with `WINMAC_FLUSH_OVERLAPPING=1`, read
+/// refreshes first, as before. Only with `SVX_FLUSH_OVERLAPPING=1`, read
 /// once.
 ///
-/// mac: `WINMAC_AB=WINMAC_FLUSH_OVERLAPPING` (`crate::ab`): a submission's
+/// mac: `SVX_AB=SVX_FLUSH_OVERLAPPING` (`crate::ab`): a submission's
 /// batch takes the side once, when it is made.
 pub(crate) fn flush_overlapping() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     let a = *ON.get_or_init(|| {
-        let on = overlapping_rule(std::env::var("WINMAC_FLUSH_OVERLAPPING").ok().as_deref());
+        let on = overlapping_rule(std::env::var("SVX_FLUSH_OVERLAPPING").ok().as_deref());
         if on {
             tracing::info!(
-                "WINMAC_FLUSH_OVERLAPPING=1: a title copy makes only the pending refreshes it can change"
+                "SVX_FLUSH_OVERLAPPING=1: a title copy makes only the pending refreshes it can change"
             );
         }
         on
     });
-    crate::ab::flag("WINMAC_FLUSH_OVERLAPPING", a, |v| overlapping_rule(Some(v)))
+    crate::ab::flag("SVX_FLUSH_OVERLAPPING", a, |v| overlapping_rule(Some(v)))
 }
 
-/// `WINMAC_FLUSH_OVERLAPPING`'s rule: on only for `1`.
+/// `SVX_FLUSH_OVERLAPPING`'s rule: on only for `1`.
 fn overlapping_rule(value: Option<&str>) -> bool {
     value.map(str::trim) == Some("1")
 }
 
-/// `WINMAC_METAL_BC_CASTS`'s rule: on only for `1`.
+/// `SVX_METAL_BC_CASTS`'s rule: on only for `1`.
 fn bc_casts_rule(value: Option<&str>) -> bool {
     value.map(str::trim) == Some("1")
 }
 
-/// `WINMAC_WIDENED_IN_PLACE`'s rule: on only for `1`.
+/// `SVX_WIDENED_IN_PLACE`'s rule: on only for `1`.
 fn in_place_rule(value: Option<&str>) -> bool {
     value.map(str::trim) == Some("1")
 }
 
 /// What a heap sync does with a slot it finds rewritten with a view of a
-/// placed texture (`WINMAC_PLACED_AT_ONCE`, notes/flicker.md). Without it
+/// placed texture (`SVX_PLACED_AT_ONCE`, notes/flicker.md). Without it
 /// the slot is left null until a shader has read it: one submission of
 /// zeros for the draws that pick it by index, an object black for a frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1730,7 +1730,7 @@ pub(crate) enum PlacedAtOnce {
     /// not yet (the host textures the null rule spares: memory).
     All,
     /// `read`: as `keep`, and a slot a shader read through the heap in the
-    /// last `WINMAC_PLACED_READ_FRAMES` frames is made at once as with
+    /// last `SVX_PLACED_READ_FRAMES` frames is made at once as with
     /// `all` (`crate::placed_read`).
     Read,
 }
@@ -1748,7 +1748,7 @@ impl PlacedAtOnce {
     }
 }
 
-/// `WINMAC_PLACED_AT_ONCE`'s rule.
+/// `SVX_PLACED_AT_ONCE`'s rule.
 fn placed_rule(value: Option<&str>) -> PlacedAtOnce {
     match value.map(str::trim) {
         Some("1") => PlacedAtOnce::Made,
@@ -1759,9 +1759,9 @@ fn placed_rule(value: Option<&str>) -> PlacedAtOnce {
     }
 }
 
-/// `WINMAC_PLACED_AT_ONCE`, read once ([`PlacedAtOnce`]).
+/// `SVX_PLACED_AT_ONCE`, read once ([`PlacedAtOnce`]).
 ///
-/// mac: `WINMAC_AB=WINMAC_PLACED_AT_ONCE` (`crate::ab`): side B is off
+/// mac: `SVX_AB=SVX_PLACED_AT_ONCE` (`crate::ab`): side B is off
 /// where A is on, else `all`, or `=<value>`; read once a slot a heap sync
 /// makes. A slot made either way stays valid the other way: a view made at
 /// once stays until the slot is rewritten, a slot left null is made when a
@@ -1773,17 +1773,17 @@ pub(crate) fn placed_at_once() -> PlacedAtOnce {
     }
     static ON: OnceLock<PlacedAtOnce> = OnceLock::new();
     let a = *ON.get_or_init(|| {
-        let mode = placed_rule(std::env::var("WINMAC_PLACED_AT_ONCE").ok().as_deref());
+        let mode = placed_rule(std::env::var("SVX_PLACED_AT_ONCE").ok().as_deref());
         match mode {
             PlacedAtOnce::Off => {}
             PlacedAtOnce::Made => tracing::info!(
-                "WINMAC_PLACED_AT_ONCE=1: heap slots rewritten with views of placed textures whose host texture is made are made at once, not left null until read"
+                "SVX_PLACED_AT_ONCE=1: heap slots rewritten with views of placed textures whose host texture is made are made at once, not left null until read"
             ),
             PlacedAtOnce::Keep => tracing::info!(
-                "WINMAC_PLACED_AT_ONCE=keep: as =1, and a slot that showed a view keeps it until a shader reads the slot, not null"
+                "SVX_PLACED_AT_ONCE=keep: as =1, and a slot that showed a view keeps it until a shader reads the slot, not null"
             ),
             PlacedAtOnce::All => tracing::info!(
-                "WINMAC_PLACED_AT_ONCE=all: every heap slot rewritten with a view of a placed texture is made at once, its texture made if need be"
+                "SVX_PLACED_AT_ONCE=all: every heap slot rewritten with a view of a placed texture is made at once, its texture made if need be"
             ),
             // Its line is `crate::placed_read`'s, with the window.
             PlacedAtOnce::Read => {}
@@ -1791,7 +1791,7 @@ pub(crate) fn placed_at_once() -> PlacedAtOnce {
         mode
     });
     crate::ab::value(
-        "WINMAC_PLACED_AT_ONCE",
+        "SVX_PLACED_AT_ONCE",
         a,
         |a| if a.made() { PlacedAtOnce::Off } else { PlacedAtOnce::All },
         |v| placed_rule(Some(v)),
@@ -1800,7 +1800,7 @@ pub(crate) fn placed_at_once() -> PlacedAtOnce {
 
 /// Which views a record names whole instead of through the view table
 /// (`crate::descriptor::inline`):
-/// `WINMAC_VIEW_INLINE=1`, constant buffer views; `all`, also views of
+/// `SVX_VIEW_INLINE=1`, constant buffer views; `all`, also views of
 /// placed memory. Unset or `0`: every view is a table entry, as before.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ViewInline {
@@ -1809,7 +1809,7 @@ pub(crate) enum ViewInline {
     All,
 }
 
-/// `WINMAC_VIEW_INLINE`'s rule.
+/// `SVX_VIEW_INLINE`'s rule.
 fn view_inline_rule(value: Option<&str>) -> ViewInline {
     match value.map(str::trim) {
         Some("1") => ViewInline::Constants,
@@ -1818,18 +1818,18 @@ fn view_inline_rule(value: Option<&str>) -> ViewInline {
     }
 }
 
-/// `WINMAC_VIEW_INLINE`, read once ([`ViewInline`]).
+/// `SVX_VIEW_INLINE`, read once ([`ViewInline`]).
 pub(crate) fn view_inline() -> ViewInline {
     static ON: OnceLock<ViewInline> = OnceLock::new();
     *ON.get_or_init(|| {
-        let mode = view_inline_rule(std::env::var("WINMAC_VIEW_INLINE").ok().as_deref());
+        let mode = view_inline_rule(std::env::var("SVX_VIEW_INLINE").ok().as_deref());
         match mode {
             ViewInline::Off => {}
             ViewInline::Constants => tracing::info!(
-                "WINMAC_VIEW_INLINE=1: constant buffer views are named whole in their records, not entries of the view table"
+                "SVX_VIEW_INLINE=1: constant buffer views are named whole in their records, not entries of the view table"
             ),
             ViewInline::All => tracing::info!(
-                "WINMAC_VIEW_INLINE=all: constant buffer views and views of placed memory are named whole in their records, not entries of the view table"
+                "SVX_VIEW_INLINE=all: constant buffer views and views of placed memory are named whole in their records, not entries of the view table"
             ),
         }
         mode
@@ -1900,7 +1900,7 @@ mod census_tests {
             [false, false, true, false, true]
         );
         // Read once; the tests never set it.
-        if std::env::var_os("WINMAC_PLACED_AT_ONCE").is_none() {
+        if std::env::var_os("SVX_PLACED_AT_ONCE").is_none() {
             assert_eq!(super::placed_at_once(), PlacedAtOnce::Off);
         }
     }
@@ -1908,7 +1908,7 @@ mod census_tests {
     #[test]
     fn the_census_batch_is_off_by_default() {
         // Read once; the tests never set it.
-        if std::env::var_os("WINMAC_CENSUS_BATCH").is_none() {
+        if std::env::var_os("SVX_CENSUS_BATCH").is_none() {
             assert!(!super::census_batch());
         }
     }
@@ -1938,13 +1938,13 @@ mod clamp_tests {
     }
 }
 
-/// mac: `WINMAC_AB` (`crate::ab`): side B of each switch read here. The
+/// mac: `SVX_AB` (`crate::ab`): side B of each switch read here. The
 /// tests set none of these switches, so side A is each one's default.
 #[cfg(test)]
 mod ab_tests {
     use super::*;
 
-    /// Runs `f` with `WINMAC_AB=<toggle>` on side `b` on this thread.
+    /// Runs `f` with `SVX_AB=<toggle>` on side `b` on this thread.
     fn with(toggle: &str, b: bool, f: impl FnOnce()) {
         crate::ab::force(Some(crate::ab::parse(toggle).unwrap()), b);
         f();
@@ -1957,86 +1957,86 @@ mod ab_tests {
 
     #[test]
     fn on_off_switches_read_the_opposite_or_the_value_on_side_b() {
-        if !unset(&["WINMAC_FLUSH_OVERLAPPING", "WINMAC_SNAPSHOT_SPANS", "WINMAC_HEAP_SYNC_FAST", "WINMAC_COPY_BACK_SPANS", "WINMAC_SYNC_EPOCH", "WINMAC_WIDENED_IN_PLACE"]) {
+        if !unset(&["SVX_FLUSH_OVERLAPPING", "SVX_SNAPSHOT_SPANS", "SVX_HEAP_SYNC_FAST", "SVX_COPY_BACK_SPANS", "SVX_SYNC_EPOCH", "SVX_WIDENED_IN_PLACE"]) {
             return;
         }
         assert!(!flush_overlapping() && !snapshot_spans() && !heap_sync_fast() && !copy_back_spans() && !sync_epoch(|| false) && !widened_in_place());
-        with("WINMAC_FLUSH_OVERLAPPING:10", true, || assert!(flush_overlapping()));
-        with("WINMAC_FLUSH_OVERLAPPING:10", false, || assert!(!flush_overlapping(), "side A: as set"));
-        with("WINMAC_FLUSH_OVERLAPPING=0:10", true, || assert!(!flush_overlapping(), "=0 on side B: off (A/A)"));
-        with("WINMAC_SNAPSHOT_SPANS:10", true, || {
+        with("SVX_FLUSH_OVERLAPPING:10", true, || assert!(flush_overlapping()));
+        with("SVX_FLUSH_OVERLAPPING:10", false, || assert!(!flush_overlapping(), "side A: as set"));
+        with("SVX_FLUSH_OVERLAPPING=0:10", true, || assert!(!flush_overlapping(), "=0 on side B: off (A/A)"));
+        with("SVX_SNAPSHOT_SPANS:10", true, || {
             assert!(snapshot_spans());
             assert!(!flush_overlapping(), "another switch keeps side A");
         });
-        with("WINMAC_HEAP_SYNC_FAST:10", true, || {
+        with("SVX_HEAP_SYNC_FAST:10", true, || {
             assert!(heap_sync_fast());
             assert!(!snapshot_spans(), "another switch keeps side A");
         });
-        with("WINMAC_COPY_BACK_SPANS:10", true, || {
+        with("SVX_COPY_BACK_SPANS:10", true, || {
             assert!(copy_back_spans());
             assert!(!snapshot_spans(), "another switch keeps side A");
         });
-        with("WINMAC_SYNC_EPOCH:10", true, || assert!(sync_epoch(|| false)));
+        with("SVX_SYNC_EPOCH:10", true, || assert!(sync_epoch(|| false)));
         // A list's side, not the side now.
-        with("WINMAC_WIDENED_IN_PLACE:10", false, || {
+        with("SVX_WIDENED_IN_PLACE:10", false, || {
             assert!(widened_in_place_at(true) && !widened_in_place_at(false));
         });
     }
 
     #[test]
     fn quick_sync_flips_only_its_views() {
-        if !unset(&["WINMAC_QUICK_SYNC"]) {
+        if !unset(&["SVX_QUICK_SYNC"]) {
             return;
         }
         let a = quick_sync(|| true);
-        with("WINMAC_QUICK_SYNC:10", true, || assert_eq!(quick_sync(|| true), [a[0], !a[1]]));
-        with("WINMAC_QUICK_SYNC=views:10", true, || assert_eq!(quick_sync(|| true), [a[0], true]));
-        with("WINMAC_QUICK_SYNC=0:10", true, || assert_eq!(quick_sync(|| true), [a[0], false]));
+        with("SVX_QUICK_SYNC:10", true, || assert_eq!(quick_sync(|| true), [a[0], !a[1]]));
+        with("SVX_QUICK_SYNC=views:10", true, || assert_eq!(quick_sync(|| true), [a[0], true]));
+        with("SVX_QUICK_SYNC=0:10", true, || assert_eq!(quick_sync(|| true), [a[0], false]));
     }
 
     #[test]
     fn placed_views_are_made_at_once_on_side_b_where_side_a_leaves_them() {
-        if !unset(&["WINMAC_PLACED_AT_ONCE"]) {
+        if !unset(&["SVX_PLACED_AT_ONCE"]) {
             return;
         }
         assert_eq!(placed_at_once(), PlacedAtOnce::Off);
-        with("WINMAC_PLACED_AT_ONCE:10", true, || assert_eq!(placed_at_once(), PlacedAtOnce::All));
-        with("WINMAC_PLACED_AT_ONCE=keep:10", true, || assert_eq!(placed_at_once(), PlacedAtOnce::Keep));
-        with("WINMAC_PLACED_AT_ONCE=read:10", true, || assert_eq!(placed_at_once(), PlacedAtOnce::Read));
+        with("SVX_PLACED_AT_ONCE:10", true, || assert_eq!(placed_at_once(), PlacedAtOnce::All));
+        with("SVX_PLACED_AT_ONCE=keep:10", true, || assert_eq!(placed_at_once(), PlacedAtOnce::Keep));
+        with("SVX_PLACED_AT_ONCE=read:10", true, || assert_eq!(placed_at_once(), PlacedAtOnce::Read));
     }
 
     #[test]
     fn clamps_flip_per_list_and_take_the_dispatch_clamps_along() {
-        if !unset(&["WINMAC_BATCH_CLAMPS", "WINMAC_DISPATCH_CLAMPS"]) {
+        if !unset(&["SVX_BATCH_CLAMPS", "SVX_DISPATCH_CLAMPS"]) {
             return;
         }
         assert_eq!(batch_clamps_at(false), [false, false]);
-        with("WINMAC_BATCH_CLAMPS:10", false, || {
+        with("SVX_BATCH_CLAMPS:10", false, || {
             assert_eq!(batch_clamps_at(true), [true, true], "a list on side B");
             assert_eq!(batch_clamps_at(false), [false, false], "a list on side A");
             assert!(!dispatch_clamps_at(true), "dispatch clamps not asked for: off on both sides");
         });
-        with("WINMAC_BATCH_CLAMPS=hoist:10", false, || assert_eq!(batch_clamps_at(true), [true, false]));
+        with("SVX_BATCH_CLAMPS=hoist:10", false, || assert_eq!(batch_clamps_at(true), [true, false]));
         // Dispatch clamps asked for on side B only hoist where side B hoists.
-        with("WINMAC_DISPATCH_CLAMPS:10", false, || {
+        with("SVX_DISPATCH_CLAMPS:10", false, || {
             assert!(!dispatch_clamps_at(true), "side A does not hoist the draws' clamps");
         });
     }
 
     #[test]
     fn the_copy_order_split_flips_per_list() {
-        if !unset(&["WINMAC_COPY_ORDER"]) || tests::FORCED_COPY_ORDER.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+        if !unset(&["SVX_COPY_ORDER"]) || tests::FORCED_COPY_ORDER.load(std::sync::atomic::Ordering::Relaxed) > 0 {
             return;
         }
         assert_eq!(copy_order_split_at(false), None);
-        with("WINMAC_COPY_ORDER:10", false, || {
+        with("SVX_COPY_ORDER:10", false, || {
             // (Another test may force the split on meanwhile: then both are.)
             if tests::FORCED_COPY_ORDER.load(std::sync::atomic::Ordering::Relaxed) == 0 {
                 assert_eq!(copy_order_split_at(true), Some(usize::MAX));
                 assert_eq!(copy_order_split_at(false), None);
             }
         });
-        with("WINMAC_COPY_ORDER=split:4096:10", false, || {
+        with("SVX_COPY_ORDER=split:4096:10", false, || {
             if tests::FORCED_COPY_ORDER.load(std::sync::atomic::Ordering::Relaxed) == 0 {
                 assert_eq!(copy_order_split_at(true), Some(4096));
             }
@@ -2052,7 +2052,7 @@ fn writers(value: Option<&str>, default: bool) -> [bool; 2] {
     }
 }
 
-/// `WINMAC_ASYNC_HEAP_SYNC`'s rule (`crate::descriptor::ahead`): off when
+/// `SVX_ASYNC_HEAP_SYNC`'s rule (`crate::descriptor::ahead`): off when
 /// unset, empty or `0`; else on, and the milliseconds between a round of
 /// the heap sync and the next while the GPU still runs: 8 for `1` (or
 /// anything that is no number), a larger number for itself.
@@ -2063,7 +2063,7 @@ pub(crate) fn heap_sync_pause(value: Option<&str>) -> Option<u64> {
     }
 }
 
-/// `WINMAC_HEAP_LOCKS`'s rule (`crate::descriptor::slots`): whether a host
+/// `SVX_HEAP_LOCKS`'s rule (`crate::descriptor::slots`): whether a host
 /// heap's slots get locks of their own, and whether lock waits and made
 /// slots are counted. Unset, empty or `0`: neither, as before; `count`:
 /// the one lock as before, counted; anything else: both.
@@ -2075,17 +2075,17 @@ pub(crate) fn heap_locks(value: Option<&str>) -> [bool; 2] {
     }
 }
 
-/// `WINMAC_HEAP_SYNC_THREADS`'s rule (`crate::descriptor::pool`): the
+/// `SVX_HEAP_SYNC_THREADS`'s rule (`crate::descriptor::pool`): the
 /// threads a heap sync makes a pass's changed slots on, its own among them;
 /// 1 is the syncing thread alone, as before. Unset, no number, 0 or 1: 1;
 /// a larger number: itself, `most` at most. Always 1 unless the heap's
-/// slots have locks of their own (`split`, `WINMAC_HEAP_LOCKS=1`).
+/// slots have locks of their own (`split`, `SVX_HEAP_LOCKS=1`).
 pub(crate) fn heap_sync_threads(value: Option<&str>, split: bool, most: usize) -> usize {
     let asked = value.and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(1);
     if split { asked.clamp(1, most.max(1)) } else { 1 }
 }
 
-/// mac: what `WINMAC_ALIAS_PHYSICAL` asks of the title's physical pages
+/// mac: what `SVX_ALIAS_PHYSICAL` asks of the title's physical pages
 /// (stage 2, `crate::alias::physical_heap`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AliasPhysical {
@@ -2218,26 +2218,26 @@ impl AliasPhysical {
     /// The switch as written.
     pub(crate) fn name(self) -> &'static str {
         match self {
-            AliasPhysical::Off => "WINMAC_ALIAS_PHYSICAL unset",
-            AliasPhysical::Count => "WINMAC_ALIAS_PHYSICAL=count",
-            AliasPhysical::Cpu => "WINMAC_ALIAS_PHYSICAL=cpu",
-            AliasPhysical::Gpu => "WINMAC_ALIAS_PHYSICAL=gpu",
-            AliasPhysical::GpuTiles => "WINMAC_ALIAS_PHYSICAL=gpu-tiles",
-            AliasPhysical::GpuSingle => "WINMAC_ALIAS_PHYSICAL=gpu-single",
-            AliasPhysical::Verify => "WINMAC_ALIAS_PHYSICAL=verify",
-            AliasPhysical::VerifyTiles => "WINMAC_ALIAS_PHYSICAL=verify-tiles",
-            AliasPhysical::GpuSections => "WINMAC_ALIAS_PHYSICAL=gpu-sections",
-            AliasPhysical::VerifySections => "WINMAC_ALIAS_PHYSICAL=verify-sections",
-            AliasPhysical::GpuRangesOld => "WINMAC_ALIAS_PHYSICAL=gpu-ranges-old",
-            AliasPhysical::VerifyRangesOld => "WINMAC_ALIAS_PHYSICAL=verify-ranges-old",
+            AliasPhysical::Off => "SVX_ALIAS_PHYSICAL unset",
+            AliasPhysical::Count => "SVX_ALIAS_PHYSICAL=count",
+            AliasPhysical::Cpu => "SVX_ALIAS_PHYSICAL=cpu",
+            AliasPhysical::Gpu => "SVX_ALIAS_PHYSICAL=gpu",
+            AliasPhysical::GpuTiles => "SVX_ALIAS_PHYSICAL=gpu-tiles",
+            AliasPhysical::GpuSingle => "SVX_ALIAS_PHYSICAL=gpu-single",
+            AliasPhysical::Verify => "SVX_ALIAS_PHYSICAL=verify",
+            AliasPhysical::VerifyTiles => "SVX_ALIAS_PHYSICAL=verify-tiles",
+            AliasPhysical::GpuSections => "SVX_ALIAS_PHYSICAL=gpu-sections",
+            AliasPhysical::VerifySections => "SVX_ALIAS_PHYSICAL=verify-sections",
+            AliasPhysical::GpuRangesOld => "SVX_ALIAS_PHYSICAL=gpu-ranges-old",
+            AliasPhysical::VerifyRangesOld => "SVX_ALIAS_PHYSICAL=verify-ranges-old",
         }
     }
 }
 
-/// mac: `WINMAC_WITHHELD_COPIES` (`notes/alias-physical-debug.md`, "Withheld
+/// mac: `SVX_WITHHELD_COPIES` (`notes/alias-physical-debug.md`, "Withheld
 /// writes"): which ranges written by programs using title memory stop being
-/// written through an alias (`WINMAC_ALIAS_BUFFERS`) or a view
-/// (`WINMAC_ALIAS_PHYSICAL=gpu`) and get a host copy instead.
+/// written through an alias (`SVX_ALIAS_BUFFERS`) or a view
+/// (`SVX_ALIAS_PHYSICAL=gpu`) and get a host copy instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WithheldCopies {
     /// Unset, empty or `0`: none, as before (withheld writes through an
@@ -2256,11 +2256,11 @@ pub(crate) enum WithheldCopies {
 pub(crate) fn withheld_copies() -> WithheldCopies {
     static RULE: OnceLock<WithheldCopies> = OnceLock::new();
     *RULE.get_or_init(|| {
-        let value = std::env::var("WINMAC_WITHHELD_COPIES").ok();
+        let value = std::env::var("SVX_WITHHELD_COPIES").ok();
         let rule = withheld_copies_rule(value.as_deref());
         if rule != WithheldCopies::Off {
             tracing::info!(
-                "WINMAC_WITHHELD_COPIES={}: {} gets a host copy, never an alias or a view, so that what \
+                "SVX_WITHHELD_COPIES={}: {} gets a host copy, never an alias or a view, so that what \
                  programs using title memory write while it is withheld stays out of title memory; frame line \
                  'withheld writes'",
                 value.as_deref().unwrap_or_default().trim(),
@@ -2288,18 +2288,18 @@ fn withheld_copies_rule(value: Option<&str>) -> WithheldCopies {
 pub(crate) fn alias_physical() -> AliasPhysical {
     static RULE: OnceLock<AliasPhysical> = OnceLock::new();
     *RULE.get_or_init(|| {
-        let value = std::env::var("WINMAC_ALIAS_PHYSICAL").ok();
+        let value = std::env::var("SVX_ALIAS_PHYSICAL").ok();
         let (rule, known) = alias_physical_rule(value.as_deref());
         if !known {
             tracing::warn!(
-                "WINMAC_ALIAS_PHYSICAL={}: not one of count, cpu, gpu, gpu-tiles, gpu-single, gpu-sections, gpu-ranges-old, \
+                "SVX_ALIAS_PHYSICAL={}: not one of count, cpu, gpu, gpu-tiles, gpu-single, gpu-sections, gpu-ranges-old, \
                  verify, verify-tiles, verify-sections and verify-ranges-old; stage 2's counts alone",
                 value.as_deref().unwrap_or_default()
             );
         }
         if rule != AliasPhysical::Off {
             tracing::info!(
-                "WINMAC_ALIAS_PHYSICAL: stage 2's counts of the title's physical pages, in the physical pages line"
+                "SVX_ALIAS_PHYSICAL: stage 2's counts of the title's physical pages, in the physical pages line"
             );
         }
         rule
@@ -2334,7 +2334,7 @@ fn setting(value: Option<&str>, default: bool) -> bool {
     }
 }
 
-/// mac: why `WINMAC_AB` (`crate::ab`) cannot flip switch `name` in this
+/// mac: why `SVX_AB` (`crate::ab`) cannot flip switch `name` in this
 /// run (side B's `value`, if given), asked at the first present: a side
 /// the switch's own rules refuse would measure nothing, or a picture the
 /// line never runs with.
@@ -2342,17 +2342,17 @@ fn setting(value: Option<&str>, default: bool) -> bool {
 pub(crate) fn ab_blocked(name: &str, value: Option<&str>) -> Option<String> {
     let _ = value;
     match name {
-        "WINMAC_SYNC_EPOCH" if crate::host::unwaited::flights::on() => {
-            Some("WINMAC_SYNC_EPOCH does nothing with WINMAC_FLIGHTS=1".to_owned())
+        "SVX_SYNC_EPOCH" if crate::host::unwaited::flights::on() => {
+            Some("SVX_SYNC_EPOCH does nothing with SVX_FLIGHTS=1".to_owned())
         }
-        "WINMAC_DISPATCH_CLAMPS" if !batch_clamps()[0] => {
-            Some("WINMAC_DISPATCH_CLAMPS does nothing without WINMAC_BATCH_CLAMPS=1 or hoist".to_owned())
+        "SVX_DISPATCH_CLAMPS" if !batch_clamps()[0] => {
+            Some("SVX_DISPATCH_CLAMPS does nothing without SVX_BATCH_CLAMPS=1 or hoist".to_owned())
         }
         // `crate::alias` turns the aliasing on only with the split: off on
         // side B, commands before a title copy into aliased memory would
         // read its new bytes.
-        "WINMAC_COPY_ORDER" if crate::alias::enabled() && copy_order_split_at(true).is_none() => Some(
-            "WINMAC_ALIAS_BUFFERS is on, which needs WINMAC_COPY_ORDER=split on both sides \
+        "SVX_COPY_ORDER" if crate::alias::enabled() && copy_order_split_at(true).is_none() => Some(
+            "SVX_ALIAS_BUFFERS is on, which needs SVX_COPY_ORDER=split on both sides \
              (side B may be =split:<bytes>)"
                 .to_owned(),
         ),
@@ -2418,7 +2418,7 @@ pub(crate) mod tests {
     /// A program with its halves apart has a translation of its own; the others keep theirs.
     #[test]
     fn halves_apart_have_a_key_of_their_own() {
-        let on = winmac_shader::emit::Options {
+        let on = silvex_shader::emit::Options {
             halves_local: true,
             halves_exchange: true,
             halves_walk: true,
@@ -2549,7 +2549,7 @@ pub(crate) mod tests {
     }
 
     /// While it lives, `snapshot_spans` is on for snapshots this thread
-    /// starts, as with `WINMAC_SNAPSHOT_SPANS=1` (other threads' tests keep
+    /// starts, as with `SVX_SNAPSHOT_SPANS=1` (other threads' tests keep
     /// the default form).
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) struct SpansHere;
@@ -2617,7 +2617,7 @@ pub(crate) mod tests {
 
     /// While it lives, `placed_at_once` is `mode` on this thread: for tests
     /// that assert what a heap sync does with a placed view under one rule,
-    /// so that `WINMAC_PLACED_AT_ONCE` set for the suite (or `=read`'s
+    /// so that `SVX_PLACED_AT_ONCE` set for the suite (or `=read`'s
     /// history, one per process, filled by other tests) does not change it.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) struct PlacedHere(Option<super::PlacedAtOnce>);
@@ -2699,7 +2699,7 @@ pub(crate) mod tests {
     pub(crate) static FORCED_COPY_ORDER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     /// While it lives, `copy_order_split` is on for the process, as with
-    /// `WINMAC_COPY_ORDER=split` (other tests then only note what their
+    /// `SVX_COPY_ORDER=split` (other tests then only note what their
     /// lists read).
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) struct ForcedCopyOrder;

@@ -50,13 +50,13 @@ fn fullscreen_vertex_shader() -> Arc<Shader> {
     let bytes = unsafe {
         std::slice::from_raw_parts(code.GetBufferPointer().cast::<u8>(), code.GetBufferSize())
     };
-    host_shader("vertex", winmac_shader::HwStage::Vs, bytes)
+    host_shader("vertex", silvex_shader::HwStage::Vs, bytes)
 }
 
-fn host_shader(stage: &'static str, hw_stage: winmac_shader::HwStage, bytes: &[u8]) -> Arc<Shader> {
+fn host_shader(stage: &'static str, hw_stage: silvex_shader::HwStage, bytes: &[u8]) -> Arc<Shader> {
     let shader = shader(stage, bytes);
     shader.translated.get_or_init(|| Some(Translated {
-        host: winmac_shader::emit::HostShader {
+        host: silvex_shader::emit::HostShader {
             stage: hw_stage,
             dxil: bytes.to_vec(),
             user_data: Vec::new(),

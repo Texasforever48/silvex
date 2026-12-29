@@ -1,20 +1,20 @@
-//! The native Metal backend's bridge (docs/metal/): with `WINMAC_METAL=1`,
-//! a connection to `winmac-metal-host`, the Mac-side dylib that
+//! The native Metal backend's bridge (docs/metal/): with `SVX_METAL=1`,
+//! a connection to `silvex-metal-host`, the Mac-side dylib that
 //! `tools/macos/silvex.sh` injects into Wine's process, and the title's
 //! physical memory as Metal buffers there.
 //!
 //! Each physical section (`xmem`) gets one canonical buffer, made without a
 //! copy over `xmem`'s own view of the whole section and kept resident; the
 //! title's views of it are recorded, so any title address in them resolves
-//! to (canonical buffer, section offset) (`winmac_metal_proto::registry`;
+//! to (canonical buffer, section offset) (`silvex_metal_proto::registry`;
 //! DECISIONS D7). The D3D12 path stays the one drawing; nothing is routed
 //! here yet (MIGRATION_PLAN M2).
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
-use winmac_metal_proto::registry::{Registry, Resolved};
-use winmac_metal_proto::{Client, Record};
+use silvex_metal_proto::registry::{Registry, Resolved};
+use silvex_metal_proto::{Client, Record};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -138,13 +138,13 @@ fn free_spans(s: &mut State, gone: Vec<u32>) {
 
 static STATE: OnceLock<Option<Mutex<State>>> = OnceLock::new();
 
-/// Connects once, when `WINMAC_METAL=1`; a failure is logged and leaves the
+/// Connects once, when `SVX_METAL=1`; a failure is logged and leaves the
 /// bridge off. Called from the first memory hook or from host start-up,
 /// whichever is first (the title maps physical memory before it makes a
 /// device).
 pub(crate) fn connect() {
     STATE.get_or_init(|| {
-        if !crate::switch::on("WINMAC_METAL") {
+        if !crate::switch::on("SVX_METAL") {
             return None;
         }
         match Client::connect(Duration::from_secs(5)) {
@@ -234,14 +234,14 @@ pub fn section_dropped(key: usize) {
 fn answer(g: &u64) -> u64 {
     // SAFETY: the Mac side writes the word once (after the handshake).
     let v = unsafe { std::ptr::read_volatile(g) };
-    if v >= winmac_metal_proto::LIFT_TAKEN { 0 } else { v }
+    if v >= silvex_metal_proto::LIFT_TAKEN { 0 } else { v }
 }
 
-/// `WINMAC_METAL_LIFT=1` (off by default): commits over Wine's write-watched
+/// `SVX_METAL_LIFT=1` (off by default): commits over Wine's write-watched
 /// memory wait for their buffer, made with the watch lifted for a moment.
 fn lift_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_METAL_LIFT"))
+    *ON.get_or_init(|| crate::switch::on("SVX_METAL_LIFT"))
 }
 
 /// The title committed `[at, at + len)` of private memory (read-write,
@@ -278,7 +278,7 @@ pub fn private_committed(at: usize, len: usize) {
         // SAFETY: our own box, 8-aligned, alive in `s.gpu` below (a `Box`
         // keeps its address when moved).
         let word = unsafe { &*(reply_at as *const std::sync::atomic::AtomicU64) };
-        word.store(winmac_metal_proto::LIFT_WAITING, std::sync::atomic::Ordering::Release);
+        word.store(silvex_metal_proto::LIFT_WAITING, std::sync::atomic::Ordering::Release);
         s.client.push(&Record::make_buffer_lift(id, at as u64, len as u64, reply_at));
         s.client.push(&Record::resident(id, true));
         let fence = s.client.commit();
@@ -289,7 +289,7 @@ pub fn private_committed(at: usize, len: usize) {
         if waited.is_err()
             && word
                 .compare_exchange(
-                    winmac_metal_proto::LIFT_WAITING,
+                    silvex_metal_proto::LIFT_WAITING,
                     0,
                     std::sync::atomic::Ordering::AcqRel,
                     std::sync::atomic::Ordering::Acquire,
@@ -392,13 +392,13 @@ pub(crate) fn resolve(at: usize, len: usize) -> Option<(Resolved, u64)> {
     (gpu != 0).then_some((r, gpu + r.offset))
 }
 
-/// Whether the native copies of pipelines are made (`WINMAC_METAL_PIPELINES=1`):
+/// Whether the native copies of pipelines are made (`SVX_METAL_PIPELINES=1`):
 /// they are only counted so far, and converting thousands while the title
 /// loads cost 73 s of loading in the prison-cell run (N12; 7 min before the
 /// ring stopped waiting), so they are off unless asked for.
 pub(crate) fn pipelines_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_METAL_PIPELINES"))
+    *ON.get_or_init(|| crate::switch::on("SVX_METAL_PIPELINES"))
 }
 
 /// Compute pipelines sent to the Mac side, with where each answers
@@ -500,7 +500,7 @@ pub(crate) fn write_destination(at: usize, len: usize) -> crate::native_write_de
     };
     let buffer = s.gpu.get(&r.buffer).map_or(Buffer::Missing, |g| {
         // SAFETY: the Mac side writes the word once (after the handshake).
-        Buffer::of_reply(unsafe { std::ptr::read_volatile(&**g) }, winmac_metal_proto::LIFT_TAKEN)
+        Buffer::of_reply(unsafe { std::ptr::read_volatile(&**g) }, silvex_metal_proto::LIFT_TAKEN)
     });
     Dest { memory, buffer, id: Some(r.buffer), run: s.registry.run(at) }
 }
@@ -546,7 +546,7 @@ fn describe_memory(at: usize) -> String {
 /// the D3D12 path does.
 pub(crate) fn value_writes(
     writes: &[(usize, crate::queue::Written, usize)],
-) -> (Vec<winmac_metal_proto::ValueWrite>, usize, usize) {
+) -> (Vec<silvex_metal_proto::ValueWrite>, usize, usize) {
     let Some(s) = state() else {
         return (Vec::new(), writes.len(), 0);
     };
@@ -558,7 +558,7 @@ pub(crate) fn value_writes(
         };
         match s.registry.resolve(at, bytes) {
             Some(r) if s.gpu.get(&r.buffer).is_some_and(|g| answer(g) != 0) => {
-                out.push(winmac_metal_proto::ValueWrite {
+                out.push(silvex_metal_proto::ValueWrite {
                     buffer: r.buffer,
                     bytes: bytes as u32,
                     offset: r.offset,
@@ -603,8 +603,8 @@ pub(crate) fn graphics_stage(
     let stage = match visibility {
         D3D12_SHADER_VISIBILITY_VERTEX => 1,
         D3D12_SHADER_VISIBILITY_PIXEL => 2,
-        D3D12_SHADER_VISIBILITY_MESH => winmac_metal_proto::STAGE_MESH,
-        D3D12_SHADER_VISIBILITY_AMPLIFICATION => winmac_metal_proto::STAGE_AMPLIFICATION,
+        D3D12_SHADER_VISIBILITY_MESH => silvex_metal_proto::STAGE_MESH,
+        D3D12_SHADER_VISIBILITY_AMPLIFICATION => silvex_metal_proto::STAGE_AMPLIFICATION,
         _ => return None,
     };
     send_stage(stage, params, samplers, inputs, dxil, emulation)
@@ -618,7 +618,7 @@ pub(crate) fn geometry_stage(
     dxil: &[u8],
 ) -> Option<u32> {
     send_stage(
-        winmac_metal_proto::STAGE_GEOMETRY,
+        silvex_metal_proto::STAGE_GEOMETRY,
         params,
         samplers,
         &[],
@@ -647,9 +647,9 @@ fn send_stage(
     let layout = (stage == 1)
         .then(|| input_layout(inputs))
         .unwrap_or_default();
-    let elements: Vec<winmac_metal_proto::InputElement<'_>> = layout
+    let elements: Vec<silvex_metal_proto::InputElement<'_>> = layout
         .iter()
-        .map(|e| winmac_metal_proto::InputElement {
+        .map(|e| silvex_metal_proto::InputElement {
             name: &e.0,
             index: e.1,
             format: e.2,
@@ -662,7 +662,7 @@ fn send_stage(
     let reply = &*answer as *const u64 as u64;
     let flags = 0xc01
         | if emulation {
-            winmac_metal_proto::FLAG_EMULATION
+            silvex_metal_proto::FLAG_EMULATION
         } else {
             0
         };
@@ -705,7 +705,7 @@ fn input_layout(
     let mut next = [0u32; 16];
     inputs
         .iter()
-        .take(winmac_metal_proto::MAX_INPUTS)
+        .take(silvex_metal_proto::MAX_INPUTS)
         .map(|e| {
             let slot = e.InputSlot.min(15);
             let offset = if e.AlignedByteOffset == u32::MAX {
@@ -730,7 +730,7 @@ fn input_layout(
         .collect()
 }
 
-/// `WINMAC_METAL_DUMP=<folder>`: every pipeline, stage and render record
+/// `SVX_METAL_DUMP=<folder>`: every pipeline, stage and render record
 /// The title makes is appended, as the ring holds it, to `<folder>/ring.bin`
 /// (reply addresses are the run's; a replay patches them). The Mac-native
 /// replay tool (`tools/metal/replay`) converts and builds them without Wine.
@@ -739,7 +739,7 @@ fn dump(record: &Record) {
     static FILE: Mutex<Option<Option<std::fs::File>>> = Mutex::new(None);
     let mut file = FILE.lock().unwrap_or_else(|e| e.into_inner());
     let file = file.get_or_insert_with(|| {
-        let dir = std::env::var_os("WINMAC_METAL_DUMP")?;
+        let dir = std::env::var_os("SVX_METAL_DUMP")?;
         std::fs::create_dir_all(&dir).ok()?;
         std::fs::File::create(std::path::Path::new(&dir).join("ring.bin")).ok()
     });
@@ -777,7 +777,7 @@ pub(crate) fn render_pipeline(
         return;
     };
     let Some(mut s) = state() else { return };
-    let mut d = winmac_metal_proto::RenderDesc {
+    let mut d = silvex_metal_proto::RenderDesc {
         id: s.next,
         mesh,
         first,
@@ -851,19 +851,19 @@ pub(crate) struct DepthStencil {
     answer: Box<u64>,
 }
 
-type DepthStates = HashMap<winmac_metal_proto::DepthStencilDesc, &'static DepthStencil>;
+type DepthStates = HashMap<silvex_metal_proto::DepthStencilDesc, &'static DepthStencil>;
 static DEPTHS: Mutex<Option<DepthStates>> = Mutex::new(None);
 /// Graphics pipelines with the depth bounds test on, which Metal has no
 /// counterpart for (counted in the census line).
 static DEPTH_BOUNDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// `desc` in [`winmac_metal_proto::DepthStencilDesc`]'s words for a target
+/// `desc` in [`silvex_metal_proto::DepthStencilDesc`]'s words for a target
 /// of DSV format `format`: what the format has no room for is off, and
 /// what is off is zero, so equal tests are one state.
 pub(crate) fn depth_stencil_words(
     desc: &windows::Win32::Graphics::Direct3D12::D3D12_DEPTH_STENCIL_DESC,
     format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT,
-) -> winmac_metal_proto::DepthStencilDesc {
+) -> silvex_metal_proto::DepthStencilDesc {
     use windows::Win32::Graphics::Dxgi::Common::*;
     let has_depth = format != DXGI_FORMAT_UNKNOWN;
     let has_stencil = matches!(format, DXGI_FORMAT_D24_UNORM_S8_UINT | DXGI_FORMAT_D32_FLOAT_S8X24_UINT);
@@ -939,7 +939,7 @@ pub(crate) enum RasterRefused {
 /// (counted in the census line as `on D24`).
 pub(crate) fn raster(
     r: &windows::Win32::Graphics::Direct3D12::D3D12_RASTERIZER_DESC,
-) -> Result<winmac_metal_proto::Raster, RasterRefused> {
+) -> Result<silvex_metal_proto::Raster, RasterRefused> {
     use windows::Win32::Graphics::Direct3D12::*;
     if r.ConservativeRaster != D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF {
         return Err(RasterRefused::Conservative);
@@ -947,7 +947,7 @@ pub(crate) fn raster(
     if r.ForcedSampleCount > 1 {
         return Err(RasterRefused::ForcedSamples);
     }
-    Ok(winmac_metal_proto::Raster {
+    Ok(silvex_metal_proto::Raster {
         fill: match r.FillMode {
             D3D12_FILL_MODE_SOLID => 0,
             D3D12_FILL_MODE_WIREFRAME => 1,
@@ -976,7 +976,7 @@ static RASTERS: [std::sync::atomic::AtomicU64; 8] = [const { std::sync::atomic::
 pub(crate) fn native_raster(
     r: &windows::Win32::Graphics::Direct3D12::D3D12_RASTERIZER_DESC,
     format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT,
-) -> Option<winmac_metal_proto::Raster> {
+) -> Option<silvex_metal_proto::Raster> {
     use std::sync::atomic::Ordering::Relaxed;
     if !pipelines_on() {
         return None;
@@ -1042,8 +1042,8 @@ fn stage_counts() -> [(usize, usize, usize); 4] {
 fn root_signature(
     params: &[windows::Win32::Graphics::Direct3D12::D3D12_ROOT_PARAMETER1],
     samplers: &[windows::Win32::Graphics::Direct3D12::D3D12_STATIC_SAMPLER_DESC],
-) -> (Vec<winmac_metal_proto::RootParam>, Vec<[u32; 13]>) {
-    use winmac_metal_proto::RootParam;
+) -> (Vec<silvex_metal_proto::RootParam>, Vec<[u32; 13]>) {
+    use silvex_metal_proto::RootParam;
     use windows::Win32::Graphics::Direct3D12::D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     let params: Vec<RootParam> = params
         .iter()
@@ -1103,23 +1103,23 @@ fn push_and_wait(rec: &Record) -> bool {
     s.client.wait(fence, WAIT).is_ok()
 }
 
-/// Texture identity, step 1 (`WINMAC_METAL_TEXTURES=1`): each host texture is made inside a key window in the ring header
+/// Texture identity, step 1 (`SVX_METAL_TEXTURES=1`): each host texture is made inside a key window in the ring header
 /// (`Shared::open_texture_window`), so the Mac side can tell which
-/// `MTLTexture` D3DMetal makes for it (`winmac-metal-host`'s `identity`).
+/// `MTLTexture` D3DMetal makes for it (`silvex-metal-host`'s `identity`).
 /// Count only: the PE side counts the windows it opened, the Mac side what
 /// was made in them.
 pub(crate) mod textures {
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
     use std::sync::{Mutex, OnceLock};
-    use winmac_metal_proto::{Shared, TextureDesc};
+    use silvex_metal_proto::{Shared, TextureDesc};
 
     /// The shared memory's base when the probe is on (bridge connected and
-    /// `WINMAC_METAL_TEXTURES=1`).
+    /// `SVX_METAL_TEXTURES=1`).
     fn base() -> Option<usize> {
         static BASE: OnceLock<Option<usize>> = OnceLock::new();
         *BASE.get_or_init(|| {
-            if !crate::switch::on("WINMAC_METAL_TEXTURES") || !super::on() {
+            if !crate::switch::on("SVX_METAL_TEXTURES") || !super::on() {
                 return None;
             }
             super::with_client(|c| c.shared().base() as usize)
@@ -1138,7 +1138,7 @@ pub(crate) mod textures {
         NEXT.fetch_add(1, Relaxed) as u32
     }
 
-    /// A host texture's bridge texture (`winmac-metal-host`'s `identity`):
+    /// A host texture's bridge texture (`silvex-metal-host`'s `identity`):
     /// its id, and the `gpuResourceID` of D3DMetal's `MTLTexture` for it.
     /// The Mac side keeps that texture until this is dropped (with the host
     /// texture).
@@ -1168,7 +1168,7 @@ pub(crate) mod textures {
             }
             let id = new_id();
             let reply = Box::new(0u64);
-            let v = winmac_metal_proto::TextureView {
+            let v = silvex_metal_proto::TextureView {
                 view: id,
                 texture: self.id,
                 texture_type: s.texture_type,
@@ -1178,7 +1178,7 @@ pub(crate) mod textures {
                 slices: s.slices,
             };
             let at = std::ptr::from_ref::<u64>(&reply) as u64;
-            super::push_and_wait(&winmac_metal_proto::Record::make_texture_view(&v, at));
+            super::push_and_wait(&silvex_metal_proto::Record::make_texture_view(&v, at));
             // SAFETY: the Mac side wrote the answer before the wait ended
             // (or never: 0).
             let resource = unsafe { std::ptr::read_volatile(&*reply) };
@@ -1188,23 +1188,23 @@ pub(crate) mod textures {
     }
 
     /// Whether the Mac side keeps the textures the bridge holds resident
-    /// through a residency set on its queue (`WINMAC_METAL_TEXTURE_RESIDENCY=1`,
+    /// through a residency set on its queue (`SVX_METAL_TEXTURE_RESIDENCY=1`,
     /// read there too), so a shader that indexes the heap itself reads
     /// textures no table names without a `useResource` each pass.
     pub(crate) fn residency_set() -> bool {
         static ON: OnceLock<bool> = OnceLock::new();
-        *ON.get_or_init(|| crate::switch::on("WINMAC_METAL_TEXTURE_RESIDENCY") && base().is_some())
+        *ON.get_or_init(|| crate::switch::on("SVX_METAL_TEXTURE_RESIDENCY") && base().is_some())
     }
 
     /// Whether typed buffer views get texture buffer views
-    /// (`WINMAC_METAL_TYPED=1`, bridge on).
+    /// (`SVX_METAL_TYPED=1`, bridge on).
     pub(crate) fn typed_enabled() -> bool {
         static ON: OnceLock<bool> = OnceLock::new();
-        *ON.get_or_init(|| crate::switch::on("WINMAC_METAL_TYPED") && super::on())
+        *ON.get_or_init(|| crate::switch::on("SVX_METAL_TYPED") && super::on())
     }
 
     /// Whether views that need a fold (a start off Metal's 16-byte grid)
-    /// get an entry too (`WINMAC_METAL_TYPED_FOLD=1`): only for shaders that
+    /// get an entry too (`SVX_METAL_TYPED_FOLD=1`): only for shaders that
     /// add the view's gap to their typed indices (`Options::typed_gap`,
     /// built with the same switch; the gap is in the native view-stride
     /// table, `Mirror::write`).
@@ -1265,7 +1265,7 @@ pub(crate) mod textures {
         if !typed_enabled() {
             return Asked::No;
         }
-        let Some(f) = winmac_metal_proto::texel::format(format) else {
+        let Some(f) = silvex_metal_proto::texel::format(format) else {
             return Asked::No;
         };
         let Ok(elements) = u32::try_from(bytes / u64::from(f.bytes)) else {
@@ -1278,7 +1278,7 @@ pub(crate) mod textures {
             BUFFER_VIEW_COUNTS[2].fetch_add(1, Relaxed);
             return Asked::No;
         }
-        let Some(gap) = winmac_metal_proto::texel::gap(offset, f.bytes, TEXEL_ALIGN as u32) else {
+        let Some(gap) = silvex_metal_proto::texel::gap(offset, f.bytes, TEXEL_ALIGN as u32) else {
             BUFFER_VIEW_COUNTS[3].fetch_add(1, Relaxed);
             return Asked::Refused;
         };
@@ -1296,7 +1296,7 @@ pub(crate) mod textures {
                 let at = std::ptr::from_ref(&*reply) as u64;
                 let id = new_id();
                 let pushed = super::with_client(|c| {
-                    c.push(&winmac_metal_proto::Record::make_buffer_view(
+                    c.push(&silvex_metal_proto::Record::make_buffer_view(
                         id, buffer, format, elements, offset, at,
                     ));
                 });
@@ -1361,10 +1361,10 @@ pub(crate) mod textures {
             super::with_client(|c| {
                 for (id, resource) in views.into_values() {
                     if resource != 0 {
-                        c.push(&winmac_metal_proto::Record::forget_texture(id));
+                        c.push(&silvex_metal_proto::Record::forget_texture(id));
                     }
                 }
-                c.push(&winmac_metal_proto::Record::forget_texture(self.id));
+                c.push(&silvex_metal_proto::Record::forget_texture(self.id));
             });
             FORGOTTEN.fetch_add(1, Relaxed);
         }
@@ -1837,14 +1837,14 @@ pub(crate) mod census {
     /// compute only, draws only, or both; with the dispatches in each kind.
     /// Compute-only submissions can go to the native queue whole, without
     /// any ordering against D3DMetal's (MIGRATION_PLAN M2).
-    /// Whether the census runs (`WINMAC_METAL_CENSUS=1`, or the pipeline
+    /// Whether the census runs (`SVX_METAL_CENSUS=1`, or the pipeline
     /// copies, whose counts it logs): it takes the registry's lock for every
     /// descriptor slot made, about 250,000 a second in the prison cell, which
     /// slowed loading; so it is off unless asked for.
     fn on() -> bool {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *ON.get_or_init(|| {
-            super::on() && (crate::switch::on("WINMAC_METAL_CENSUS") || super::pipelines_on())
+            super::on() && (crate::switch::on("SVX_METAL_CENSUS") || super::pipelines_on())
         })
     }
 
@@ -1873,7 +1873,7 @@ pub(crate) mod census {
 
     /// Counts a submission's lists' native value writes ([`super::value_writes`]).
     pub(crate) fn writes(
-        lists: impl Iterator<Item = (Vec<winmac_metal_proto::ValueWrite>, usize, usize)>,
+        lists: impl Iterator<Item = (Vec<silvex_metal_proto::ValueWrite>, usize, usize)>,
     ) {
         if !on() {
             return;
@@ -1903,7 +1903,7 @@ pub(crate) mod census {
     /// Counts a submission's lists' native title copies
     /// (`HostList::native_copies`: copies, unresolved, unaligned of them).
     pub(crate) fn copies(
-        lists: impl Iterator<Item = (Vec<winmac_metal_proto::BufferCopy>, usize, usize)>,
+        lists: impl Iterator<Item = (Vec<silvex_metal_proto::BufferCopy>, usize, usize)>,
     ) {
         if !on() {
             return;
@@ -2078,7 +2078,7 @@ pub(crate) mod census {
             );
             let g = super::target_counts();
             tracing::info!(
-                "native Metal render target and depth views checked (WINMAC_METAL_NATIVE_DRAWS): {} attached as the whole bridge texture, {} as a texture view of one mip or slice; not attached: no bridge texture {}, layers {}, samples {}, volume {}, another dimension or out of range {}, view refused {}",
+                "native Metal render target and depth views checked (SVX_METAL_NATIVE_DRAWS): {} attached as the whole bridge texture, {} as a texture view of one mip or slice; not attached: no bridge texture {}, layers {}, samples {}, volume {}, another dimension or out of range {}, view refused {}",
                 g[0],
                 g[1],
                 g[2],
@@ -2114,7 +2114,7 @@ pub(crate) mod census {
     }
 }
 
-/// The count-only recorder (`WINMAC_METAL_RECORD=1`, RENDER_PATH.md step
+/// The count-only recorder (`SVX_METAL_RECORD=1`, RENDER_PATH.md step
 /// 3): which submissions could run on the native queue whole as things
 /// stand, and what stops the others. Nothing it sees changes what goes to
 /// D3D12.
@@ -2140,12 +2140,12 @@ pub(crate) mod recorder {
     /// A value write to memory with no answered Mac-side buffer over it:
     /// outside the registry, or in a region Metal refused or has not answered
     /// (the others are `Cmd::WriteValues`; timestamps stay a CPU write
-    /// after the fence, and so do these with `WINMAC_METAL_CPU_WRITES=1`).
+    /// after the fence, and so do these with `SVX_METAL_CPU_WRITES=1`).
     pub(crate) const WRITE: u32 = 1 << 5;
     /// A UAV clear.
     pub(crate) const CLEAR: u32 = 1 << 6;
     /// A draw or dispatch whose native top-level argument buffer is not
-    /// whole, or every one without `WINMAC_METAL_ARGS`.
+    /// whole, or every one without `SVX_METAL_ARGS`.
     pub(crate) const ROOT_ARGS: u32 = 1 << 7;
     /// A pass of WinMac's own that the native side has no copy of (the
     /// ambient estimate, `crate::ambient`).
@@ -2157,7 +2157,7 @@ pub(crate) mod recorder {
     /// Render state or a clear the native pass encoder can't take: a draw
     /// without a viewport, scissor, depth state or rasterizer settings of
     /// its own, an adjacency or patch topology, rectangles, a partial clear
-    /// (`WINMAC_METAL_NATIVE_DRAWS`). Mesh draws are no longer one: they are
+    /// (`SVX_METAL_NATIVE_DRAWS`). Mesh draws are no longer one: they are
     /// recorded with zero object and mesh threads, the Mac side's pipeline's
     /// own (reflection of the converted mesh stage). A mesh pipeline with an
     /// amplification stage does not reach here: no host pipeline is made.
@@ -2186,7 +2186,7 @@ pub(crate) mod recorder {
         "immediate writes",
         "UAV clears",
         "root arguments",
-        "WinMac's own passes",
+        "Silvex's own passes",
         "format reads",
         "render state",
     ];
@@ -2203,7 +2203,7 @@ pub(crate) mod recorder {
             pipeline: Option<u32>,
             groups: [u32; 3],
             args: Option<u64>,
-            textures: Vec<winmac_metal_proto::TextureUse>,
+            textures: Vec<silvex_metal_proto::TextureUse>,
         },
         /// An indirect dispatch: pipeline, the record's title address, the
         /// argument buffer, textures.
@@ -2211,15 +2211,15 @@ pub(crate) mod recorder {
             pipeline: Option<u32>,
             record: u64,
             args: Option<u64>,
-            textures: Vec<winmac_metal_proto::TextureUse>,
+            textures: Vec<silvex_metal_proto::TextureUse>,
         },
         /// A title buffer copy or move, both ranges in the registry.
-        Copy(winmac_metal_proto::BufferCopy),
+        Copy(silvex_metal_proto::BufferCopy),
         /// A title barrier (ends a run of indirect clamps).
         Barrier,
-        /// Render targets, clears and draws (`WINMAC_METAL_NATIVE_DRAWS`),
+        /// Render targets, clears and draws (`SVX_METAL_NATIVE_DRAWS`),
         /// as the encoder takes them.
-        Render(winmac_metal_proto::native::ListOp),
+        Render(silvex_metal_proto::native::ListOp),
     }
 
     /// Lists whose recorder said whole, and of them: those whose native
@@ -2255,14 +2255,14 @@ pub(crate) mod recorder {
         COPIES[5].fetch_add(no_args, Relaxed);
     }
 
-    /// Native execution (native copy, step 3, `WINMAC_METAL_NATIVE_EXEC=1`, with
+    /// Native execution (native copy, step 3, `SVX_METAL_NATIVE_EXEC=1`, with
     /// the recorder): whole lists' copies are encoded as ring records
-    /// (`winmac_metal_proto::native`) and counted. Nothing is pushed yet:
+    /// (`silvex_metal_proto::native`) and counted. Nothing is pushed yet:
     /// D3D12 still runs every list until memory coherence (step 2) is
     /// settled.
     pub(crate) fn exec_on() -> bool {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| on() && crate::switch::on("WINMAC_METAL_NATIVE_EXEC"))
+        *ON.get_or_init(|| on() && crate::switch::on("SVX_METAL_NATIVE_EXEC"))
     }
 
     /// Whole lists encoded, their records and record bytes; lists refused
@@ -2273,8 +2273,8 @@ pub(crate) mod recorder {
     /// index buffer outside the registry, for a draw with no target.
     static ENCODED: [AtomicU64; 11] = [const { AtomicU64::new(0) }; 11];
 
-    /// What `WINMAC_METAL_NATIVE_DRAWS` asks of the recorder (it needs
-    /// `WINMAC_METAL_NATIVE_EXEC`): 0 off; 1 draw lists recorded and
+    /// What `SVX_METAL_NATIVE_DRAWS` asks of the recorder (it needs
+    /// `SVX_METAL_NATIVE_EXEC`): 0 off; 1 draw lists recorded and
     /// encoded, texture and sampler descriptors still stopping a list; 2
     /// (`census`) the same with them not stopping it, to see how far the
     /// encoder gets on real lists. Nothing is pushed either way.
@@ -2284,7 +2284,7 @@ pub(crate) mod recorder {
             if !exec_on() {
                 return 0;
             }
-            match std::env::var("WINMAC_METAL_NATIVE_DRAWS").as_deref() {
+            match std::env::var("SVX_METAL_NATIVE_DRAWS").as_deref() {
                 Ok("census") => 2,
                 Ok(v) if crate::switch::value_is_on(Some(std::ffi::OsStr::new(v))) => 1,
                 _ => 0,
@@ -2299,7 +2299,7 @@ pub(crate) mod recorder {
 
     /// Whether the `format reads` reason is worked out per bind, from the
     /// typed views the mirror holds for the buffers a shader reads
-    /// (`native_format_reads`): with `WINMAC_METAL_TYPED=1`, which serves
+    /// (`native_format_reads`): with `SVX_METAL_TYPED=1`, which serves
     /// them. Without it every shader with format accesses keeps the reason.
     pub(crate) fn format_per_bind() -> bool {
         on() && super::textures::typed_enabled()
@@ -2307,28 +2307,28 @@ pub(crate) mod recorder {
 
     /// Whether a value write with no usable Mac-side buffer stays a CPU
     /// store after the list has run instead of stopping the list
-    /// (`WINMAC_METAL_CPU_WRITES=1`, off by default): the store the host
+    /// (`SVX_METAL_CPU_WRITES=1`, off by default): the store the host
     /// does for every list today (`HostList::defer_write`) and for timestamps
     /// natively. Nothing native can read or write such memory, so a store
     /// after the list's fence is what the title would see in order.
     pub(crate) fn cpu_writes() -> bool {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| on() && crate::switch::on("WINMAC_METAL_CPU_WRITES"))
+        *ON.get_or_init(|| on() && crate::switch::on("SVX_METAL_CPU_WRITES"))
     }
 
     /// Encodes a whole list's native copy (`exec_on`): its records, counted
     /// when `count`.
     pub(crate) fn encode(
         ops: &[NativeOp],
-        writes: &[winmac_metal_proto::ValueWrite],
+        writes: &[silvex_metal_proto::ValueWrite],
         count: bool,
-    ) -> Option<Vec<winmac_metal_proto::Record>> {
+    ) -> Option<Vec<silvex_metal_proto::Record>> {
         let add = |i: usize, n: u64| {
             if count {
                 ENCODED[i].fetch_add(n, Relaxed);
             }
         };
-        use winmac_metal_proto::native::{Env, ListOp, Refused, records};
+        use silvex_metal_proto::native::{Env, ListOp, Refused, records};
         let mut list = Vec::with_capacity(ops.len());
         for op in ops {
             if let NativeOp::Render(r) = op {
@@ -2355,9 +2355,9 @@ pub(crate) mod recorder {
                 NativeOp::Render(_) => unreachable!("taken above"),
             });
         }
-        let indirect = list.iter().filter(|o| winmac_metal_proto::native::scratch_needed(std::slice::from_ref(o)) > 0).count() as u64;
+        let indirect = list.iter().filter(|o| silvex_metal_proto::native::scratch_needed(std::slice::from_ref(o)) > 0).count() as u64;
         let env = Env {
-            scratch: if indirect > 0 { super::args::scratch(winmac_metal_proto::native::scratch_needed(&list)) } else { None },
+            scratch: if indirect > 0 { super::args::scratch(silvex_metal_proto::native::scratch_needed(&list)) } else { None },
             widest: crate::indirect::widest(),
             ..Env::default()
         };
@@ -2385,11 +2385,11 @@ pub(crate) mod recorder {
         }
     }
 
-    /// Whether it runs (`WINMAC_METAL_RECORD=1`, bridge on). The switch
+    /// Whether it runs (`SVX_METAL_RECORD=1`, bridge on). The switch
     /// is read first, so lists never connect to the bridge through it.
     pub(crate) fn on() -> bool {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| crate::switch::on("WINMAC_METAL_RECORD") && super::on())
+        *ON.get_or_init(|| crate::switch::on("SVX_METAL_RECORD") && super::on())
     }
 
     /// Draws and dispatches: all, and with nothing of their own in the way
@@ -2399,7 +2399,7 @@ pub(crate) mod recorder {
     static BIND_REASONS: [[AtomicU64; REASONS]; 2] = [const { [const { AtomicU64::new(0) }; REASONS] }; 2];
 
     /// Why a bind's texture or sampler descriptors are not all served
-    /// natively (`WINMAC_METAL_NATIVE_DRAWS=1`'s per-bind check; the first
+    /// natively (`SVX_METAL_NATIVE_DRAWS=1`'s per-bind check; the first
     /// that the bind's stages hit). Each is a counted reason in the census
     /// line.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2407,7 +2407,7 @@ pub(crate) mod recorder {
         /// A texture or sampler read through something that is not a table
         /// of a bound heap (a root value, or a table outside the bound heaps).
         Unmapped = 0,
-        /// The heap it is read from has no mirror (`WINMAC_METAL_MIRROR`
+        /// The heap it is read from has no mirror (`SVX_METAL_MIRROR`
         /// off).
         NoMirror = 1,
         /// A texture slot with no native entry: unwritten, a texture without
@@ -2615,7 +2615,7 @@ pub(crate) fn locate_title(at: u64) -> Option<(u32, u64)> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TargetWhy {
     /// Its texture has no host texture or no bridge texture (made outside a
-    /// key window, or `WINMAC_METAL_TEXTURES` is off).
+    /// key window, or `SVX_METAL_TEXTURES` is off).
     NoBridge = 0,
     /// A view of more than one slice (layered rendering), or the default view
     /// of an array texture.
@@ -2701,11 +2701,11 @@ fn resolves(at: usize, len: usize) -> bool {
 /// The native backend's mirror of a host descriptor heap: an array of Metal
 /// Shader Converter descriptor table entries (`IRDescriptorTableEntry`: GPU
 /// address, texture view id, metadata; 24 bytes) per slot, in shared memory
-/// the GPU reads (`WINMAC_METAL_MIRROR=1`). Buffer slots hold
+/// the GPU reads (`SVX_METAL_MIRROR=1`). Buffer slots hold
 /// `{gpuVA, 0, byte length}` from the registry (the format `tools/metal/msc-smoke`
 /// proves); texture slots `{0, textureViewID, LOD clamp}` of D3DMetal's own
-/// `MTLTexture` or a view of it (`WINMAC_METAL_TEXTURES=1`), typed buffers a
-/// texture buffer view (`WINMAC_METAL_TYPED=1`); sampler heaps are mirrored
+/// `MTLTexture` or a view of it (`SVX_METAL_TEXTURES=1`), typed buffers a
+/// texture buffer view (`SVX_METAL_TYPED=1`); sampler heaps are mirrored
 /// too, `{sampler gpuResourceID, 0, LOD bias}` per slot. Anything the native
 /// side has nothing for stays zero, and the recorder's per-bind check
 /// refuses a draw that reads it.
@@ -2716,10 +2716,10 @@ pub(crate) mod mirror {
     /// Bytes of one table entry.
     pub(crate) const ENTRY: usize = 24;
 
-    /// Whether heaps are mirrored (`WINMAC_METAL_MIRROR=1`, bridge on).
+    /// Whether heaps are mirrored (`SVX_METAL_MIRROR=1`, bridge on).
     pub(crate) fn enabled() -> bool {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| super::on() && crate::switch::on("WINMAC_METAL_MIRROR"))
+        *ON.get_or_init(|| super::on() && crate::switch::on("SVX_METAL_MIRROR"))
     }
 
     /// Entries written: with a buffer address, and zero (null, texture,
@@ -2786,14 +2786,14 @@ pub(crate) mod mirror {
     /// if shaders write it); 0 for none. An id past the word's range is no
     /// texture: the slot reads as one the native side has nothing for (ids
     /// count from 1, so 0 is never one).
-    fn texture_word(t: Option<winmac_metal_proto::TextureUse>) -> u32 {
+    fn texture_word(t: Option<silvex_metal_proto::TextureUse>) -> u32 {
         t.filter(|t| (1..=MAX_TEXTURE_ID).contains(&t.texture))
             .map_or(0, |t| t.texture << 1 | u32::from(t.write))
     }
 
     /// The texture a slot's word names ([`texture_word`]).
-    fn texture_of(word: u32) -> Option<winmac_metal_proto::TextureUse> {
-        (word != 0).then_some(winmac_metal_proto::TextureUse { texture: word >> 1, write: word & 1 != 0 })
+    fn texture_of(word: u32) -> Option<silvex_metal_proto::TextureUse> {
+        (word != 0).then_some(silvex_metal_proto::TextureUse { texture: word >> 1, write: word & 1 != 0 })
     }
 
     impl Mirror {
@@ -2861,7 +2861,7 @@ pub(crate) mod mirror {
                 unsafe {
                     if slot.read_volatile() == waiting {
                         let bytes = waiting[2] & 0xffff_ffff;
-                        slot.write_volatile(winmac_metal_proto::texel::entry(
+                        slot.write_volatile(silvex_metal_proto::texel::entry(
                             waiting[0], resource, misalign, bytes, true,
                         ));
                     }
@@ -2914,7 +2914,7 @@ pub(crate) mod mirror {
         /// The bridge texture slot `index`'s entry names, and whether shaders
         /// write it: `None` for an entry that names none (a buffer, zero, or
         /// a texture the native side has no identity for).
-        pub(crate) fn texture(&self, index: u32) -> Option<winmac_metal_proto::TextureUse> {
+        pub(crate) fn texture(&self, index: u32) -> Option<silvex_metal_proto::TextureUse> {
             texture_of(self.textures.get(index as usize)?.load(Relaxed))
         }
 
@@ -3060,7 +3060,7 @@ pub(crate) mod mirror {
     fn entry(
         view: &View,
         asked: &mut Option<super::textures::Ask>,
-        texture: &mut Option<winmac_metal_proto::TextureUse>,
+        texture: &mut Option<silvex_metal_proto::TextureUse>,
     ) -> Option<[u64; 3]> {
         let unordered_view = matches!(view, View::Unordered(..) | View::Placed(true, ..));
         let buffer = |at: u64, len: u64| match super::resolve(at as usize, len.max(1) as usize) {
@@ -3099,7 +3099,7 @@ pub(crate) mod mirror {
             let mut entry = buffer(start, bytes)?;
             if let Some(format) = typed {
                 // The converter's typed-buffer bit: raw reads have the
-                // address. With `WINMAC_METAL_TYPED=1` a texture buffer
+                // address. With `SVX_METAL_TYPED=1` a texture buffer
                 // view gives format reads (`textures::buffer_view`); without
                 // one `textureViewID` stays 0 and `Mirror::written` says the
                 // slot is not done.
@@ -3107,7 +3107,7 @@ pub(crate) mod mirror {
                 VIEWS_TYPED.fetch_add(1, Relaxed);
                 match super::textures::ask_buffer_view(start, bytes, format) {
                     super::textures::Asked::Served(resource, misalign) => {
-                        entry = winmac_metal_proto::texel::entry(
+                        entry = silvex_metal_proto::texel::entry(
                             entry[0],
                             resource,
                             misalign,
@@ -3345,7 +3345,7 @@ pub(crate) mod mirror {
         )
     }
 
-    /// Texture views (`WINMAC_METAL_TEXTURES=1`): not written, by
+    /// Texture views (`SVX_METAL_TEXTURES=1`): not written, by
     /// [`TextureWhy`]; then written with the bridge texture itself, and
     /// with a texture view of it.
     static TEXTURE_VIEWS: [AtomicU64; TextureWhy::KINDS + 2] =
@@ -3411,7 +3411,7 @@ pub(crate) mod mirror {
 
     /// The mips and slices a texture of description `t` has, in Metal's
     /// terms (3D textures have one slice).
-    pub(crate) fn extent(t: &winmac_metal_proto::TextureDesc) -> (u32, u32) {
+    pub(crate) fn extent(t: &silvex_metal_proto::TextureDesc) -> (u32, u32) {
         let mips = if t.mips == 0 {
             32 - t.width.max(t.height).max(1).leading_zeros()
         } else {
@@ -3430,7 +3430,7 @@ pub(crate) mod mirror {
     pub(crate) fn view_shape(
         d: &[u32; 10],
         unordered: bool,
-        t: &winmac_metal_proto::TextureDesc,
+        t: &silvex_metal_proto::TextureDesc,
     ) -> Result<Shape, TextureWhy> {
         use TextureWhy::*;
         let (total_mips, total_slices) = extent(t);
@@ -3514,7 +3514,7 @@ pub(crate) mod mirror {
 
     /// Whether `s` shows all of a texture of description `t` as it is: its
     /// own `MTLTextureType` `mtl_type`, every mip, every slice.
-    pub(crate) fn whole(s: &Shape, t: &winmac_metal_proto::TextureDesc, mtl_type: u32) -> bool {
+    pub(crate) fn whole(s: &Shape, t: &silvex_metal_proto::TextureDesc, mtl_type: u32) -> bool {
         let (mips, slices) = extent(t);
         s.texture_type == mtl_type
             && s.first_mip == 0
@@ -3536,7 +3536,7 @@ pub(crate) mod mirror {
         native: Option<&super::textures::Native>,
         d: &[u32; 10],
         unordered: bool,
-        texture: &mut Option<winmac_metal_proto::TextureUse>,
+        texture: &mut Option<silvex_metal_proto::TextureUse>,
     ) -> Option<[u64; 3]> {
         let entry = (|| -> Result<([u64; 3], usize, u32), TextureWhy> {
             let n = native.ok_or(TextureWhy::NoBridge)?;
@@ -3553,7 +3553,7 @@ pub(crate) mod mirror {
         };
         TEXTURE_VIEWS[k].fetch_add(1, Relaxed);
         let (entry, id) = entry.ok().map(|(e, _, id)| (e, id))?;
-        *texture = Some(winmac_metal_proto::TextureUse { texture: id, write: unordered });
+        *texture = Some(silvex_metal_proto::TextureUse { texture: id, write: unordered });
         Some(entry)
     }
 
@@ -3567,8 +3567,8 @@ pub(crate) mod mirror {
     mod tests {
         use super::NativeSlots;
         use super::{Shape, TextureWhy, static_sampler, texture_of, texture_word, view_shape, whole};
-        use winmac_metal_proto::TextureUse;
-        use winmac_metal_proto::TextureDesc;
+        use silvex_metal_proto::TextureUse;
+        use silvex_metal_proto::TextureDesc;
         use windows::Win32::Graphics::Direct3D12::*;
         use windows::Win32::Graphics::Dxgi::Common::*;
 
@@ -3954,7 +3954,7 @@ fn resolve_now(at: usize, len: usize) -> Option<u64> {
 }
 
 /// The top-level argument buffer of each draw and dispatch, filled beside
-/// the D3D12 path (`WINMAC_METAL_ARGS=1`; docs/metal/RENDER_PATH.md step 2,
+/// the D3D12 path (`SVX_METAL_ARGS=1`; docs/metal/RENDER_PATH.md step 2,
 /// BINDING_SYNC.md §5). Each bind that `draw.rs` makes for the host list
 /// also lays its root arguments out as Metal Shader Converter's top-level
 /// argument buffer (constants first, 4-byte aligned, then 8 bytes per root
@@ -3968,20 +3968,20 @@ pub(crate) mod args {
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
-    pub(crate) use winmac_metal_proto::TopLevel;
+    pub(crate) use silvex_metal_proto::TopLevel;
     use windows::Win32::Graphics::Direct3D12::{
         D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS, D3D12_ROOT_PARAMETER1,
     };
 
-    /// Whether argument buffers are filled (`WINMAC_METAL_ARGS=1`, bridge on).
+    /// Whether argument buffers are filled (`SVX_METAL_ARGS=1`, bridge on).
     pub(crate) fn enabled() -> bool {
         static ON: OnceLock<bool> = OnceLock::new();
-        *ON.get_or_init(|| super::on() && crate::switch::on("WINMAC_METAL_ARGS"))
+        *ON.get_or_init(|| super::on() && crate::switch::on("SVX_METAL_ARGS"))
     }
 
     /// The top-level argument buffer of the host root signature `params`,
     /// with or without static samplers (Metal Shader Converter's layout,
-    /// `winmac_metal_proto::TopLevel`, checked against the converter).
+    /// `silvex_metal_proto::TopLevel`, checked against the converter).
     pub(crate) fn layout(params: &[D3D12_ROOT_PARAMETER1], static_samplers: bool) -> TopLevel {
         TopLevel::new(
             params.iter().map(|p| {
@@ -4450,7 +4450,7 @@ pub(crate) mod args {
             return None;
         }
         let answer = Box::new(0u64);
-        let record = winmac_metal_proto::Record::make_samplers(
+        let record = silvex_metal_proto::Record::make_samplers(
             &descs,
             (pool.base + *used) as u64,
             &*answer as *const u64 as u64,
@@ -4499,7 +4499,7 @@ pub(crate) mod args {
         // wait times out.
         let answer: &'static mut u64 = Box::leak(Box::new(0));
         let at = pool.base + *used;
-        let record = winmac_metal_proto::Record::make_samplers(&[desc], at as u64, std::ptr::from_mut(answer) as u64);
+        let record = silvex_metal_proto::Record::make_samplers(&[desc], at as u64, std::ptr::from_mut(answer) as u64);
         let waited = super::push_and_wait(&record);
         if !waited {
             SILENT.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -4534,11 +4534,11 @@ pub(crate) mod args {
 
     /// Room for `bytes` of clamped indirect records in the ring (zeroed),
     /// as the native encoder's scratch.
-    pub(crate) fn scratch(bytes: u64) -> Option<winmac_metal_proto::native::Scratch> {
+    pub(crate) fn scratch(bytes: u64) -> Option<silvex_metal_proto::native::Scratch> {
         let r = Ring::get()?;
         let len = (bytes as usize).next_multiple_of(16).max(16);
         let at = r.put(&vec![0; len + 16]).next_multiple_of(16);
-        Some(winmac_metal_proto::native::Scratch {
+        Some(silvex_metal_proto::native::Scratch {
             buffer: r.buffer,
             offset: r.offset + at as u64,
             len: len as u64,
@@ -4648,7 +4648,7 @@ pub(crate) mod args {
         /// The smoke test's measured layout (BINDING_SYNC §5): 4 dwords of
         /// constants, then two root views at 16 and 24, 32 bytes in all;
         /// static samplers add the table pointer after them (the converter's
-        /// own offsets, `winmac-metal-host`'s `layout_check`).
+        /// own offsets, `silvex-metal-host`'s `layout_check`).
         #[test]
         fn layout_follows_the_converters_rule() {
             let params = [
@@ -4880,9 +4880,9 @@ mod pass_plan_tests {
     }
 }
 
-/// The shadow compare (native copy, step 2, `WINMAC_METAL_SHADOW=1` with
-/// `WINMAC_METAL_NATIVE_EXEC=1`): for one sampled submission in
-/// `WINMAC_METAL_SHADOW_EVERY` (200) that the title waits for, the
+/// The shadow compare (native copy, step 2, `SVX_METAL_SHADOW=1` with
+/// `SVX_METAL_NATIVE_EXEC=1`): for one sampled submission in
+/// `SVX_METAL_SHADOW_EVERY` (200) that the title waits for, the
 /// native copy runs from the same memory as D3D12 did and its result is
 /// compared with D3D12's, word for word. The title is left with D3D12's
 /// result.
@@ -4896,20 +4896,20 @@ mod pass_plan_tests {
 /// (and show as a difference): hence rare, waited-only and off by default.
 pub(crate) mod compare {
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-    use winmac_metal_proto::Record;
+    use silvex_metal_proto::Record;
 
     /// Bytes a sample may save at most.
     const MOST: usize = 16 << 20;
 
     pub(crate) fn on() -> bool {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| super::recorder::exec_on() && crate::switch::on("WINMAC_METAL_SHADOW"))
+        *ON.get_or_init(|| super::recorder::exec_on() && crate::switch::on("SVX_METAL_SHADOW"))
     }
 
     fn every() -> u64 {
         static N: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
         *N.get_or_init(|| {
-            std::env::var("WINMAC_METAL_SHADOW_EVERY")
+            std::env::var("SVX_METAL_SHADOW_EVERY")
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .filter(|&n| n > 0)
@@ -5152,7 +5152,7 @@ pub(crate) mod compare {
         let word = unsafe { &*(at as *const std::sync::atomic::AtomicU64) };
         let old = word.load(Relaxed);
         let push = |s: &mut std::sync::MutexGuard<'_, super::State>, buffer: u32, offset: u64, value: u64| {
-            s.client.push(&Record::write_values(&[winmac_metal_proto::ValueWrite { buffer, bytes: 8, offset, value }]));
+            s.client.push(&Record::write_values(&[silvex_metal_proto::ValueWrite { buffer, bytes: 8, offset, value }]));
             let f = s.client.commit();
             let _ = s.client.wait(f, super::WAIT);
             word.load(Relaxed)

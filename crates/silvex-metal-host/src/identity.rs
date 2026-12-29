@@ -1,4 +1,4 @@
-//! Texture identity (`WINMAC_METAL_TEXTURES=1`):
+//! Texture identity (`SVX_METAL_TEXTURES=1`):
 //! which `MTLTexture` D3DMetal makes for each host texture, kept as a
 //! bridge texture.
 //!
@@ -10,7 +10,7 @@
 //! matches that description, belongs to that key: it is kept here under
 //! the key as a bridge texture id ([`texture`]), and its `gpuResourceID`
 //! goes back through the header for the PE side's descriptors, until the PE
-//! side's [`Cmd::ForgetTexture`](winmac_metal_proto::Cmd::ForgetTexture)
+//! side's [`Cmd::ForgetTexture`](silvex_metal_proto::Cmd::ForgetTexture)
 //! when the host texture goes. A census line counts keys with exactly one
 //! matching texture, with several, with only textures that do not match,
 //! windows that got none, and textures made outside any window.
@@ -24,7 +24,7 @@ use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_metal::MTLTexture;
-use winmac_metal_proto::{Shared, TextureDesc};
+use silvex_metal_proto::{Shared, TextureDesc};
 
 type Texture = Retained<ProtocolObject<dyn MTLTexture>>;
 
@@ -89,7 +89,7 @@ pub fn slices_of(texture_type: usize, array: usize) -> usize {
 /// Makes bridge texture `v.view`, a view of `base`, bridge texture
 /// `v.texture` (found by the caller: a kept title texture, or one of the
 /// bridge's own), in its own pixel format; its `gpuResourceID`, 0 if refused.
-pub fn make_view(base: Option<Texture>, v: &winmac_metal_proto::TextureView) -> u64 {
+pub fn make_view(base: Option<Texture>, v: &silvex_metal_proto::TextureView) -> u64 {
     use objc2_foundation::NSRange;
     use objc2_metal::MTLTextureType;
     let made = (|| {
@@ -122,7 +122,7 @@ pub fn make_view(base: Option<Texture>, v: &winmac_metal_proto::TextureView) -> 
     let Some(view) = made else {
         if VIEWS[1].fetch_add(1, Relaxed) < 10 {
             eprintln!(
-                "winmac-metal: texture view refused: {v:?} of {:?}",
+                "silvex-metal: texture view refused: {v:?} of {:?}",
                 base.map(|t| (
                     t.textureType().0,
                     t.mipmapLevelCount(),
@@ -208,7 +208,7 @@ const MAX_TEXEL_WIDTH: u64 = 1 << 28;
 /// Makes bridge texture `view`, a texture buffer view of `buffer` (the
 /// NoCopy buffer of bridge buffer `id`) in `DXGI_FORMAT` `format` showing
 /// `elements` elements from byte `offset`, folded to the device's alignment
-/// ([`winmac_metal_proto::texel::fold`]). The view's `gpuResourceID` and
+/// ([`silvex_metal_proto::texel::fold`]). The view's `gpuResourceID` and
 /// its gap in elements; `(0, 0)` if refused.
 pub fn make_buffer_view(
     device: &ProtocolObject<dyn objc2_metal::MTLDevice>,
@@ -223,7 +223,7 @@ pub fn make_buffer_view(
         MTLBuffer, MTLDevice, MTLPixelFormat, MTLResourceOptions, MTLTextureDescriptor,
         MTLTextureUsage,
     };
-    use winmac_metal_proto::texel;
+    use silvex_metal_proto::texel;
     let made = (|| {
         let f = texel::format(format)?;
         let pixel = MTLPixelFormat(f.metal as usize);
@@ -257,7 +257,7 @@ pub fn make_buffer_view(
     let Some((texture, misalign)) = made else {
         if BUFFER_MADE[1].fetch_add(1, Relaxed) < 10 {
             eprintln!(
-                "winmac-metal: texture buffer view refused: buffer {id} format {format} {elements} elements at {offset:#x}"
+                "silvex-metal: texture buffer view refused: buffer {id} format {format} {elements} elements at {offset:#x}"
             );
         }
         return (0, 0);
@@ -290,7 +290,7 @@ pub fn forget_buffer_views(id: u32) {
 /// Whether the probe is on.
 pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("WINMAC_METAL_TEXTURES").is_ok_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var("SVX_METAL_TEXTURES").is_ok_and(|v| v == "1"))
 }
 
 /// The shared memory's base, once the ring is served (0 before).
@@ -362,9 +362,9 @@ pub fn serve(shared: &Shared) {
         return;
     }
     BASE.store(shared.base() as usize, Relaxed);
-    eprintln!("winmac-metal: texture identity probe on");
+    eprintln!("silvex-metal: texture identity probe on");
     let _ = std::thread::Builder::new()
-        .name("winmac-metal-identity".into())
+        .name("silvex-metal-identity".into())
         .spawn(|| {
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(10));
@@ -434,7 +434,7 @@ pub fn made(kind: usize, descriptor: *mut c_void, texture: *mut c_void) {
         entry.1 += 1;
         if c.logged < 20 {
             c.logged += 1;
-            eprintln!("winmac-metal: texture identity: in window {key}, {d:?} but made {m:?}");
+            eprintln!("silvex-metal: texture identity: in window {key}, {d:?} but made {m:?}");
         }
     }
 }
@@ -459,7 +459,7 @@ fn report() {
         .map(|((dxgi, mtl), n)| format!("{dxgi}->{mtl}: {n}"))
         .collect();
     eprintln!(
-        "winmac-metal: texture identity: {} made; windows with textures {}: one matching {one}, several matching {several}, only mismatches {wrong}; windows that got none {} (up to the last that got one); outside windows (device, heap+offset, heap, buffer) {:?}, before the ring {}; bridge textures kept {}, let go {}, held {}; views made {}, refused {}; formats (DXGI->Metal) {}",
+        "silvex-metal: texture identity: {} made; windows with textures {}: one matching {one}, several matching {several}, only mismatches {wrong}; windows that got none {} (up to the last that got one); outside windows (device, heap+offset, heap, buffer) {:?}, before the ring {}; bridge textures kept {}, let go {}, held {}; views made {}, refused {}; formats (DXGI->Metal) {}",
         MADE.load(Relaxed),
         c.keys.len(),
         c.highest.saturating_sub(c.keys.len() as u64),
@@ -479,7 +479,7 @@ fn report() {
     if let Some(line) = crate::residency::report() {
         let (own, views, bytes) = resident_stats();
         eprintln!(
-            "winmac-metal: {line}; of the kept: {own} textures of their own ({} MiB), {views} views",
+            "silvex-metal: {line}; of the kept: {own} textures of their own ({} MiB), {views} views",
             bytes >> 20
         );
     }
@@ -620,7 +620,7 @@ mod tests {
     }
 
     /// A shader reading a folded texture buffer view as the typed gap says
-    /// (`WINMAC_METAL_TYPED_FOLD=1`: the element index plus the gap, the
+    /// (`SVX_METAL_TYPED_FOLD=1`: the element index plus the gap, the
     /// size minus it) gets the elements the title's view names, in 4-, 2-
     /// and 1-byte formats, at offsets on and off the 16-byte grid; and the
     /// index alone reads `gap` elements early (what the converter's output
@@ -710,7 +710,7 @@ mod tests {
     #[test]
     fn typed_formats_are_metal_formats() {
         use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice, MTLPixelFormat, MTLResourceOptions};
-        use winmac_metal_proto::texel;
+        use silvex_metal_proto::texel;
         assert_eq!(texel::format(2).unwrap().metal as usize, MTLPixelFormat::RGBA32Float.0);
         assert_eq!(texel::format(41).unwrap().metal as usize, MTLPixelFormat::R32Float.0);
         assert_eq!(texel::format(26).unwrap().metal as usize, MTLPixelFormat::RG11B10Float.0);

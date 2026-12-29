@@ -21,14 +21,14 @@
 //! alone would refuse loads without telling the fit what to thin, hence the
 //! categories, each lowered in the pool's ratio.
 //!
-//! `WINMAC_STREAM_BUDGET=<MB>` asks for a pool budget. Only lower: one at
+//! `SVX_STREAM_BUDGET=<MB>` asks for a pool budget. Only lower: one at
 //! or above the title's leaves the title's. A budget is a multiple of
 //! 64 KiB, as the title counts its use. The pager's own arguments are left
 //! as the title gave them, so its windows and pool are the console's size
 //! and only what is handed out of them is less. Too low and textures load
 //! and drop in turn.
 //!
-//! `WINMAC_STREAM_POOL=1`, with a budget asked for: the pager's init is
+//! `SVX_STREAM_POOL=1`, with a budget asked for: the pager's init is
 //! also given the lowered size, as the title itself would have given it had
 //! its constant been the lower one (`xmem_pager_init(4 * pool, pool)`:
 //! [`pager_arguments`]). The pager then makes its pool's physical pages and
@@ -43,9 +43,9 @@
 //! (docs/asset-policy.md).
 
 /// The switch.
-pub const SWITCH: &str = "WINMAC_STREAM_BUDGET";
+pub const SWITCH: &str = "SVX_STREAM_BUDGET";
 /// The switch for the pager's pool made for the lowered budget.
-pub const POOL_SWITCH: &str = "WINMAC_STREAM_POOL";
+pub const POOL_SWITCH: &str = "SVX_STREAM_POOL";
 
 /// The title's streaming categories, each with a budget of its own.
 pub const CATEGORIES: usize = 10;
@@ -157,7 +157,7 @@ mod hook {
     pub(super) static CATEGORY_BUDGETS: AtomicU32 = AtomicU32::new(0);
     pub(super) static ASKED: AtomicU64 = AtomicU64::new(0);
     /// Whether the pager's pool is made for the lowered budget
-    /// (`WINMAC_STREAM_POOL`).
+    /// (`SVX_STREAM_POOL`).
     pub(super) static SMALLER_POOL: AtomicBool = AtomicBool::new(false);
 
     /// Lowers the title's budgets in the image at `base`; says what it did.
@@ -175,7 +175,7 @@ mod hook {
             tracing::warn!(
                 asked_mb = asked >> 20,
                 title_mb = own >> 20,
-                "streamed memory: the budget asked for (WINMAC_STREAM_BUDGET) is not below the title's, which stays"
+                "streamed memory: the budget asked for (SVX_STREAM_BUDGET) is not below the title's, which stays"
             );
             return None;
         };
@@ -188,7 +188,7 @@ mod hook {
         }
         let mb = |budgets: &[u64]| budgets.iter().map(|c| format!("{:.1}", *c as f64 / 1048576.0)).collect::<Vec<_>>().join(", ");
         tracing::info!(
-            "streamed memory: the title's pool budget lowered from {} MB to {} MB (WINMAC_STREAM_BUDGET), its category budgets from {} MB to {} MB",
+            "streamed memory: the title's pool budget lowered from {} MB to {} MB (SVX_STREAM_BUDGET), its category budgets from {} MB to {} MB",
             own >> 20,
             new >> 20,
             mb(&categories),
@@ -199,7 +199,7 @@ mod hook {
 
     /// In place of `xmem_pager_init(window_size, pool_size)`: the budgets
     /// lowered, then the title's own, with the arguments it was given, or
-    /// with `WINMAC_STREAM_POOL` those it would have given for the lowered
+    /// with `SVX_STREAM_POOL` those it would have given for the lowered
     /// budget ([`pager_arguments`]).
     pub(super) extern "system" fn pager_init(window_size: u64, pool_size: u64) -> u8 {
         let lowered = lower(BASE.load(Ordering::Relaxed), ASKED.load(Ordering::Relaxed));
@@ -209,7 +209,7 @@ mod hook {
                 Some(smaller) => {
                     tracing::info!(
                         "streamed memory: the pager's init is given a pool of {} MB and a window of {} MB where the title \
-                         gave {} MB and {} MB (WINMAC_STREAM_POOL)",
+                         gave {} MB and {} MB (SVX_STREAM_POOL)",
                         smaller.1 >> 20,
                         smaller.0 >> 20,
                         pool_size >> 20,
@@ -221,7 +221,7 @@ mod hook {
                     pool_mb = pool_size >> 20,
                     window_mb = window_size >> 20,
                     lowered = lowered.is_some(),
-                    "streamed memory: the pager's pool stays as the title asked for it (WINMAC_STREAM_POOL): no budget was \
+                    "streamed memory: the pager's pool stays as the title asked for it (SVX_STREAM_POOL): no budget was \
                      lowered, or the init's arguments are not the budget and a whole multiple of it"
                 ),
             }
@@ -234,7 +234,7 @@ mod hook {
                 made,
                 pool_mb = arguments.1 >> 20,
                 window_mb = arguments.0 >> 20,
-                "streamed memory: the title's pager init returned (WINMAC_STREAM_POOL; 0: it made nothing, the windows \
+                "streamed memory: the title's pager init returned (SVX_STREAM_POOL; 0: it made nothing, the windows \
                  were set already or it could not reserve)"
             );
         }
@@ -245,7 +245,7 @@ mod hook {
 /// Makes the title in the image mapped at `base` lower its streaming
 /// budgets, where `table` names them, to a pool budget of `asked` bytes
 /// when its graphics init has set them; with `smaller_pool` its pager's
-/// pool and windows are made for that budget too (`WINMAC_STREAM_POOL`).
+/// pool and windows are made for that budget too (`SVX_STREAM_POOL`).
 /// Before any title thread runs. Says why if it does not.
 #[cfg(windows)]
 pub fn patch(base: u64, asked: u64, smaller_pool: bool, table: &Table) -> Result<(), String> {

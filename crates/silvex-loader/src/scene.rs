@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Benchmark scenes: a route that a file describes and the engine plays, the same way every time.
 //!
-//! `WINMAC_BENCHMARK=1 WINMAC_SCENE=<file>` plays one. The file (docs/scenes.md) holds only numbers: where to start, the
+//! `SVX_BENCHMARK=1 SVX_SCENE=<file>` plays one. The file (docs/scenes.md) holds only numbers: where to start, the
 //! clock and the weather, a path on foot, a vehicle, and a drive as timed points. None is part of this repository. This
 //! module reads and checks a scene on any system; `player` plays it, on the title's own script calls.
 mod json;
@@ -164,7 +164,7 @@ impl Scene {
         }
         let v = json::parse(file)?;
         if v.get("format").and_then(Value::number) != Some(1.) {
-            return Err("this WinMac reads scene format 1".into());
+            return Err("this Silvex reads scene format 1".into());
         }
         let object = |what: &str| v.get(what).ok_or_else(|| format!("{what} is missing"));
         let id = text(&v, "id", 40)?;
@@ -363,15 +363,15 @@ pub fn distance(a: Place, b: Place) -> f32 {
 
 /// Whether this launch is to play a scene.
 pub fn wanted() -> bool {
-    std::env::var("WINMAC_BENCHMARK").as_deref() == Ok("1") && std::env::var_os("WINMAC_SCENE").is_some_and(|v| !v.is_empty())
+    std::env::var("SVX_BENCHMARK").as_deref() == Ok("1") && std::env::var_os("SVX_SCENE").is_some_and(|v| !v.is_empty())
 }
 
-/// The scene `WINMAC_SCENE` names, read once.
+/// The scene `SVX_SCENE` names, read once.
 pub fn scene() -> Result<&'static Scene, &'static str> {
     static SCENE: OnceLock<Result<Scene, String>> = OnceLock::new();
     SCENE
         .get_or_init(|| {
-            let path = std::env::var("WINMAC_SCENE").map_err(|_| "WINMAC_SCENE names no file".to_owned())?;
+            let path = std::env::var("SVX_SCENE").map_err(|_| "SVX_SCENE names no file".to_owned())?;
             let size = std::fs::metadata(&path).map_err(|e| format!("cannot read the scene file: {e}"))?.len();
             if size > MAX_FILE as u64 {
                 return Err(format!("a scene file has at most {MAX_FILE} bytes"));

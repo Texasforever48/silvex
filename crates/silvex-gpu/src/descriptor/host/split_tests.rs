@@ -1,5 +1,5 @@
 //! mac: tests of a host heap whose slots have locks of their own
-//! (`WINMAC_HEAP_LOCKS=1`, `crate::descriptor::slots`), on the host GPU.
+//! (`SVX_HEAP_LOCKS=1`, `crate::descriptor::slots`), on the host GPU.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -198,7 +198,7 @@ fn slots_made_by_several_threads_show_what_one_thread_makes() {
     drop((split, one));
 }
 
-/// A pass made on several threads (`WINMAC_HEAP_SYNC_THREADS`,
+/// A pass made on several threads (`SVX_HEAP_SYNC_THREADS`,
 /// `HostHeap::sync_wide`) leaves every slot as the pass alone leaves it,
 /// pass after pass as the title rewrites its records; and the host is
 /// content. Says how long the passes took each way (`--nocapture`).
@@ -268,7 +268,7 @@ fn a_pass_made_on_several_threads_shows_what_the_pass_alone_makes() {
 /// takes to make a buffer view in a descriptor heap, alone and from several
 /// threads at once, in one shader-visible heap and in a heap per thread,
 /// and how long to copy a made view instead. It says whether making a heap
-/// sync's slots side by side (`WINMAC_HEAP_SYNC_THREADS`) can gain on
+/// sync's slots side by side (`SVX_HEAP_SYNC_THREADS`) can gain on
 /// this host, and what copying would cost.
 #[test]
 fn how_long_the_host_takes_to_make_and_to_copy_views() {

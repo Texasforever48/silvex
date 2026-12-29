@@ -1,7 +1,7 @@
 //! A stand-in for the indirect light the title traces rays for, estimated
 //! from the frame itself. On with
-//! `WINMAC_AMBIENT=estimate` (or `estimate:<share>`), beside the constant
-//! stand-in of `crate::ambient` (`WINMAC_AMBIENT=1`), which it leaves as it
+//! `SVX_AMBIENT=estimate` (or `estimate:<share>`), beside the constant
+//! stand-in of `crate::ambient` (`SVX_AMBIENT=1`), which it leaves as it
 //! is; off, nothing here runs.
 //!
 //! The constant stand-in gives every point of the picture one light: far
@@ -25,14 +25,14 @@
 //!   those at its own depth first, turned by its normal, a fifth of it the
 //!   slow mean, darker in creases ([`raise`]).
 //!
-//! - With `WINMAC_AMBIENT_AIR=<multiple>` (off
+//! - With `SVX_AMBIENT_AIR=<multiple>` (off
 //!   by default), right after the program that adds the lamps' light to
 //!   what the air scatters,
 //!   that volume is bounded by a multiple of the light around ([`air`]):
 //!   without rays the air of a room is lit by the sky's light, a brown veil
 //!   at sunset.
 //!
-//! - `WINMAC_AMBIENT_SETTLE=<ms>[,<jump>[,<fresh s>]]` (unset: 250,3):
+//! - `SVX_AMBIENT_SETTLE=<ms>[,<jump>[,<fresh s>]]` (unset: 250,3):
 //!   the slow mean follows by a
 //!   time constant, not by 0.04 a frame (`0`; 25 frames: 8 s at this line's
 //!   3 frames a second), and takes a change by more than the jump factor
@@ -44,7 +44,7 @@
 //! shortcut: stands in for the title's traced probes; gone once rays run.
 //!
 //! Notes:
-//! - The mode is chosen by `WINMAC_AMBIENT=estimate[:<share>]`.
+//! - The mode is chosen by `SVX_AMBIENT=estimate[:<share>]`.
 //! - The root signatures are built in code, and the shader keeps to what
 //!   Wine's compiler takes (`crate::ambient_estimate_set::SOURCE`).
 //! - The passes have a view heap of their own, made with other threads'
@@ -58,22 +58,22 @@
 //! - An image is taken if a view of the format wanted can be made of its
 //!   host texture (one host texture per texture memory, castable).
 //! - What the title's resolve left is replaced unless
-//!   `WINMAC_AMBIENT_LEFT` says how much of it counts.
+//!   `SVX_AMBIENT_LEFT` says how much of it counts.
 //! - Without a depth image of the light's size the slow mean alone is
 //!   written.
 //! - The four numbers of a texel's light (the slow mean's
 //!   part, the normal's turn, the least and the most) can be set
-//!   (`WINMAC_AMBIENT_MIX`).
+//!   (`SVX_AMBIENT_MIX`).
 //! - No texel gets less than a floor: a share of the constant stand-in's
-//!   light (`WINMAC_AMBIENT_FLOOR`, 0.3; `set::floor`), worked out once a
+//!   light (`SVX_AMBIENT_FLOOR`, 0.3; `set::floor`), worked out once a
 //!   frame from the sky dome at the keeping. Where little light is on
 //!   screen the estimate has nothing to spread (a room lit only by its own
 //!   bounce settles at black); the title's own resolve under
 //!   it there leaves nothing on this line.
 //! - Reflections are held to a part of the light around, as the constant
 //!   stand-in holds them to a part of its level ([`hold`],
-//!   `WINMAC_AMBIENT_REFLECT`; `0` leaves them alone).
-//!   `WINMAC_AMBIENT_REFLECT_FLOOR` (off unless set) also holds them to
+//!   `SVX_AMBIENT_REFLECT`; `0` leaves them alone).
+//!   `SVX_AMBIENT_REFLECT_FLOOR` (off unless set) also holds them to
 //!   no less than a part of it, for metal, whose light comes all from them.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -96,11 +96,11 @@ fn var(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-/// The share of the estimate asked for (`WINMAC_AMBIENT=estimate` or
+/// The share of the estimate asked for (`SVX_AMBIENT=estimate` or
 /// `estimate:<share>`), if the estimate is. Read once.
 fn share() -> Option<f32> {
     static SHARE: OnceLock<Option<f32>> = OnceLock::new();
-    *SHARE.get_or_init(|| set::share(var("WINMAC_AMBIENT").as_deref()))
+    *SHARE.get_or_init(|| set::share(var("SVX_AMBIENT").as_deref()))
 }
 
 /// Whether the stand-in is the estimate.
@@ -125,32 +125,32 @@ pub(crate) fn role_of(container: &[u8]) -> u8 {
 }
 
 /// The creases' shade, as the constant stand-in's
-/// (`WINMAC_AMBIENT_SHADE=s,r,n,t`).
+/// (`SVX_AMBIENT_SHADE=s,r,n,t`).
 fn shade() -> [f32; 4] {
     static SET: OnceLock<[f32; 4]> = OnceLock::new();
-    *SET.get_or_init(|| crate::ambient_set::shade(var("WINMAC_AMBIENT_SHADE").as_deref()))
+    *SET.get_or_init(|| crate::ambient_set::shade(var("SVX_AMBIENT_SHADE").as_deref()))
 }
 
 /// How much of what the title's resolve left counts
-/// (`WINMAC_AMBIENT_LEFT`, `set::left`).
+/// (`SVX_AMBIENT_LEFT`, `set::left`).
 fn left() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
-    *SET.get_or_init(|| set::left(var("WINMAC_AMBIENT_LEFT").as_deref()))
+    *SET.get_or_init(|| set::left(var("SVX_AMBIENT_LEFT").as_deref()))
 }
 
 /// The most the air scatters, as a multiple of the light around
-/// (`WINMAC_AMBIENT_AIR`, `set::air`; 0: what the title has).
+/// (`SVX_AMBIENT_AIR`, `set::air`; 0: what the title has).
 fn air_bound() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
-    *SET.get_or_init(|| set::air(var("WINMAC_AMBIENT_AIR").as_deref()))
+    *SET.get_or_init(|| set::air(var("SVX_AMBIENT_AIR").as_deref()))
 }
 
 /// How the slow mean of the light around settles
-/// (`WINMAC_AMBIENT_SETTLE`, `set::settle`; by the clock unless it says
+/// (`SVX_AMBIENT_SETTLE`, `set::settle`; by the clock unless it says
 /// 0: then `None`, 0.04 of the way a frame).
 fn settle() -> Option<set::Settle> {
     static SET: OnceLock<Option<set::Settle>> = OnceLock::new();
-    *SET.get_or_init(|| set::settle(var("WINMAC_AMBIENT_SETTLE").as_deref()))
+    *SET.get_or_init(|| set::settle(var("SVX_AMBIENT_SETTLE").as_deref()))
 }
 
 /// The milliseconds this keeping counts for (`set::frame_ms` of the time
@@ -163,7 +163,7 @@ fn frame_ms() -> f32 {
 }
 
 /// The most a reflection may hold, as a part of the light around: the
-/// constant stand-in's `WINMAC_AMBIENT_REFLECT=<part>` (0.5 by default; 0
+/// constant stand-in's `SVX_AMBIENT_REFLECT=<part>` (0.5 by default; 0
 /// leaves the title's reflections alone).
 ///
 /// Without rays the reflections are the sky's, unoccluded, wherever a
@@ -171,36 +171,36 @@ fn frame_ms() -> f32 {
 /// diffuse light is stood in for.
 fn reflect_part() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
-    *SET.get_or_init(|| crate::ambient_set::keep(var("WINMAC_AMBIENT_REFLECT").as_deref()))
+    *SET.get_or_init(|| crate::ambient_set::keep(var("SVX_AMBIENT_REFLECT").as_deref()))
 }
 
 /// The least a reflection holds, as a part of the light around
-/// (`WINMAC_AMBIENT_REFLECT_FLOOR`, `set::reflect_floor`; 0, the default:
+/// (`SVX_AMBIENT_REFLECT_FLOOR`, `set::reflect_floor`; 0, the default:
 /// none). Read once.
 fn reflect_floor() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
-    *SET.get_or_init(|| set::reflect_floor(var("WINMAC_AMBIENT_REFLECT_FLOOR").as_deref()))
+    *SET.get_or_init(|| set::reflect_floor(var("SVX_AMBIENT_REFLECT_FLOOR").as_deref()))
 }
 
-/// How a texel's light is put together (`WINMAC_AMBIENT_MIX`, `set::mix`;
+/// How a texel's light is put together (`SVX_AMBIENT_MIX`, `set::mix`;
 /// fixed numbers unless set).
 fn mix() -> [f32; 4] {
     static SET: OnceLock<[f32; 4]> = OnceLock::new();
-    *SET.get_or_init(|| set::mix(var("WINMAC_AMBIENT_MIX").as_deref()))
+    *SET.get_or_init(|| set::mix(var("SVX_AMBIENT_MIX").as_deref()))
 }
 
 /// The floor: the least any texel gets, as a share of the constant
-/// stand-in's light (`WINMAC_AMBIENT_FLOOR`, `set::floor`; 0: none).
+/// stand-in's light (`SVX_AMBIENT_FLOOR`, `set::floor`; 0: none).
 fn floor_share() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
-    *SET.get_or_init(|| set::floor(var("WINMAC_AMBIENT_FLOOR").as_deref()))
+    *SET.get_or_init(|| set::floor(var("SVX_AMBIENT_FLOOR").as_deref()))
 }
 
 /// The probe: how many frame lines each of its steps lasts
-/// (`WINMAC_AMBIENT_PROBE`, `set::probe`; `None`: no probe).
+/// (`SVX_AMBIENT_PROBE`, `set::probe`; `None`: no probe).
 fn probe() -> Option<u32> {
     static SET: OnceLock<Option<u32>> = OnceLock::new();
-    *SET.get_or_init(|| set::probe(var("WINMAC_AMBIENT_PROBE").as_deref()))
+    *SET.get_or_init(|| set::probe(var("SVX_AMBIENT_PROBE").as_deref()))
 }
 
 /// Frame lines logged so far: the probe's clock.
@@ -220,7 +220,7 @@ pub(crate) fn announce() {
     if let Some(each) = probe().filter(|_| on()) {
         tracing::info!(
             each,
-            "WINMAC_AMBIENT_PROBE: the estimate's passes are left out in turn, each step for this many \
+            "SVX_AMBIENT_PROBE: the estimate's passes are left out in turn, each step for this many \
              frame lines; the estimate's line says which step the frame line above it was measured with"
         );
     }
@@ -233,9 +233,9 @@ pub(crate) fn announce() {
             tracing::info!(
                 least = reflect_floor(),
                 held = reflect_part(),
-                "WINMAC_AMBIENT_REFLECT_FLOOR: no reflection holds less than this part of the light around \
+                "SVX_AMBIENT_REFLECT_FLOOR: no reflection holds less than this part of the light around \
                  the point seen there (the light the hold's cap is a part of); a darker one is replaced by it \
-                 (nothing while the hold is off, WINMAC_AMBIENT_REFLECT=0)"
+                 (nothing while the hold is off, SVX_AMBIENT_REFLECT=0)"
             );
         }
     }
@@ -784,7 +784,7 @@ pub(crate) fn keep(list: &HostList, radiance: This) -> bool {
 
 /// After the title's program that resolves the screen probes, in `list`:
 /// what `light` holds is replaced by the estimate (or raised to it,
-/// `WINMAC_AMBIENT_LEFT`). `depth` is the scene's depth the resolve read.
+/// `SVX_AMBIENT_LEFT`). `depth` is the scene's depth the resolve read.
 /// Whether it recorded anything (the list's heaps, compute root signature
 /// and pipeline are then ours).
 pub(crate) fn raise(list: &HostList, light: This, depth: Option<This>) -> bool {
@@ -855,7 +855,7 @@ pub(crate) fn raise(list: &HostList, light: This, depth: Option<This>) -> bool {
 
 /// After the title's program that adds the lamps' light to what the air
 /// scatters, in `list`: the volume it wrote, `scattered`, is bounded by a
-/// multiple of the light around (`WINMAC_AMBIENT_AIR`; nothing while that
+/// multiple of the light around (`SVX_AMBIENT_AIR`; nothing while that
 /// is unset). Whether it recorded anything (the list's heaps, compute root
 /// signature and pipeline are then ours).
 pub(crate) fn air(list: &HostList, scattered: This) -> bool {
@@ -906,7 +906,7 @@ pub(crate) fn air(list: &HostList, scattered: This) -> bool {
 
 /// After the title's program that writes its reflections for the last time
 /// in a frame, in `list`: those in `image` are held to a part of the light
-/// around (`WINMAC_AMBIENT_REFLECT`; nothing if that is 0). Whether it
+/// around (`SVX_AMBIENT_REFLECT`; nothing if that is 0). Whether it
 /// recorded anything (the list's heaps, compute root signature and pipeline
 /// are then ours).
 pub(crate) fn hold(list: &HostList, image: This) -> bool {
@@ -1038,7 +1038,7 @@ static METAL_RADIANCE: Mutex<Option<std::sync::Arc<crate::metal::texture::MetalT
 static METAL_DEPTH: Mutex<Option<std::sync::Arc<crate::metal::texture::MetalTexture>>> = Mutex::new(None);
 
 /// Metal equivalent of [`crate::ambient::sky_drawn`]: remembers the sky dome
-/// render target (`RGBA16_FLOAT`) for `WINMAC_AMBIENT=estimate`'s floor.
+/// render target (`RGBA16_FLOAT`) for `SVX_AMBIENT=estimate`'s floor.
 pub(crate) fn metal_sky_drawn(resource: This) {
     use crate::metal::format::mtl;
     use crate::metal::texture::kind;
@@ -1055,12 +1055,12 @@ pub(crate) fn metal_sky_drawn(resource: This) {
 /// Frames the light around was kept in, for [`noise_tick`].
 static KEPT_FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// mac: `WINMAC_AMBIENT_NOISE_MOVES=1` (off unless set): the noise that turns the shade's samples and blurs the grid of the
+/// mac: `SVX_AMBIENT_NOISE_MOVES=1` (off unless set): the noise that turns the shade's samples and blurs the grid of the
 /// light is another one in every frame, 64 in turn. Held still it stays in the picture as a pattern of dots, in rooms and
 /// around whatever stands before something, as the upscaler only blends away what changes. 0 is the still one.
 fn noise_tick() -> u32 {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let on = *ON.get_or_init(|| var("WINMAC_AMBIENT_NOISE_MOVES").is_some_and(|v| v.trim() == "1"));
+    let on = *ON.get_or_init(|| var("SVX_AMBIENT_NOISE_MOVES").is_some_and(|v| v.trim() == "1"));
     tick_of(on, KEPT_FRAMES.load(std::sync::atomic::Ordering::Relaxed))
 }
 

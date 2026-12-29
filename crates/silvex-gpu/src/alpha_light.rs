@@ -1,4 +1,4 @@
-//! mac: `WINMAC_ALPHA_LIGHT=0|<scale>` (off when unset): the ray-traced
+//! mac: `SVX_ALPHA_LIGHT=0|<scale>` (off when unset): the ray-traced
 //! alpha light volume cleared or scaled after the program that writes it
 //! last in a frame.
 //!
@@ -39,7 +39,7 @@ use crate::object::This;
 
 pub(crate) use set::VOLUME;
 
-const NAME: &str = "WINMAC_ALPHA_LIGHT";
+const NAME: &str = "SVX_ALPHA_LIGHT";
 
 /// The mode asked for, read once; `None` is off.
 pub(crate) fn mode() -> Option<set::Mode> {

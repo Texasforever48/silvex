@@ -1,8 +1,8 @@
 //! The copies of title memory into host copies at submission, made cheaper
-//! (`WINMAC_NMT_COPIES`, off by default), and
+//! (`SVX_NMT_COPIES`, off by default), and
 //! a line beside the `serial path` one that counts them.
 //!
-//! `WINMAC_NMT_COPIES`:
+//! `SVX_NMT_COPIES`:
 //!
 //! - unset, `0` or `off`: as before. The line shows the copies' thread and
 //!   wall time and bytes only.
@@ -30,7 +30,7 @@ const LOCKS: u8 = 2;
 /// Big copies in pieces.
 const WIDE: u8 = 4;
 
-/// `WINMAC_NMT_COPIES`'s rule: the parts it switches on.
+/// `SVX_NMT_COPIES`'s rule: the parts it switches on.
 fn rule(value: Option<&str>) -> u8 {
     match value.map(str::trim) {
         None | Some("" | "0" | "off") => 0,
@@ -58,11 +58,11 @@ fn mode() -> u8 {
     }
     static MODE: OnceLock<u8> = OnceLock::new();
     *MODE.get_or_init(|| {
-        let mode = rule(std::env::var("WINMAC_NMT_COPIES").ok().as_deref());
+        let mode = rule(std::env::var("SVX_NMT_COPIES").ok().as_deref());
         if mode != 0 {
             tracing::info!(
                 mode = name(mode),
-                "WINMAC_NMT_COPIES: host copies taken and copied the cheaper way (count: counted only; \
+                "SVX_NMT_COPIES: host copies taken and copied the cheaper way (count: counted only; \
                  locks: the guard lock shared where nothing changes; wide: big copies in pieces; 1: both)"
             );
         }
@@ -138,7 +138,7 @@ fn line(mode: u8, copy_ms: f64, copy_mb: f64, wall_ms: f64, n: &[u64; N], frames
     let f = |c: C| n[c as usize] as f64 / frames.max(1.0);
     let per_mb = |ms: f64| if copy_mb > 0.0 { ms / copy_mb } else { 0.0 };
     let mut out = format!(
-        "copies (WINMAC_NMT_COPIES={}): {copy_ms:.1} ms of thread time for {copy_mb:.1} MB a frame ({:.2} ms/MB), \
+        "copies (SVX_NMT_COPIES={}): {copy_ms:.1} ms of thread time for {copy_mb:.1} MB a frame ({:.2} ms/MB), \
          {wall_ms:.1} ms of it by the clock on the submitting thread ({:.2} ms/MB; this wall \
          time is what other frame lines count as copies)",
         name(mode),
@@ -261,7 +261,7 @@ pub(crate) mod tests {
         pub(crate) static MODE: std::cell::Cell<Option<u8>> = const { std::cell::Cell::new(None) };
     }
 
-    /// This thread's tests run as with `WINMAC_NMT_COPIES=value` (`None`:
+    /// This thread's tests run as with `SVX_NMT_COPIES=value` (`None`:
     /// the environment's).
     pub(crate) fn set(value: Option<&str>) {
         MODE.with(|m| m.set(value.map(|v| rule(Some(v)))));
@@ -333,13 +333,13 @@ pub(crate) mod tests {
         n[C::Big as usize] = 5;
         n[C::BigBytes as usize] = 50_000_000;
         let off = line(0, 104.0, 142.0, 40.0, &n, 5.0);
-        assert!(off.starts_with("copies (WINMAC_NMT_COPIES=off): 104.0 ms of thread time for 142.0 MB a frame (0.73 ms/MB), 40.0 ms"), "{off}");
+        assert!(off.starts_with("copies (SVX_NMT_COPIES=off): 104.0 ms of thread time for 142.0 MB a frame (0.73 ms/MB), 40.0 ms"), "{off}");
         assert!(off.contains("(0.28 ms/MB;"), "{off}");
         assert!(off.contains("takes with pages to guard 100 under the guard lock for writing, 50 under its shared side"), "{off}");
         assert!(!off.contains("waited for the lock"), "{off}");
         assert!(off.contains("copies of 8 MiB or more 1.0 (10.0 MB)"), "{off}");
         let count = line(COUNT, 104.0, 142.0, 40.0, &n, 5.0);
-        assert!(count.contains("WINMAC_NMT_COPIES=count"), "{count}");
+        assert!(count.contains("SVX_NMT_COPIES=count"), "{count}");
         assert!(count.contains("in the takes 4.0 ms waited for the lock"), "{count}");
         // No bytes: no rate, no division by zero.
         assert!(line(0, 0.0, 0.0, 0.0, &[0; N], 0.0).contains("(0.00 ms/MB)"));

@@ -1,4 +1,4 @@
-//! mac: `WINMAC_CENSUS_FAST=1` (`crate::mac_switches::census_fast`, off by
+//! mac: `SVX_CENSUS_FAST=1` (`crate::mac_switches::census_fast`, off by
 //! default): a view heap's census (`crate::bindless::Viewed`) held under its
 //! lock for less time and taken less often.
 //!
@@ -27,7 +27,7 @@
 //!    than the one a slot's entry is from is dropped ([`Tickets::newer`]).
 //!    The census so ends with what the slot was made from last, as it did
 //!    when the update went in under the slot's lock. With
-//!    `WINMAC_CENSUS_BATCH=1` a pass also holds the updates of the slots
+//!    `SVX_CENSUS_BATCH=1` a pass also holds the updates of the slots
 //!    `mirror` and `make_null` make in it ([`Hold`]).
 //!
 //! Plain std, outside the Windows-only census, so that the tests run on any
@@ -77,7 +77,7 @@ impl<S> Unordered<S> {
 
     /// What `bindless::widened_writes` finds by walking every range: the
     /// unordered ones that are not empty, as copy, start and bytes. In key
-    /// order, the order the census's B-tree form (`WINMAC_QUICK_SYNC=0`)
+    /// order, the order the census's B-tree form (`SVX_QUICK_SYNC=0`)
     /// gives too; its hash form gives the same set in no set order.
     pub(crate) fn writes(&self) -> Vec<Write<S>> {
         self.ranges
@@ -183,8 +183,8 @@ impl Tickets {
     }
 }
 
-/// mac: `WINMAC_CENSUS_BATCH=1` (`crate::mac_switches::census_batch`, only
-/// with `WINMAC_CENSUS_FAST=1`): the census updates a thread holds for the
+/// mac: `SVX_CENSUS_BATCH=1` (`crate::mac_switches::census_batch`, only
+/// with `SVX_CENSUS_FAST=1`): the census updates a thread holds for the
 /// heap sync pass it is in (`bindless::Pass`), for one census (`owner`, its
 /// address). `HostHeap::mirror` and `HostHeap::make_null` enter one update
 /// a slot under the census lock (13.7 ms a frame of lock work at the cell,

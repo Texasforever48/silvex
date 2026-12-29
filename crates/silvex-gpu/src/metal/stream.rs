@@ -57,7 +57,7 @@ pub(crate) enum Kind {
     VertexBuffers = 22,
     /// Depth-twin sync between a depth/stencil texture and its compute UAV twin.
     SyncDepth = 23,
-    /// `WINMAC_AMBIENT=estimate` compute pass (keep/mean/place/gather/raise/air/hold).
+    /// `SVX_AMBIENT=estimate` compute pass (keep/mean/place/gather/raise/air/hold).
     Ambient = 24,
     /// Clear a UAV buffer (u32 pattern) or writable texture (2D/2DArray/3D float/uint/sint).
     ClearUav = 25,
@@ -68,21 +68,21 @@ pub(crate) enum Kind {
     /// A MetalFX temporal (or spatial) upscale: colour, depth, motion, exposure, reactive mask,
     /// output, the sizes, jitter, motion-vector scale, pre-exposure and sharpness, flags.
     TemporalUpscale = 28,
-    /// `WINMAC_METAL_RT`: builds a Metal bottom-level structure ([`Stream::build_bottom`]).
+    /// `SVX_METAL_RT`: builds a Metal bottom-level structure ([`Stream::build_bottom`]).
     BuildBottom = 29,
-    /// `WINMAC_METAL_RT`: builds a Metal top-level structure of indirect instances ([`Stream::build_top`]).
+    /// `SVX_METAL_RT`: builds a Metal top-level structure of indirect instances ([`Stream::build_top`]).
     BuildTop = 30,
-    /// `WINMAC_METAL_RT_VIEW`: traces the map of a top level into the bridge's view texture ([`Stream::rt_view`]).
+    /// `SVX_METAL_RT_VIEW`: traces the map of a top level into the bridge's view texture ([`Stream::rt_view`]).
     RtView = 31,
-    /// `WINMAC_METAL_RT_DECODE`: decodes a console input format for the build that follows ([`Stream::rt_decode`]).
+    /// `SVX_METAL_RT_DECODE`: decodes a console input format for the build that follows ([`Stream::rt_decode`]).
     RtDecode = 32,
-    /// `WINMAC_METAL_RT_POSITIONS_MB`: copies a geometry's triangles' positions into the pool ([`Stream::rt_positions`]).
+    /// `SVX_METAL_RT_POSITIONS_MB`: copies a geometry's triangles' positions into the pool ([`Stream::rt_positions`]).
     RtPositions = 33,
-    /// `WINMAC_METAL_RT_COPY`: copies a Metal structure into another, compacted or not ([`Stream::rt_copy`]).
+    /// `SVX_METAL_RT_COPY`: copies a Metal structure into another, compacted or not ([`Stream::rt_copy`]).
     RtCopy = 34,
-    /// `WINMAC_METAL_RT_COMPACT`: writes a structure's compacted size into a buffer ([`Stream::rt_size`]).
+    /// `SVX_METAL_RT_COMPACT`: writes a structure's compacted size into a buffer ([`Stream::rt_size`]).
     RtSize = 35,
-    /// `WINMAC_DRAIN_BEFORE`: the command buffer is committed here; with 1, the encoding thread
+    /// `SVX_DRAIN_BEFORE`: the command buffer is committed here; with 1, the encoding thread
     /// waits until the GPU has run it ([`Stream::drain`]).
     Drain = 42,
     /// `ResolveSubresource`: a multisample texture's slice into a single-sample texture's
@@ -90,11 +90,11 @@ pub(crate) enum Kind {
     Resolve = 43,
     /// `ClearRenderTargetView` of a rectangle, drawn ([`Stream::clear_rect`]).
     ClearRect = 44,
-    /// `WINMAC_WIRE_OVERLAY`: darkens an upscaled output by a wire coverage target ([`Stream::wire_resolve`]).
+    /// `SVX_WIRE_OVERLAY`: darkens an upscaled output by a wire coverage target ([`Stream::wire_resolve`]).
     WireResolve = 45,
-    /// `WINMAC_RAIN_LAYER`: puts the layer of the raindrops over an upscaled output ([`Stream::rain_resolve`]).
+    /// `SVX_RAIN_LAYER`: puts the layer of the raindrops over an upscaled output ([`Stream::rain_resolve`]).
     RainResolve = 48,
-    /// `WINMAC_CONES_SMOOTH`: smooths the contact darkening right after its pass ([`Stream::smooth_cones`]).
+    /// `SVX_CONES_SMOOTH`: smooths the contact darkening right after its pass ([`Stream::smooth_cones`]).
     SmoothCones = 49,
 }
 
@@ -948,7 +948,7 @@ impl Stream {
         );
     }
 
-    /// `WINMAC_WIRE_OVERLAY`: darkens an upscaler's output by a wire coverage target ([`WireResolve`]).
+    /// `SVX_WIRE_OVERLAY`: darkens an upscaler's output by a wire coverage target ([`WireResolve`]).
     /// Outside a render pass.
     pub(crate) fn wire_resolve(&mut self, r: &WireResolve) {
         self.push(
@@ -969,13 +969,13 @@ impl Stream {
         );
     }
 
-    /// `WINMAC_RAIN_LAYER`: puts the layer of the raindrops over an upscaler's output ([`RainResolve`]). Outside a render pass.
+    /// `SVX_RAIN_LAYER`: puts the layer of the raindrops over an upscaler's output ([`RainResolve`]). Outside a render pass.
     pub(crate) fn rain_resolve(&mut self, r: &RainResolve) {
         let size = u64::from(r.size[0]) | u64::from(r.size[1]) << 32;
         self.push(Kind::RainResolve, &[r.layer, r.dst, size, pair(r.jitter[0], r.jitter[1]), pair(r.scale[0], r.scale[1]), pair(r.near, r.edge), r.depth_resource_id, pair(r.look[0], r.look[1])]);
     }
 
-    /// `WINMAC_CONES_SMOOTH`: smooths `cones` over neighbours whose `depth` lies on one plane with a pixel's, to
+    /// `SVX_CONES_SMOOTH`: smooths `cones` over neighbours whose `depth` lies on one plane with a pixel's, to
     /// `tolerance` of it, in twice `rounds` steps of 3 x 3; `swap`: 8 s in 16 only. Outside a render pass.
     pub(crate) fn smooth_cones(&mut self, cones: Handle, depth: Handle, size: [u32; 2], tolerance: f32, rounds: u32, swap: bool) {
         self.push(
@@ -1110,7 +1110,7 @@ impl Stream {
         self.push(Kind::SyncDepth, &[mode, src, dst, u64::from(width), u64::from(height)]);
     }
 
-    /// Dispatches one `WINMAC_AMBIENT=estimate` pass (`pass`: 0 keep, 1 mean,
+    /// Dispatches one `SVX_AMBIENT=estimate` pass (`pass`: 0 keep, 1 mean,
     /// 2 place, 3 gather, 4 raise, 5 air, 6 hold) with constants bytes copied into
     /// the stream.
     pub(crate) fn ambient(&mut self, pass: u64, uav: Handle, srv: Handle, sky: Handle, groups: [u32; 3], constants: &[u8]) {
@@ -1543,12 +1543,12 @@ mod tests {
     }
 }
 
-/// `WINMAC_BARRIER_CENSUS=1` (a diagnostic): which places of the layer put barriers into the stream, counted by
+/// `SVX_BARRIER_CENSUS=1` (a diagnostic): which places of the layer put barriers into the stream, counted by
 /// source line (and scope word, for a scoped one) and logged every 20,000 barriers.
 fn barrier_census(at: &'static std::panic::Location<'static>, scope: Option<u64>) {
     use std::sync::{Mutex, OnceLock};
     static ON: OnceLock<bool> = OnceLock::new();
-    if !*ON.get_or_init(|| crate::switch::on("WINMAC_BARRIER_CENSUS")) {
+    if !*ON.get_or_init(|| crate::switch::on("SVX_BARRIER_CENSUS")) {
         return;
     }
     static SEEN: Mutex<(u64, Vec<((&'static str, u32, u64), u64)>)> = Mutex::new((0, Vec::new()));

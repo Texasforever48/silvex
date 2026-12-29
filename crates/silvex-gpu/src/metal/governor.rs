@@ -1,4 +1,4 @@
-//! mac (`WINMAC_METAL_GOVERNOR=1`, off unless set): the Metal device's
+//! mac (`SVX_METAL_GOVERNOR=1`, off unless set): the Metal device's
 //! memory as one budget for the layer, looked at once a frame, with
 //! something done before the limit is reached.
 //!
@@ -22,10 +22,10 @@
 //!   for the regular 15-frame pass unless texture growth requests one. Their
 //!   room in the texture heaps is what the next textures take, so the heaps
 //!   do not grow for them;
-//! - the render targets `WINMAC_METAL_TARGET_EVICT` already lets go are
+//! - the render targets `SVX_METAL_TARGET_EVICT` already lets go are
 //!   looked for in the same passes, so as often;
 //! - the bridge gives every empty heap back at once, as it does above
-//!   `WINMAC_METAL_BUDGET_GB`.
+//!   `SVX_METAL_BUDGET_GB`.
 //!
 //! A texture made between two looks is counted with the use ([`growing`]),
 //! as heaps that grew would be counted: a load makes
@@ -40,20 +40,20 @@
 //! the menu says so.
 //!
 //! Nothing here moves the title's own demand: that is its stream budget
-//! (`WINMAC_STREAM_BUDGET`). Not implemented: classes of pools
+//! (`SVX_STREAM_BUDGET`). Not implemented: classes of pools
 //! and the account behind them, the kept mip textures and
 //! the placement of copies in the PC's memory, which have no counterpart
 //! on this line.
 //!
-//! `WINMAC_METAL_GOVERNOR_GB=<GiB>` names a lower budget for the run:
+//! `SVX_METAL_GOVERNOR_GB=<GiB>` names a lower budget for the run:
 //! the lower of it and the system's holds. For a
 //! run that is to behave as a Mac with less memory.
-//! `WINMAC_METAL_RESET_ROOM_MB=<MiB>` is the room a reset needs.
+//! `SVX_METAL_RESET_ROOM_MB=<MiB>` is the room a reset needs.
 //!
 //! One line a minute says the budget, the target, the use and what was let
 //! go ([`line`]). It also says how much of the use is outside the residency
 //! set: title memory wrapped and not used by GPU work yet
-//! (`WINMAC_METAL_LAZY_RESIDENCY`), and what the set leaves out. That part
+//! (`SVX_METAL_LAZY_RESIDENCY`), and what the set leaves out. That part
 //! is said and still counted: on a 16 GB M5 it was 3.1 of 11.2 GiB, so the
 //! use stood past the target for the whole session with no texture unused,
 //! which reads as a governor that does nothing unless the line says where
@@ -67,7 +67,7 @@ use std::time::{Duration, Instant};
 /// The least margin between the budget and the target.
 const MARGIN_LEAST: u64 = 256 << 20;
 /// The room under the target a frame reset of the title's needs, unless
-/// `WINMAC_METAL_RESET_ROOM_MB` says another: old and new render targets
+/// `SVX_METAL_RESET_ROOM_MB` says another: old and new render targets
 /// together.
 const RESET_ROOM: u64 = 1536 << 20;
 /// Past the target the eviction pass runs every so many frames.
@@ -123,15 +123,15 @@ fn bytes_of(value: Option<&str>, unit: u64) -> u64 {
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_GOVERNOR");
+        let on = crate::switch::on("SVX_METAL_GOVERNOR");
         if on {
             let asked = asked();
             tracing::info!(
-                "WINMAC_METAL_GOVERNOR: the device's memory is looked at once a frame; past a target of the budget less \
+                "SVX_METAL_GOVERNOR: the device's memory is looked at once a frame; past a target of the budget less \
                  a sixteenth, unused textures and the reset's old render targets go and empty heaps are given back; a \
                  change that resets is refused with less than {} MiB of room{}",
                 reset_room() >> 20,
-                if asked == 0 { String::new() } else { format!("; a budget of {:.1} GiB named for the run (WINMAC_METAL_GOVERNOR_GB)", gib(asked)) }
+                if asked == 0 { String::new() } else { format!("; a budget of {:.1} GiB named for the run (SVX_METAL_GOVERNOR_GB)", gib(asked)) }
             );
         }
         on
@@ -141,13 +141,13 @@ pub(crate) fn on() -> bool {
 /// The budget named for the run, in bytes; 0: the system's.
 fn asked() -> u64 {
     static ASKED: OnceLock<u64> = OnceLock::new();
-    *ASKED.get_or_init(|| bytes_of(std::env::var("WINMAC_METAL_GOVERNOR_GB").ok().as_deref(), 1 << 30))
+    *ASKED.get_or_init(|| bytes_of(std::env::var("SVX_METAL_GOVERNOR_GB").ok().as_deref(), 1 << 30))
 }
 
 /// The room a reset needs.
 fn reset_room() -> u64 {
     static ROOM: OnceLock<u64> = OnceLock::new();
-    *ROOM.get_or_init(|| match bytes_of(std::env::var("WINMAC_METAL_RESET_ROOM_MB").ok().as_deref(), 1 << 20) {
+    *ROOM.get_or_init(|| match bytes_of(std::env::var("SVX_METAL_RESET_ROOM_MB").ok().as_deref(), 1 << 20) {
         0 => RESET_ROOM,
         room => room,
     })
@@ -303,7 +303,7 @@ fn line(f: Figures, peak: u64, pruned: u64, counts: &[u64; COUNTS], pools: &supe
          ({} used), buffers {} MiB ({} used)",
         gib(f.target()),
         gib(f.budget),
-        if f.budget < f.system { format!(" (WINMAC_METAL_GOVERNOR_GB; the system's {:.2})", gib(f.system)) } else { String::new() },
+        if f.budget < f.system { format!(" (SVX_METAL_GOVERNOR_GB; the system's {:.2})", gib(f.system)) } else { String::new() },
         gib(f.used),
         if f.used > f.target() { "over" } else { "under" },
         mib(f.used.abs_diff(f.target())),
@@ -361,7 +361,7 @@ pub(crate) fn reset_refusal() -> Option<String> {
         room_mib = f.room() >> 20,
         needed_mib = reset_room() >> 20,
         "metal memory governor: a change that makes the title reset its frame is refused: too little room for its old and \
-         new render targets together (WINMAC_METAL_GOVERNOR; WINMAC_METAL_RESET_ROOM_MB sets the room asked for)"
+         new render targets together (SVX_METAL_GOVERNOR; SVX_METAL_RESET_ROOM_MB sets the room asked for)"
     );
     Some(why)
 }
@@ -470,6 +470,6 @@ mod tests {
             "{line}"
         );
         let named = Figures::new(17_800 * MIB, 10 * GIB, 12 * GIB);
-        assert!(super::line(named, 0, 0, &[0; COUNTS], &pools).contains("of a budget of 12.00 GiB (WINMAC_METAL_GOVERNOR_GB; the system's 17.38)"));
+        assert!(super::line(named, 0, 0, &[0; COUNTS], &pools).contains("of a budget of 12.00 GiB (SVX_METAL_GOVERNOR_GB; the system's 17.38)"));
     }
 }

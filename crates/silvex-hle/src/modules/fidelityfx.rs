@@ -1,6 +1,6 @@
 //! `amd_fidelityfx_loader_xbox.dll`: AMD FidelityFX's API, served by the
 //! host's PC build of it on the host GPU when the user names a folder that
-//! holds one (`WINMAC_FIDELITYFX_DIR`). Without it, or if it offers no
+//! holds one (`SVX_FIDELITYFX_DIR`). Without it, or if it offers no
 //! upscaler for the host GPU, this module stays out of the registry and the
 //! title's own console DLLs run as before.
 //!
@@ -10,7 +10,7 @@
 //! are translated: the backend description names the console device (type
 //! 0x0100_0002; on PC type 2 with the host device), and a dispatch names the
 //! title's command list and resources (their host list and host copies, in
-//! the states the title gives, see `winmac_gpu::external`). The rest passes
+//! the states the title gives, see `silvex_gpu::external`). The rest passes
 //! through unchanged: sizes, flags, jitter, motion-vector scale, camera
 //! values, the resource descriptions, the context. Only the upscaler: other
 //! effects (frame generation) are refused.
@@ -23,7 +23,7 @@ use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 
-use winmac_gpu::object::Object;
+use silvex_gpu::object::Object;
 use windows::Win32::Graphics::Direct3D12::ID3D12Device;
 use windows::core::Interface;
 
@@ -147,7 +147,7 @@ macro_rules! once {
 }
 
 // Apple's MetalFX in place of the title's FidelityFX upscaler
-// on the native Metal backend (`WINMAC_FIDELITYFX_METALFX`).
+// on the native Metal backend (`SVX_FIDELITYFX_METALFX`).
 mod spatial;
 
 /// For the settings menu (`crate::settings`): how the MetalFX stand-in stands.
@@ -156,17 +156,17 @@ pub(crate) fn metalfx_status() -> String {
 }
 
 /// Serves the title's FidelityFX calls with the PC upscaler in `dir`
-/// (`WINMAC_FIDELITYFX_DIR`) if it offers one for the host GPU; else the
+/// (`SVX_FIDELITYFX_DIR`) if it offers one for the host GPU; else the
 /// title's own DLLs run. Call once, before the import registry is first
 /// used: it holds this module only when serving.
 pub fn use_host_dir(dir: Option<&Path>) {
     if spatial::selected() {
-        tracing::info!("FidelityFX: Apple's MetalFX upscales in its place (WINMAC_FIDELITYFX_METALFX)");
+        tracing::info!("FidelityFX: Apple's MetalFX upscales in its place (SVX_FIDELITYFX_METALFX)");
         return;
     }
     let Some(dir) = dir else {
         tracing::info!(
-            "no FidelityFX folder (WINMAC_FIDELITYFX_DIR): a title's own FidelityFX DLLs run"
+            "no FidelityFX folder (SVX_FIDELITYFX_DIR): a title's own FidelityFX DLLs run"
         );
         return;
     };
@@ -215,7 +215,7 @@ fn load(dir: &Path) -> Result<(Host, String), String> {
             .map(|f| f as *const c_void)
             .ok_or_else(|| format!("{DLL} has no {}", name.to_string_lossy()))
     };
-    let device = winmac_gpu::external::host_device().ok_or("there is no host GPU")?;
+    let device = silvex_gpu::external::host_device().ok_or("there is no host GPU")?;
     // SAFETY: the API's exports, with its signatures.
     let host = unsafe {
         Host {
@@ -424,7 +424,7 @@ extern "C" fn ffxDispatch(context: *mut *mut c_void, desc: *mut Header) -> u32 {
     {
         let wanted = host_state(r.state);
         let texture = wanted.and_then(|w| {
-            winmac_gpu::external::host_texture(list, r.resource.cast::<Object>(), w)
+            silvex_gpu::external::host_texture(list, r.resource.cast::<Object>(), w)
                 .filter(|&(_, state)| state == w)
         });
         let Some((texture, _)) = texture else {
@@ -442,7 +442,7 @@ extern "C" fn ffxDispatch(context: *mut *mut c_void, desc: *mut Header) -> u32 {
         // SAFETY: a live texture.
         unsafe { t.GetDesc() }.Format.0
     }).collect::<Vec<_>>(), "FidelityFX: first upscaling, host formats of its textures");
-    winmac_gpu::external::record(list, |host_list| {
+    silvex_gpu::external::record(list, |host_list| {
         dispatch.list = host_list.as_raw();
         // SAFETY: the PC dispatch on host objects; the context is the host's.
         unsafe { (host.dispatch)(context, &raw mut dispatch.header) }
@@ -514,7 +514,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(load(dir.path()).err().unwrap().contains(DLL));
         assert!(!serving());
-        let symbol = winmac_pe::ImportSymbol::Name {
+        let symbol = silvex_pe::ImportSymbol::Name {
             hint: 0,
             name: "ffxCreateContext".into(),
         };

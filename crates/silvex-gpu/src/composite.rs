@@ -2,23 +2,23 @@
 //!
 //! The title can present a scene and a UI plane at different resolutions.
 //! WinMac blends the other plane over the selected picture when
-//! `WINMAC_PRESENT_COMPOSITE=1`. The overlay uses straight alpha and
-//! nearest-texel sampling in picture coordinates. `WINMAC_PRESENT_MAX`
+//! `SVX_PRESENT_COMPOSITE=1`. The overlay uses straight alpha and
+//! nearest-texel sampling in picture coordinates. `SVX_PRESENT_MAX`
 //! fits the final picture into the requested size, with or without an overlay.
 
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::{Result, s};
 
-/// Whether the pass runs: `WINMAC_PRESENT_COMPOSITE=1` or `=0` says so;
+/// Whether the pass runs: `SVX_PRESENT_COMPOSITE=1` or `=0` says so;
 /// unset, on for a Series S, whose picture is plane 1 under a 1920x1080
 /// overlay with the HUD: without the pass the window showed the overlay
-/// alone, the world black. Also on, unset, with HDR10 output (`WINMAC_HDR`):
+/// alone, the world black. Also on, unset, with HDR10 output (`SVX_HDR`):
 /// the title then hands its UI in a plane of its own beside the HDR10 scene.
 pub(crate) fn wanted() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let value = std::env::var("WINMAC_PRESENT_COMPOSITE").ok();
+        let value = std::env::var("SVX_PRESENT_COMPOSITE").ok();
         wanted_by(value.as_deref(), crate::console::current(), value.is_none() && crate::hdr::display_info().is_some())
     })
 }
@@ -48,11 +48,11 @@ fn fit_output(width: u32, height: u32, limit: (u32, u32)) -> (u32, u32) {
 pub(crate) fn output_size(width: u32, height: u32) -> (u32, u32) {
     static LIMIT: std::sync::OnceLock<Option<(u32, u32)>> = std::sync::OnceLock::new();
     let limit = LIMIT.get_or_init(|| {
-        let value = std::env::var("WINMAC_PRESENT_MAX").ok()?;
+        let value = std::env::var("SVX_PRESENT_MAX").ok()?;
         let size = value.trim().split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
             .filter(|&(w, h)| w > 0 && h > 0);
         if size.is_none() {
-            tracing::warn!(%value, "invalid WINMAC_PRESENT_MAX (expected positive WIDTHxHEIGHT)");
+            tracing::warn!(%value, "invalid SVX_PRESENT_MAX (expected positive WIDTHxHEIGHT)");
         }
         size
     });
@@ -165,7 +165,7 @@ impl Compositor {
         self.record_in(&self.heap, device, list, picture, overlay, result, format);
     }
 
-    /// mac (`WINMAC_LANDER=2`, the present sent ahead, 30 November):
+    /// mac (`SVX_LANDER=2`, the present sent ahead, 30 November):
     /// [`Compositor::record`] with its three views in `heap` ([`heap`]), so
     /// that a pass can be recorded while an earlier one, with its views in
     /// another heap, may still run.

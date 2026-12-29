@@ -9,7 +9,7 @@
 //! its dwords that lies there is read through that page's copy.
 //!
 //! On the Mac line behind [`Mac::cross_page_reads`]
-//! (`emit::Options::cross_page_reads`, `WINMAC_CROSS_PAGE_READS=1`), off
+//! (`emit::Options::cross_page_reads`, `SVX_CROSS_PAGE_READS=1`), off
 //! by default: off, [`Lower::memory`] makes its one lookup as before and
 //! no load gains the tail loads. No wrap fix (a run that starts before its
 //! copy, `raw_run`): this one does not need it.

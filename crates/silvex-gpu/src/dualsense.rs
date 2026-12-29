@@ -40,19 +40,19 @@ impl Control {
                 .unwrap_or(fallback)
         };
         match self {
-            Self::Grip => number("WINMAC_DUALSENSE_GRIP", 10, 10),
-            Self::Trigger => number("WINMAC_DUALSENSE_TRIGGER", 10, 10),
-            Self::Boost => number("WINMAC_DUALSENSE_BOOST", 3, 0),
-            Self::Pulses => flag("WINMAC_DUALSENSE_PULSES"),
-            Self::Split => flag("WINMAC_DUALSENSE_SPLIT"),
-            Self::Resistance => match number("WINMAC_DUALSENSE_RESISTANCE", 40, 20) {
+            Self::Grip => number("SVX_DUALSENSE_GRIP", 10, 10),
+            Self::Trigger => number("SVX_DUALSENSE_TRIGGER", 10, 10),
+            Self::Boost => number("SVX_DUALSENSE_BOOST", 3, 0),
+            Self::Pulses => flag("SVX_DUALSENSE_PULSES"),
+            Self::Split => flag("SVX_DUALSENSE_SPLIT"),
+            Self::Resistance => match number("SVX_DUALSENSE_RESISTANCE", 40, 20) {
                 n @ (0 | 10 | 15 | 20 | 25 | 30 | 35 | 40) => n,
                 _ => 20,
             },
-            Self::Limiter => flag("WINMAC_DUALSENSE_SPEED_LIMITER"),
-            Self::Adaptive => number("WINMAC_DUALSENSE_ADAPTIVE", 10, 5 * flag("WINMAC_DUALSENSE_EFFECTS")),
-            Self::Audio if flag("WINMAC_DUALSENSE_AUDIO") == 1 => {
-                match get("WINMAC_DUALSENSE_AUDIO_MODE").as_deref() {
+            Self::Limiter => flag("SVX_DUALSENSE_SPEED_LIMITER"),
+            Self::Adaptive => number("SVX_DUALSENSE_ADAPTIVE", 10, 5 * flag("SVX_DUALSENSE_EFFECTS")),
+            Self::Audio if flag("SVX_DUALSENSE_AUDIO") == 1 => {
+                match get("SVX_DUALSENSE_AUDIO_MODE").as_deref() {
                     None | Some("2") => 2,
                     Some("0") => 0,
                     // Explicit trace or a malformed override must never open output.
@@ -60,22 +60,22 @@ impl Control {
                 }
             }
             Self::Audio => 0,
-            Self::Gain => number("WINMAC_DUALSENSE_GAIN", 10, 10),
-            Self::Scanner => number("WINMAC_DUALSENSE_SCANNER", 3, flag("WINMAC_DUALSENSE_SPEAKER")),
-            Self::Speaker => number("WINMAC_DUALSENSE_CONTROLLER_SPEAKER", 1, flag("WINMAC_DUALSENSE_SPEAKER")),
-            Self::SpeakerLevel => number("WINMAC_DUALSENSE_SPEAKER_LEVEL", 10, 3),
+            Self::Gain => number("SVX_DUALSENSE_GAIN", 10, 10),
+            Self::Scanner => number("SVX_DUALSENSE_SCANNER", 3, flag("SVX_DUALSENSE_SPEAKER")),
+            Self::Speaker => number("SVX_DUALSENSE_CONTROLLER_SPEAKER", 1, flag("SVX_DUALSENSE_SPEAKER")),
+            Self::SpeakerLevel => number("SVX_DUALSENSE_SPEAKER_LEVEL", 10, 3),
             Self::Touchpad => number(
-                "WINMAC_DUALSENSE_TOUCHPAD",
+                "SVX_DUALSENSE_TOUCHPAD",
                 3,
-                flag("WINMAC_DUALSENSE_MAP") | (flag("WINMAC_DUALSENSE_SWIPES") << 1),
+                flag("SVX_DUALSENSE_MAP") | (flag("SVX_DUALSENSE_SWIPES") << 1),
             ),
             Self::Light => {
-                let fallback = if get("WINMAC_DUALSENSE_LIGHT").is_some() {
+                let fallback = if get("SVX_DUALSENSE_LIGHT").is_some() {
                     2
                 } else {
-                    flag("WINMAC_DUALSENSE_EFFECTS")
+                    flag("SVX_DUALSENSE_EFFECTS")
                 };
-                number("WINMAC_DUALSENSE_LIGHT_MODE", 7, fallback)
+                number("SVX_DUALSENSE_LIGHT_MODE", 7, fallback)
             }
         }
     }
@@ -467,17 +467,17 @@ mod tests {
     fn launcher_defaults_are_valid_and_usb_requires_opt_in() {
         use super::Control::*;
         for (control, key, default, high) in [
-            (Grip, "WINMAC_DUALSENSE_GRIP", 10, 10),
-            (Trigger, "WINMAC_DUALSENSE_TRIGGER", 10, 10),
-            (Boost, "WINMAC_DUALSENSE_BOOST", 0, 3),
-            (Resistance, "WINMAC_DUALSENSE_RESISTANCE", 20, 40),
-            (Adaptive, "WINMAC_DUALSENSE_ADAPTIVE", 0, 10),
-            (Light, "WINMAC_DUALSENSE_LIGHT_MODE", 0, 7),
-            (Gain, "WINMAC_DUALSENSE_GAIN", 10, 10),
-            (Scanner, "WINMAC_DUALSENSE_SCANNER", 0, 3),
-            (Speaker, "WINMAC_DUALSENSE_CONTROLLER_SPEAKER", 0, 1),
-            (SpeakerLevel, "WINMAC_DUALSENSE_SPEAKER_LEVEL", 3, 10),
-            (Touchpad, "WINMAC_DUALSENSE_TOUCHPAD", 0, 3),
+            (Grip, "SVX_DUALSENSE_GRIP", 10, 10),
+            (Trigger, "SVX_DUALSENSE_TRIGGER", 10, 10),
+            (Boost, "SVX_DUALSENSE_BOOST", 0, 3),
+            (Resistance, "SVX_DUALSENSE_RESISTANCE", 20, 40),
+            (Adaptive, "SVX_DUALSENSE_ADAPTIVE", 0, 10),
+            (Light, "SVX_DUALSENSE_LIGHT_MODE", 0, 7),
+            (Gain, "SVX_DUALSENSE_GAIN", 10, 10),
+            (Scanner, "SVX_DUALSENSE_SCANNER", 0, 3),
+            (Speaker, "SVX_DUALSENSE_CONTROLLER_SPEAKER", 0, 1),
+            (SpeakerLevel, "SVX_DUALSENSE_SPEAKER_LEVEL", 3, 10),
+            (Touchpad, "SVX_DUALSENSE_TOUCHPAD", 0, 3),
         ] {
             let read = |v: &str| control.launch_with(|k| (k == key).then(|| v.to_owned()));
             assert_eq!(control.launch_with(|_| None), default);
@@ -489,15 +489,15 @@ mod tests {
             }
         }
         for level in 0..=10 {
-            assert_eq!(Gain.launch_with(|k| (k == "WINMAC_DUALSENSE_GAIN").then(|| level.to_string())), level);
+            assert_eq!(Gain.launch_with(|k| (k == "SVX_DUALSENSE_GAIN").then(|| level.to_string())), level);
         }
-        let trial = |k: &str| (k == "WINMAC_DUALSENSE_SPEAKER").then(|| "1".to_owned());
+        let trial = |k: &str| (k == "SVX_DUALSENSE_SPEAKER").then(|| "1".to_owned());
         assert_eq!(Speaker.launch_with(trial), 1);
         assert_eq!(Scanner.launch_with(trial), 1);
         assert_eq!(Resistance.launch_with(|_| Some("19".into())), 20);
         assert_eq!(Audio.launch_with(|_| Some("2".into())), 0);
         assert_eq!(Audio.launch_with(|_| None), 0);
-        assert_eq!(Audio.launch_with(|k| (k == "WINMAC_DUALSENSE_AUDIO").then(|| "1".into())), 2);
+        assert_eq!(Audio.launch_with(|k| (k == "SVX_DUALSENSE_AUDIO").then(|| "1".into())), 2);
         for (v, expected) in [("2", 2), ("1", 1), ("0", 0), ("invalid", 1), ("", 1), ("02", 1)] {
             assert_eq!(Audio.launch_with(|k| Some(if k.ends_with("_MODE") { v } else { "1" }.into())), expected);
         }

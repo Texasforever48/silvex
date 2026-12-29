@@ -48,13 +48,13 @@ impl Whole {
                 return Err(format!("{} at title+{:#x} is not the code expected", self.name, self.rva));
             }
             let as_it_was = std::sync::atomic::AtomicUsize::new(0);
-            winmac_loader::detour::detour(base + self.rva, self.entry, &[], with, &as_it_was)
+            silvex_loader::detour::detour(base + self.rva, self.entry, &[], with, &as_it_was)
                 .map_err(|e| format!("{} at title+{:#x} not replaced: {e}", self.name, self.rva))
         }
     }
 }
 
-/// The title's image from the executable that `WINMAC_GAME_EXE` names, each section in its place and nothing bound: for
+/// The title's image from the executable that `SVX_GAME_EXE` names, each section in its place and nothing bound: for
 /// tests that run one function of it that calls no other. Nothing of it is written anywhere.
 #[cfg(all(test, windows))]
 pub(crate) struct Unbound {
@@ -64,7 +64,7 @@ pub(crate) struct Unbound {
 
 #[cfg(all(test, windows))]
 impl Unbound {
-    /// `None` without `WINMAC_GAME_EXE`.
+    /// `None` without `SVX_GAME_EXE`.
     pub(crate) fn open() -> Option<Unbound> {
         #[link(name = "kernel32")]
         unsafe extern "system" {
@@ -72,8 +72,8 @@ impl Unbound {
         }
         const MEM_COMMIT_AND_RESERVE: u32 = 0x3000;
         const PAGE_EXECUTE_READWRITE: u32 = 0x40;
-        let Some(path) = std::env::var_os("WINMAC_GAME_EXE") else {
-            println!("SKIPPED: WINMAC_GAME_EXE names no executable of the title");
+        let Some(path) = std::env::var_os("SVX_GAME_EXE") else {
+            println!("SKIPPED: SVX_GAME_EXE names no executable of the title");
             return None;
         };
         let file = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));

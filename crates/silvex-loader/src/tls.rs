@@ -10,8 +10,8 @@
 use std::ffi::c_void;
 
 use anyhow::{Result, bail};
-use winmac_pe::ImageInfo;
-use winmac_pe::layout::section_flags;
+use silvex_pe::ImageInfo;
+use silvex_pe::layout::section_flags;
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
 use windows_sys::Win32::System::Memory::{
     MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_READWRITE,

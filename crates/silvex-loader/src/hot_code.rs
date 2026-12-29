@@ -1,5 +1,5 @@
 //! Four rewrites of hot title code for the supported build, adapted from earlier GPL-3.0-or-later projects (see
-//! NOTICE). Each compares the title's bytes first and leaves any other code as it is. `WINMAC_HOT_CODE`: `1` all, or a
+//! NOTICE). Each compares the title's bytes first and leaves any other code as it is. `SVX_HOT_CODE`: `1` all, or a
 //! list of `lock,jobs,stream,prefetch`; unset or `0` none.
 //!
 //! - `lock` (the critical section's lock, +0x4b40): the spin phase retried a blind `lock cmpxchg` on the owner word, so
@@ -161,17 +161,17 @@ unsafe fn lock(base: usize) -> Result<(), DetourError> {
     }
 }
 
-/// Which of the four `WINMAC_HOT_CODE` asks for.
+/// Which of the four `SVX_HOT_CODE` asks for.
 fn asked(value: &str, name: &str) -> bool {
     value.trim() == "1" || value.split(',').any(|v| v.trim().eq_ignore_ascii_case(name))
 }
 
-/// Puts in the rewrites `WINMAC_HOT_CODE` names; `size` is the image's.
+/// Puts in the rewrites `SVX_HOT_CODE` names; `size` is the image's.
 ///
 /// # Safety
 /// The title's image is mapped at `base` for `size` bytes and stays mapped; no thread runs its code yet.
 pub unsafe fn install(base: usize, size: usize) {
-    let value = std::env::var("WINMAC_HOT_CODE").unwrap_or_default();
+    let value = std::env::var("SVX_HOT_CODE").unwrap_or_default();
     if matches!(value.trim(), "" | "0") {
         return;
     }
@@ -192,7 +192,7 @@ pub unsafe fn install(base: usize, size: usize) {
             _ => rewrite(PREFETCH_AT, &CLAIM_LOOP, &CLAIM_LOOP_PREFETCHED),
         };
         match done {
-            Ok(()) => tracing::info!("hot title code: {name} placed (WINMAC_HOT_CODE)"),
+            Ok(()) => tracing::info!("hot title code: {name} placed (SVX_HOT_CODE)"),
             Err(e) => tracing::warn!("hot title code: {name} left as it is: {e}"),
         }
     }

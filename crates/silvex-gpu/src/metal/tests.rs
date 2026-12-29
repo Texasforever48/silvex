@@ -1,5 +1,5 @@
 //! Tests of the Metal bridge, run under Wine with the bridge on the paths
-//! (WINMAC_METAL_DLL, WINEDLLPATH, WINMAC_MSC_LIB; the Wine test runner sets
+//! (SVX_METAL_DLL, WINEDLLPATH, SVX_MSC_LIB; the Wine test runner sets
 //! them when the bridge is built). Without it each test prints SKIPPED and
 //! passes.
 
@@ -23,7 +23,7 @@ fn a_windows_folder_is_named_to_the_library_by_its_host_path() {
 fn bridge(test: &str) -> Option<&'static Metal> {
     let m = metal();
     if m.is_none() {
-        println!("SKIPPED {test}: no Metal bridge (WINMAC_METAL_DLL, WINEDLLPATH)");
+        println!("SKIPPED {test}: no Metal bridge (SVX_METAL_DLL, WINEDLLPATH)");
     }
     m
 }
@@ -79,7 +79,7 @@ fn wrapped_memory_is_filled_then_copied_by_the_gpu_in_order() {
     m.release(w.handle);
 }
 
-/// A buffer wrapped without residency (`WINMAC_METAL_LAZY_RESIDENCY`'s
+/// A buffer wrapped without residency (`SVX_METAL_LAZY_RESIDENCY`'s
 /// steps) is made resident before the first submission that reaches it, and
 /// the GPU's work lands in it as in any wrap; making it resident twice does
 /// nothing.
@@ -149,11 +149,11 @@ fn the_completion_word_moves_with_no_wait() {
 /// binding-test.hlsl: WinMac's host binding contract (user data at b0,
 /// root views in space 1, the space-2 tables, a static sampler, both heaps
 /// directly indexed), compiled by the build script's DXC.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const BINDING: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-binding.dxil"));
 
 /// The converter runtime's heap entry: GPU address, texture view id, metadata.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Entry {
@@ -162,7 +162,7 @@ struct Entry {
     metadata: u64,
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn the_binding_contract_runs_on_metal_through_the_converter() {
     let name = "the_binding_contract_runs_on_metal_through_the_converter";
@@ -171,16 +171,16 @@ fn the_binding_contract_runs_on_metal_through_the_converter() {
 }
 
 /// The same shader built with no root signature, given one by
-/// `winmac_shader::emit::root` (the Metal backend's way): the converter
+/// `silvex_shader::emit::root` (the Metal backend's way): the converter
 /// must read it as DXC's.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn a_root_signature_of_ours_binds_as_dxcs_does() {
-    use winmac_shader::emit::root::{Param, ParamKind, RootLayout, RootSampler, Visibility, with_root_signature};
+    use silvex_shader::emit::root::{Param, ParamKind, RootLayout, RootSampler, Visibility, with_root_signature};
     let name = "a_root_signature_of_ours_binds_as_dxcs_does";
     let Some(m) = bridge(name) else { return };
     let view = |kind, register, space| Param { kind, register, space, visibility: Visibility::All };
-    let linear = winmac_shader::emit::StaticSampler {
+    let linear = silvex_shader::emit::StaticSampler {
         filter: 0x15,
         address: [1, 1, 1],
         mip_lod_bias: 0.0,
@@ -207,16 +207,16 @@ fn a_root_signature_of_ours_binds_as_dxcs_does() {
     run_binding(m, &container, name);
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const BARE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-binding-bare.dxil"));
 
 /// Converts `container` (binding-test.hlsl with a root signature), runs it
 /// with every binding filled, and checks every output.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 fn run_binding(m: &Metal, container: &[u8], name: &str) {
     let pipeline = match m.compute_pipeline(container) {
         Ok(p) => p,
-        Err(e) if e.contains("WINMAC_MSC_LIB") => {
+        Err(e) if e.contains("SVX_MSC_LIB") => {
             println!("SKIPPED {name}: {e}");
             return;
         }
@@ -279,25 +279,25 @@ fn run_binding(m: &Metal, container: &[u8], name: &str) {
     }
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const DRAW_VS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-draw-vs.dxil"));
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const DRAW_PS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-draw-ps.dxil"));
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const DRAW_MS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-draw-ms.dxil"));
 
 /// Draws draw-test.hlsl's triangle over a 64x64 RGBA8 target, from its
 /// vertex program or (with `mesh`) its mesh program, with each stage given
 /// its root signature as the backend gives it, and checks every pixel took
 /// the pixel program's colour from its user data.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 fn draw_triangle(name: &str, mesh: bool) {
     check_triangle(name, mesh, DRAW_PS, [64, 128, 191, 255]);
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 fn check_triangle(name: &str, mesh: bool, fragment: &[u8], want: [u8; 4]) {
-    use winmac_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
+    use silvex_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
     let Some(m) = bridge(name) else { return };
     // The pipeline's root signature: 4 dwords of user data for the pixel
     // stage; nothing for the first stage.
@@ -316,7 +316,7 @@ fn check_triangle(name: &str, mesh: bool, fragment: &[u8], want: [u8; 4]) {
     let program = if mesh { crate::metal::Program::Mesh(&first) } else { crate::metal::Program::Vertex(&first) };
     let pipeline = match m.render_pipeline(program, Some(&pixel), &targets, &[]) {
         Ok(p) => p,
-        Err(e) if e.contains("WINMAC_MSC_LIB") => {
+        Err(e) if e.contains("SVX_MSC_LIB") => {
             println!("SKIPPED {name}: {e}");
             return;
         }
@@ -361,8 +361,8 @@ fn check_triangle(name: &str, mesh: bool, fragment: &[u8], want: [u8; 4]) {
 /// `ClearRenderTargetView` of a rectangle of a target made without shader write (`Stream::clear_rect`):
 /// the rectangle takes the colour and every texel outside it keeps the one it had. Float, sRGB and
 /// integer targets, whose colours a float program, the sRGB encoding and an integer program write. Built with
-/// the tests that read textures back (`WINMAC_HELPER_DXC`).
-#[cfg(winmac_dxc_metal)]
+/// the tests that read textures back (`SVX_HELPER_DXC`).
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn a_rectangle_clear_of_a_target_with_no_shader_write_keeps_the_texels_outside() {
     let name = "a_rectangle_clear_of_a_target_with_no_shader_write_keeps_the_texels_outside";
@@ -411,25 +411,25 @@ fn a_rectangle_clear_of_a_target_with_no_shader_write_keeps_the_texels_outside()
     }
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn a_vertex_and_pixel_pipeline_draws_with_its_own_root_signatures() {
     draw_triangle("a_vertex_and_pixel_pipeline_draws_with_its_own_root_signatures", false);
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn a_mesh_and_pixel_pipeline_draws_with_its_own_root_signatures() {
     draw_triangle("a_mesh_and_pixel_pipeline_draws_with_its_own_root_signatures", true);
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn static_glass_scales_rgb_together_and_keeps_alpha() {
-    use winmac_shader::dxbc::Container;
-    use winmac_shader::emit::{Options, emit_with};
-    use winmac_shader::native::{HwStage, NativeProgram, StageIo};
-    use winmac_shader::{io, ir, resource, structure};
+    use silvex_shader::dxbc::Container;
+    use silvex_shader::emit::{Options, emit_with};
+    use silvex_shader::native::{HwStage, NativeProgram, StageIo};
+    use silvex_shader::{io, ir, resource, structure};
 
     let mut words = Vec::new();
     for (register, value) in [0.25f32, 0.5, 0.75, 0.5].into_iter().enumerate() {
@@ -457,17 +457,17 @@ fn static_glass_scales_rgb_together_and_keeps_alpha() {
     }
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const DRAW_DUAL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-draw-dual.dxil"));
 
 /// Dual-source blending (D3D12's SRC1 factors): the target takes the first
 /// source times the second, (0.25, 0.5, 0.75, 1) x 0.5. Metal refuses such
 /// a pipeline unless the pixel program writes the second source as target
 /// 0's index 1, which the converter does when told to.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn a_dual_source_blend_reads_the_pixel_programs_second_target() {
-    use winmac_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
+    use silvex_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
     let name = "a_dual_source_blend_reads_the_pixel_programs_second_target";
     let Some(m) = bridge(name) else { return };
     let layout = RootLayout {
@@ -484,7 +484,7 @@ fn a_dual_source_blend_reads_the_pixel_programs_second_target() {
     targets.blend[0] = blend_word(true, [15, 0, 0], [17, 0, 0], 15);
     let pipeline = match m.render_pipeline(crate::metal::Program::Vertex(&vertex), Some(&pixel), &targets, &[]) {
         Ok(p) => p,
-        Err(e) if e.contains("WINMAC_MSC_LIB") => {
+        Err(e) if e.contains("SVX_MSC_LIB") => {
             println!("SKIPPED {name}: {e}");
             return;
         }
@@ -518,13 +518,13 @@ fn a_dual_source_blend_reads_the_pixel_programs_second_target() {
     }
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const DRAW_DROP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-draw-drop.dxil"));
 
 /// draw-test.hlsl's drop in a pipeline with these targets; `None`: no converter here.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 fn drop_pipeline(m: &Metal, name: &str, targets: &RenderTargets) -> Option<u64> {
-    use winmac_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
+    use silvex_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
     let layout = RootLayout {
         params: vec![Param { kind: ParamKind::Constants { dwords: 4 }, register: 0, space: 0, visibility: Visibility::Pixel }],
         samplers: Vec::new(),
@@ -534,7 +534,7 @@ fn drop_pipeline(m: &Metal, name: &str, targets: &RenderTargets) -> Option<u64> 
     let pixel = with_root_signature(DRAW_DROP, &layout.for_stage(Visibility::Pixel).serialize()).unwrap();
     match m.render_pipeline(crate::metal::Program::Vertex(&vertex), Some(&pixel), targets, &[]) {
         Ok(p) => Some(p.handle),
-        Err(e) if e.contains("WINMAC_MSC_LIB") => {
+        Err(e) if e.contains("SVX_MSC_LIB") => {
             println!("SKIPPED {name}: {e}");
             None
         }
@@ -542,10 +542,10 @@ fn drop_pipeline(m: &Metal, name: &str, targets: &RenderTargets) -> Option<u64> 
     }
 }
 
-/// `WINMAC_RAIN_LAYER`: drops drawn with their own programs into the layer, over a picture twice its size: `picture * let
+/// `SVX_RAIN_LAYER`: drops drawn with their own programs into the layer, over a picture twice its size: `picture * let
 /// through + light`, the second of two drops over the first, nothing of one that is not at the depth the title drew for
 /// it, and the jitter taken out; into a float picture and one of RGB9E5 packed in R32Uint alike.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn the_rain_layer_goes_over_the_upscaled_picture() {
     let name = "the_rain_layer_goes_over_the_upscaled_picture";
@@ -631,17 +631,17 @@ fn the_rain_layer_goes_over_the_upscaled_picture() {
     }
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const DRAW_INPUT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-draw-input.dxil"));
 
 /// An input layout through Metal's vertex fetch: vs_input reads POSITION
 /// (two floats) from the title's slot 0, a vertex buffer in title memory
 /// with a stride of 12 (the stride comes with the draw's buffers); two
 /// triangles cover the target's left half, every pixel checked.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn an_input_layout_reads_vertex_buffers_through_metals_vertex_fetch() {
-    use winmac_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
+    use silvex_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
     let name = "an_input_layout_reads_vertex_buffers_through_metals_vertex_fetch";
     let Some(m) = bridge(name) else { return };
     let layout = RootLayout {
@@ -659,7 +659,7 @@ fn an_input_layout_reads_vertex_buffers_through_metals_vertex_fetch() {
     position.name[..9].copy_from_slice(b"position0");
     let pipeline = match m.render_pipeline(crate::metal::Program::Vertex(&vertex), Some(&pixel), &targets, &[position]) {
         Ok(p) => p,
-        Err(e) if e.contains("WINMAC_MSC_LIB") => {
+        Err(e) if e.contains("SVX_MSC_LIB") => {
             println!("SKIPPED {name}: {e}");
             return;
         }
@@ -709,7 +709,7 @@ fn an_input_layout_reads_vertex_buffers_through_metals_vertex_fetch() {
     m.release(pipeline.handle);
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const DRAW_RECT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-draw-rect.dxil"));
 
 /// Rectangle lists as the backend draws them: draw-test.hlsl's vs_rect with
@@ -719,10 +719,10 @@ const DRAW_RECT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-draw-re
 /// by 16-bit indices from the second half of a 16-rectangle draw. Every
 /// pixel is checked: the rectangles' in the pixel program's colour, the
 /// rest clear.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn rectangle_lists_draw_through_the_geometry_emulation() {
-    use winmac_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
+    use silvex_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
     let name = "rectangle_lists_draw_through_the_geometry_emulation";
     let Some(m) = bridge(name) else { return };
     let layout = RootLayout {
@@ -731,7 +731,7 @@ fn rectangle_lists_draw_through_the_geometry_emulation() {
         flags: RootLayout::flags_for(false),
     };
     let vertex = with_root_signature(DRAW_RECT, &layout.for_stage(Visibility::Vertex).serialize()).unwrap();
-    let geometry = winmac_shader::emit::rectangle_gs(&vertex).expect("the rectangle geometry shader");
+    let geometry = silvex_shader::emit::rectangle_gs(&vertex).expect("the rectangle geometry shader");
     let pixel = with_root_signature(DRAW_PS, &layout.for_stage(Visibility::Pixel).serialize()).unwrap();
     const RGBA8_UNORM: u64 = 70;
     let mut targets = RenderTargets { samples: 1, topology: 3, ..Default::default() };
@@ -740,7 +740,7 @@ fn rectangle_lists_draw_through_the_geometry_emulation() {
     let program = crate::metal::Program::Geometry { vertex: &vertex, geometry: &geometry };
     let pipeline = match m.render_pipeline(program, Some(&pixel), &targets, &[]) {
         Ok(p) => p,
-        Err(e) if e.contains("WINMAC_MSC_LIB") => {
+        Err(e) if e.contains("SVX_MSC_LIB") => {
             println!("SKIPPED {name}: {e}");
             return;
         }
@@ -803,7 +803,7 @@ fn rectangle_lists_draw_through_the_geometry_emulation() {
     }
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const PAGES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-pages.dxil"));
 
 /// Title memory at computed addresses, through the page table and pairs a
@@ -814,10 +814,10 @@ const PAGES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-pages.dxil"
 /// after it; reads of memory never wrapped, of a wrap no buffer covers, and
 /// of a wrap gone, miss (and read the null view, which must not fault),
 /// and writes there are dropped.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn title_memory_is_read_and_written_through_the_page_table() {
-    use winmac_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
+    use silvex_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
     let name = "title_memory_is_read_and_written_through_the_page_table";
     let Some(m) = bridge(name) else { return };
     let layout = RootLayout {
@@ -831,7 +831,7 @@ fn title_memory_is_read_and_written_through_the_page_table() {
     let container = with_root_signature(PAGES, &layout.serialize()).expect("container");
     let pipeline = match m.compute_pipeline(&container) {
         Ok(p) => p,
-        Err(e) if e.contains("WINMAC_MSC_LIB") => {
+        Err(e) if e.contains("SVX_MSC_LIB") => {
             println!("SKIPPED {name}: {e}");
             return;
         }
@@ -892,17 +892,17 @@ fn title_memory_is_read_and_written_through_the_page_table() {
     m.release(pipeline.handle);
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const COUNT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-count.dxil"));
 
 /// Indirect dispatches clamped on the GPU as the D3D12 path clamps them:
 /// records 16 bytes apart in title memory, {3, 1, 1}, {70000, 70000, 1}
 /// (past 2^20 groups: runs empty), {2, 2, 1}, {5, 1, 1}; with a count of 3
 /// the last never runs. count-test.hlsl counts the groups that ran.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn indirect_dispatches_run_their_clamped_records_up_to_the_count() {
-    use winmac_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
+    use silvex_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
     let name = "indirect_dispatches_run_their_clamped_records_up_to_the_count";
     let Some(m) = bridge(name) else { return };
     let layout = RootLayout {
@@ -913,7 +913,7 @@ fn indirect_dispatches_run_their_clamped_records_up_to_the_count() {
     let container = with_root_signature(COUNT, &layout.serialize()).expect("container");
     let pipeline = match m.compute_pipeline(&container) {
         Ok(p) => p,
-        Err(e) if e.contains("WINMAC_MSC_LIB") => {
+        Err(e) if e.contains("SVX_MSC_LIB") => {
             println!("SKIPPED {name}: {e}");
             return;
         }
@@ -945,15 +945,15 @@ fn indirect_dispatches_run_their_clamped_records_up_to_the_count() {
     m.release(pipeline.handle);
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const PRODUCER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-indirect-producer.dxil"));
 
 /// The two pipelines of the tests below: indirect-producer-test.hlsl, which
 /// writes four argument records, a count (from the word at 0x300) and a zero
 /// counter, and count-test.hlsl. `None` without the shader converter.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 fn producer_and_counter(m: &Metal, name: &str) -> Option<(ComputePipeline, ComputePipeline)> {
-    use winmac_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
+    use silvex_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
     let layout = RootLayout {
         params: vec![Param { kind: ParamKind::Uav, register: 0, space: 0, visibility: Visibility::All }],
         samplers: Vec::new(),
@@ -965,7 +965,7 @@ fn producer_and_counter(m: &Metal, name: &str) -> Option<(ComputePipeline, Compu
         let container = with_root_signature(code, &layout).expect("container");
         match m.compute_pipeline(&container) {
             Ok(p) => made.push(p),
-            Err(e) if e.contains("WINMAC_MSC_LIB") => {
+            Err(e) if e.contains("SVX_MSC_LIB") => {
                 println!("SKIPPED {name}: {e}");
                 return None;
             }
@@ -980,7 +980,7 @@ fn producer_and_counter(m: &Metal, name: &str) -> Option<(ComputePipeline, Compu
 /// its count and the counter are all written by a dispatch earlier in the
 /// same submission, with a barrier between: the clamp and the indirect
 /// dispatch read what the GPU wrote, not what memory held at the submit.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn gpu_written_arguments_drive_indirect_dispatch_in_one_submission() {
     const SENTINEL: u32 = 0xcafe_beef;
@@ -1021,12 +1021,12 @@ fn gpu_written_arguments_drive_indirect_dispatch_in_one_submission() {
 
 /// Indirect dispatches of one record and no count,
 /// their arguments written by a dispatch earlier in the same submission:
-/// the kind `WINMAC_METAL_DIRECT_INDIRECT_COMPUTE` runs from the title's own
+/// the kind `SVX_METAL_DIRECT_INDIRECT_COMPUTE` runs from the title's own
 /// arguments. Memory holds zeros at the submit, so a dispatch that fetched
 /// its arguments before the producer ran would run no group; 64 rounds, each
 /// twice in one submission, must count 3 + 4 + 5 groups. It passes with the
 /// switch off (clamped copies) and is the check of each value of it.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn gpu_written_single_record_uncounted_indirect_dispatch_in_one_submission() {
     let name = "gpu_written_single_record_uncounted_indirect_dispatch_in_one_submission";
@@ -1059,10 +1059,10 @@ fn gpu_written_single_record_uncounted_indirect_dispatch_in_one_submission() {
     m.release(consumer.handle);
 }
 
-/// Compare WINMAC_METAL_DIRECT_INDIRECT_COMPUTE modes in separate processes.
+/// Compare SVX_METAL_DIRECT_INDIRECT_COMPUTE modes in separate processes.
 /// Each producer writes three valid records. Independent consumers alternate
 /// pipelines on those same arguments without an intervening barrier.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 #[ignore = "a timing"]
 fn indirect_pipeline_switch_cost() {
@@ -1119,10 +1119,10 @@ fn indirect_pipeline_switch_cost() {
 /// Indirect draws, clamped before their render pass: records of
 /// draw-test.hlsl's triangle blended additively, so the target shows how
 /// many ran: 2 of 4 by their count, then 3 indexed ones of 4.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn indirect_draws_run_their_records_up_to_the_count() {
-    use winmac_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
+    use silvex_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
     let name = "indirect_draws_run_their_records_up_to_the_count";
     let Some(m) = bridge(name) else { return };
     let layout = RootLayout {
@@ -1139,7 +1139,7 @@ fn indirect_draws_run_their_records_up_to_the_count() {
     targets.blend[0] = blend_word(true, [1, 1, 0], [1, 1, 0], 15);
     let pipeline = match m.render_pipeline(crate::metal::Program::Vertex(&vertex), Some(&pixel), &targets, &[]) {
         Ok(p) => p,
-        Err(e) if e.contains("WINMAC_MSC_LIB") => {
+        Err(e) if e.contains("SVX_MSC_LIB") => {
             println!("SKIPPED {name}: {e}");
             return;
         }
@@ -1586,7 +1586,7 @@ fn a_cpu_signal_runs_work_held_behind_its_fence_at_once() {
     use crate::object::{HRESULT, S_OK, This, slot};
     let Some(_m) = bridge("a_cpu_signal_runs_work_held_behind_its_fence_at_once") else { return };
     if !crate::metal::queue::held_poll() {
-        println!("SKIPPED a_cpu_signal_runs_work_held_behind_its_fence_at_once: WINMAC_METAL_HELD_POLL is off");
+        println!("SKIPPED a_cpu_signal_runs_work_held_behind_its_fence_at_once: SVX_METAL_HELD_POLL is off");
         return;
     }
     let memory = Memory::new(1 << 16);
@@ -1607,7 +1607,7 @@ fn a_cpu_signal_runs_work_held_behind_its_fence_at_once() {
 fn work_held_behind_a_title_store_runs_soon_with_no_call() {
     let Some(_m) = bridge("work_held_behind_a_title_store_runs_soon_with_no_call") else { return };
     if !crate::metal::queue::held_poll() {
-        println!("SKIPPED work_held_behind_a_title_store_runs_soon_with_no_call: WINMAC_METAL_HELD_POLL is off");
+        println!("SKIPPED work_held_behind_a_title_store_runs_soon_with_no_call: SVX_METAL_HELD_POLL is off");
         return;
     }
     let memory = Memory::new(1 << 16);
@@ -1630,8 +1630,8 @@ fn work_held_behind_a_title_store_runs_soon_with_no_call() {
     }
 }
 
-// The upscales of the FidelityFX stand-in (`WINMAC_FIDELITYFX_METALFX`).
-#[cfg(winmac_dxc_metal)]
+// The upscales of the FidelityFX stand-in (`SVX_FIDELITYFX_METALFX`).
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn spatial_upscale_interpolates_the_active_input_region() {
     let Some(m) = bridge("spatial_upscale_interpolates_the_active_input_region") else { return };
@@ -1655,7 +1655,7 @@ fn spatial_upscale_interpolates_the_active_input_region() {
     }
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn spatial_upscale_packs_rgb9e5_destinations_backed_by_r32_uint() {
     let Some(m) = bridge("spatial_upscale_packs_rgb9e5_destinations_backed_by_r32_uint") else { return };
@@ -1689,7 +1689,7 @@ fn spatial_upscale_packs_rgb9e5_destinations_backed_by_r32_uint() {
     }
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn temporal_upscale_runs_metalfx_and_packs_rgb9e5() {
     let Some(m) = bridge("temporal_upscale_runs_metalfx_and_packs_rgb9e5") else { return };
@@ -1765,7 +1765,7 @@ fn temporal_upscale_runs_metalfx_and_packs_rgb9e5() {
     }
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn temporal_upscale_unit_exposure_survives_inf_texel() {
     let Some(m) = bridge("temporal_upscale_unit_exposure_survives_inf_texel") else { return };
@@ -1844,7 +1844,7 @@ fn temporal_upscale_unit_exposure_survives_inf_texel() {
     }
 }
 
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn temporal_upscale_after_render_pass_with_depth32_stencil8() {
     let Some(m) = bridge("temporal_upscale_after_render_pass_with_depth32_stencil8") else { return };
@@ -1927,7 +1927,7 @@ fn temporal_upscale_after_render_pass_with_depth32_stencil8() {
 }
 
 
-/// The bridge's entry 20 (`WINMAC_METAL_GOVERNOR`, `governor`): the
+/// The bridge's entry 20 (`SVX_METAL_GOVERNOR`, `governor`): the
 /// device's memory and, when asked, its heap pools. Other tests make and
 /// release their own resources meanwhile, so only what holds whatever they
 /// do is asserted.
@@ -1969,7 +1969,7 @@ fn the_devices_memory_is_told_with_its_heap_pools() {
     m.release(held.handle);
 }
 
-/// Shared buffer heaps (`WINMAC_METAL_BUF_HEAP_MB`, default 256 MiB, clamped
+/// Shared buffer heaps (`SVX_METAL_BUF_HEAP_MB`, default 256 MiB, clamped
 /// 32..256 MiB): a 64 KiB-aligned buffer suballocates from `buf_heaps`, and
 /// once released an empty heap is returned when the governor target is below
 /// current use.
@@ -1980,24 +1980,24 @@ fn buffer_heaps_suballocate_and_reclaim_when_empty() {
     let detail = m.memory(0, true);
     assert!(detail.buf >= 32 << 20 && detail.buf % (32 << 20) == 0, "buf heap granule: {detail:?}");
     assert!(detail.buf_used >= 64 << 10, "held buffer in buf_heaps: {detail:?}");
-    if std::env::var("WINMAC_METAL_BUF_HEAP_MB").ok().as_deref() == Some("64") {
+    if std::env::var("SVX_METAL_BUF_HEAP_MB").ok().as_deref() == Some("64") {
         assert_eq!(detail.buf % (64 << 20), 0, "64 MiB buf heap granule: {detail:?}");
     }
     m.release(buf.handle);
     let pressed = m.memory(1, true);
     assert!(pressed.pruned >= detail.pruned, "pruned monotonic: {pressed:?}");
-    if std::env::var("WINMAC_METAL_BUF_HEAP_MB").ok().as_deref() == Some("64") && pressed.buf_used == 0 {
+    if std::env::var("SVX_METAL_BUF_HEAP_MB").ok().as_deref() == Some("64") && pressed.buf_used == 0 {
         assert_eq!(pressed.buf, 0, "empty 64 MiB buf heap reclaimed: {pressed:?}");
     }
     m.memory(0, false);
 }
 
-/// The bridge's entry 21 (`WINMAC_METAL_ALIAS_SHARE`, `poolheap`): a
+/// The bridge's entry 21 (`SVX_METAL_ALIAS_SHARE`, `poolheap`): a
 /// placement heap, the size and alignment a texture takes in one, and
 /// textures placed in it. Two at one offset share memory (the copy into the
 /// second runs with the first still alive, and what the first holds after
 /// is not asked); one placed apart keeps what it held.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn textures_placed_in_a_heap_overlap_where_asked_and_nowhere_else() {
     let Some(m) = bridge("textures_placed_in_a_heap_overlap_where_asked_and_nowhere_else") else { return };
@@ -2072,7 +2072,7 @@ fn textures_placed_in_a_heap_overlap_where_asked_and_nowhere_else() {
     }
 }
 
-/// A buffer made without residency (`WINMAC_METAL_ALIAS_LAZY`'s sections
+/// A buffer made without residency (`SVX_METAL_ALIAS_LAZY`'s sections
 /// of the alias pool): zeroed and writable by the CPU at once, and once
 /// made resident (through `memory::resident_now`, which asks the bridge
 /// once for a section) the GPU's work lands in it as in any buffer.
@@ -2106,7 +2106,7 @@ fn a_buffer_made_without_residency_takes_the_gpus_work_once_resident() {
     m.release(b.handle);
 }
 
-/// `WINMAC_METAL_RT` (the roadmap's Stage 1): two bottom levels and a top level are built
+/// `SVX_METAL_RT` (the roadmap's Stage 1): two bottom levels and a top level are built
 /// through the bridge from buffers this test fills, as `rt::record_jobs` builds the title's
 /// (title memory through `memory::translate`, the instances' bottom levels rewritten to
 /// resource IDs), and traced with the view kernel; the rays that hit and the sum of the hit
@@ -2447,7 +2447,7 @@ fn unpacked_on_the_cpu(b: &[u8], asked: u32, swap: bool, most: u32) -> Vec<u16> 
     out
 }
 
-/// `WINMAC_METAL_RT_DECODE` (the roadmap's Stage 2): the bridge's indices pass (`DECODE`
+/// `SVX_METAL_RT_DECODE` (the roadmap's Stage 2): the bridge's indices pass (`DECODE`
 /// in Metal shading language) decodes generated packed index buffers as a CPU
 /// reference written here from the format's description does. In it: one triangle, even and
 /// odd counts on both sides of a thread group's 128 triangles, more triangles asked than the
@@ -2575,7 +2575,7 @@ fn dequantised_on_the_cpu(offset: [f32; 3], mode: u32, scale: [f32; 3], q: [u32;
     }
 }
 
-/// `WINMAC_METAL_RT_DECODE` (the roadmap's Stage 2): the bridge's positions pass (`POSITIONS`
+/// `SVX_METAL_RT_DECODE` (the roadmap's Stage 2): the bridge's positions pass (`POSITIONS`
 /// in Metal shading language) decodes generated buffers of vertex format 16 as
 /// a CPU reference written here from the format's description does, bit for bit. In it:
 /// each of the three axis orders (and two modes that are not 0 or 1), one vertex, counts on
@@ -2693,7 +2693,7 @@ fn rays_down_on_the_cpu(world: &[(u32, [[f64; 3]; 3])], view: [f32; 6], size: u3
     (hits, ids)
 }
 
-/// `WINMAC_METAL_RT_DECODE` (the roadmap's Stage 2): a bottom level whose geometries are in
+/// `SVX_METAL_RT_DECODE` (the roadmap's Stage 2): a bottom level whose geometries are in
 /// the console's formats is built through `rt::record_jobs` from the title's own 56-byte
 /// descriptions (`crate::rt::geometry_with`), its decode passes and its build in one
 /// submission, and traced with the view kernel. Beside it the same triangles are built from
@@ -2903,7 +2903,7 @@ fn a_bottom_level_of_decoded_inputs_traces_as_one_of_plain_inputs_does() {
     m.release(counts.handle);
 }
 
-/// `WINMAC_METAL_RT`: title memory a build or a decode pass names can be unmapped between
+/// `SVX_METAL_RT`: title memory a build or a decode pass names can be unmapped between
 /// The title's call and its list's submission; the address then resolves to the layer's
 /// scratch buffer (`memory::resolve`), 1 MiB of whatever was last written there. The bridge
 /// builds such a geometry with no triangle and decodes such a source as zeros, where it
@@ -3016,14 +3016,14 @@ fn a_build_whose_title_memory_is_gone_at_submission_is_built_empty() {
 
 /// replace-test.hlsl: a program that binds as one of the replacement shaders does
 /// (`crate::shader_replace`), compiled by the build script's DXC with the replacements' flags.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const REPLACE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-replace.dxil"));
 
 /// A bare translation of a compute program whose user data is `user_data`.
-#[cfg(winmac_dxc_metal)]
-fn translation_for_replacement(user_data: Vec<winmac_shader::emit::UserData>) -> winmac_shader::emit::HostShader {
-    winmac_shader::emit::HostShader {
-        stage: winmac_shader::HwStage::Cs,
+#[cfg(silvex_dxc_metal)]
+fn translation_for_replacement(user_data: Vec<silvex_shader::emit::UserData>) -> silvex_shader::emit::HostShader {
+    silvex_shader::emit::HostShader {
+        stage: silvex_shader::HwStage::Cs,
         dxil: Vec::new(),
         user_data,
         samplers: Vec::new(),
@@ -3044,15 +3044,15 @@ fn translation_for_replacement(user_data: Vec<winmac_shader::emit::UserData>) ->
 
 /// The top-level argument buffer of a replaced compute program with user data `user`: its root
 /// constants, then its root views, of which only the table lists and the shifts are known here.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 fn replacement_arguments(layout: &crate::pipeline::layout::Layout, user: &[(usize, u32)]) -> Vec<u8> {
     replacement_arguments_with(layout, user, &[])
 }
 
 /// [`replacement_arguments`], with the root views `views` (a UAV, register, GPU address) too: a structure slot's header, the positions' views.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 fn replacement_arguments_with(layout: &crate::pipeline::layout::Layout, user: &[(usize, u32)], views: &[(bool, u32, u64)]) -> Vec<u8> {
-    use winmac_shader::emit::root::ParamKind;
+    use silvex_shader::emit::root::ParamKind;
     let (tables, shifts) = crate::shader_replace::lists().expect("the table lists and the shifts");
     let mut arguments = Vec::new();
     for p in &layout.root.params {
@@ -3087,12 +3087,12 @@ fn replacement_arguments_with(layout: &crate::pipeline::layout::Layout, user: &[
 /// fixed lists and a real twin of a view heap, and reads a texture and a buffer at the title's
 /// slots and nothing at the null slot. This is the roadmap's inference that a list in which
 /// dword i holds i, and shifts of zero, make the replacements' look-up give the twin's slot.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn a_program_bound_as_a_replacement_reads_its_views_through_the_lists() {
-    use winmac_shader::RootType;
-    use winmac_shader::emit::UserData;
-    use winmac_shader::emit::root::{Visibility, with_root_signature};
+    use silvex_shader::RootType;
+    use silvex_shader::emit::UserData;
+    use silvex_shader::emit::root::{Visibility, with_root_signature};
     let name = "a_program_bound_as_a_replacement_reads_its_views_through_the_lists";
     let Some(m) = bridge(name) else { return };
     let table = |index, slot| UserData { index, slot, root: RootType::Table, dword: 0 };
@@ -3104,7 +3104,7 @@ fn a_program_bound_as_a_replacement_reads_its_views_through_the_lists() {
     let container = with_root_signature(&host.dxil, &layout.root.for_stage(Visibility::All).serialize()).expect("container");
     let pipeline = match m.compute_pipeline(&container) {
         Ok(p) => p,
-        Err(e) if e.contains("WINMAC_MSC_LIB") => {
+        Err(e) if e.contains("SVX_MSC_LIB") => {
             println!("SKIPPED {name}: {e}");
             return;
         }
@@ -3325,14 +3325,14 @@ fn a_refit_moves_the_hits_a_compacted_copy_traces_the_same_and_an_end_in_flight_
     m.release(counts.handle);
 }
 
-/// `WINMAC_METAL_RT_TOP_REFIT`: a top level built again where it stands is a refit while its entries keep their places, and
+/// `SVX_METAL_RT_TOP_REFIT`: a top level built again where it stands is a refit while its entries keep their places, and
 /// then the rays hit what they hit in one built in full for the same entries: after all of them moved a little, after a few went,
 /// came or were given another place, bottom level, ID or mask. Entries that moved too far, or a refit too many in a row, make a full build.
 #[test]
 fn a_top_level_refitted_for_its_new_entries_traces_as_one_built_for_them() {
     let name = "a_top_level_refitted_for_its_new_entries_traces_as_one_built_for_them";
     let Some(m) = bridge(name) else { return };
-    // With the arrays in each build's own buffer, and in buffers that stay with the object (`WINMAC_METAL_RT_ORDERED`).
+    // With the arrays in each build's own buffer, and in buffers that stay with the object (`SVX_METAL_RT_ORDERED`).
     for bits in [16, 16 | 32] {
         refits_against_builds(m, bits);
     }
@@ -3451,7 +3451,7 @@ fn refits_against_builds(m: &Metal, bits: u64) {
 }
 
 /// replace-rt-test.hlsl: a program that traces as one of the tracing replacements does.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const REPLACE_RT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-replace-rt.dxil"));
 
 /// The roadmap's Stage 5: a program bound as a tracing replacement is (a structure view declared at
@@ -3463,13 +3463,13 @@ const REPLACE_RT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-replac
 /// instance without the query's mask bit is not hit, and D3D12's facing holds (the square's corners
 /// run counterclockwise seen from the rays' origin with x right and y up: a front face). A view
 /// that names nothing, or an address nothing is built at, gets the empty top level and no ray hits.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn a_replacements_query_traces_the_top_level_its_structure_view_names() {
     use crate::rt::{Described, Geometry, Job};
-    use winmac_shader::RootType;
-    use winmac_shader::emit::UserData;
-    use winmac_shader::emit::root::{Visibility, with_root_signature};
+    use silvex_shader::RootType;
+    use silvex_shader::emit::UserData;
+    use silvex_shader::emit::root::{Visibility, with_root_signature};
     let name = "a_replacements_query_traces_the_top_level_its_structure_view_names";
     let Some(m) = bridge(name) else { return };
     assert!(rt::positions_for_test(64), "the positions' pool");
@@ -3482,7 +3482,7 @@ fn a_replacements_query_traces_the_top_level_its_structure_view_names() {
     let container = with_root_signature(&host.dxil, &layout.root.for_stage(Visibility::All).serialize()).expect("container");
     let pipeline = match m.compute_pipeline(&container) {
         Ok(p) => p,
-        Err(e) if e.contains("WINMAC_MSC_LIB") => {
+        Err(e) if e.contains("SVX_MSC_LIB") => {
             println!("SKIPPED {name}: {e}");
             return;
         }
@@ -3532,7 +3532,7 @@ fn a_replacements_query_traces_the_top_level_its_structure_view_names() {
             d
         })
         .collect::<Vec<_>>();
-    // The same behind 300 that name nothing, in places of their own (`WINMAC_METAL_RT_TOP_REFIT`).
+    // The same behind 300 that name nothing, in places of their own (`SVX_METAL_RT_TOP_REFIT`).
     let placed_top = base + 0xE_3000;
     let behind: Vec<[u32; 16]> = std::iter::repeat_n([0; 16], 300).chain(instances.iter().copied()).collect();
     let mut s = Stream::default();
@@ -3619,18 +3619,18 @@ fn a_replacements_query_traces_the_top_level_its_structure_view_names() {
 
 /// replace-typed-test.hlsl: a typed view read through a handle typed `RWBuffer<float4>`, as the
 /// replacements read one.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 const REPLACE_TYPED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-replace-typed.dxil"));
 
 /// What the words of a typed view are through a replacement's `RWBuffer<float4>` handle: `format`
 /// is the Metal pixel format of the view's texture buffer (one 32-bit channel). The words read
 /// (thread i's is dword i of the result) and the words stored (each read word plus one), or
 /// `None` where the test cannot run.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 fn words_through_a_float_handle(name: &str, format: u64, words_in: &[u32; 64]) -> Option<([u32; 64], [u32; 64])> {
-    use winmac_shader::RootType;
-    use winmac_shader::emit::UserData;
-    use winmac_shader::emit::root::{Visibility, with_root_signature};
+    use silvex_shader::RootType;
+    use silvex_shader::emit::UserData;
+    use silvex_shader::emit::root::{Visibility, with_root_signature};
     let m = bridge(name)?;
     let translation = translation_for_replacement(vec![UserData { index: 4, slot: 0, root: RootType::Table, dword: 0 }]);
     let host = crate::shader_replace::replaced_for_test(&translation, REPLACE_TYPED, Some(5)).expect("the loader takes it");
@@ -3638,7 +3638,7 @@ fn words_through_a_float_handle(name: &str, format: u64, words_in: &[u32; 64]) -
     let container = with_root_signature(&host.dxil, &layout.root.for_stage(Visibility::All).serialize()).expect("container");
     let pipeline = match m.compute_pipeline(&container) {
         Ok(p) => p,
-        Err(e) if e.contains("WINMAC_MSC_LIB") => {
+        Err(e) if e.contains("SVX_MSC_LIB") => {
             println!("SKIPPED {name}: {e}");
             return None;
         }
@@ -3675,7 +3675,7 @@ fn words_through_a_float_handle(name: &str, format: u64, words_in: &[u32; 64]) -
 /// bits of x, and a host could make the view to match. Here the twin's texture buffer has the
 /// title's format, not the handle's. Through a view of a float format the words pass both ways, small integers
 /// (denormals as floats) and NaN patterns among them.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn a_float_typed_view_passes_a_replacements_words_through_a_float_handle() {
     let name = "a_float_typed_view_passes_a_replacements_words_through_a_float_handle";
@@ -3689,7 +3689,7 @@ fn a_float_typed_view_passes_a_replacements_words_through_a_float_handle() {
 /// for its two lists (their view-stride dwords are 0x80000004 in the game): the words pass both
 /// ways here too. Metal does not promise it (the handle's type and the texture's differ); it is
 /// what an M5 Pro does, and what the replacement file needs of a host that does not remake the view.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 #[test]
 fn an_integer_typed_view_passes_a_replacements_words_through_a_float_handle() {
     let name = "an_integer_typed_view_passes_a_replacements_words_through_a_float_handle";
@@ -3700,33 +3700,33 @@ fn an_integer_typed_view_passes_a_replacements_words_through_a_float_handle() {
 }
 
 /// Words a sort's lists may hold: small integers, large ones, and patterns that are NaNs as floats.
-#[cfg(winmac_dxc_metal)]
+#[cfg(silvex_dxc_metal)]
 fn replacement_word(i: usize) -> u32 {
     let i = i as u32;
     [3 * i + 1, 0x7fc0_0001 + i, 0xdead_bee0 + i, 0x8000_0000 | i][i as usize % 4]
 }
 
 /// Every replacement shader the build compiled (`target/shader-replace`, from the folder
-/// `WINMAC_SHADERS_DIR` names) is read by the loader, given a root signature of the shape the
+/// `SVX_SHADERS_DIR` names) is read by the loader, given a root signature of the shape the
 /// replacements' interface has, made from its own bindings, and converted; the compute ones are made Metal
 /// pipelines. Skips without the folder (a build without the helper DXC) or the bridge. The two
 /// pixel programs are read and wrapped but not converted here: a render pipeline needs the
 /// vertex stage they are drawn with.
 #[test]
 fn every_compiled_replacement_is_read_wrapped_and_made_a_pipeline() {
-    use winmac_shader::emit::root::{Visibility, with_root_signature};
+    use silvex_shader::emit::root::{Visibility, with_root_signature};
     let name = "every_compiled_replacement_is_read_wrapped_and_made_a_pipeline";
     let Some(m) = bridge(name) else { return };
     // Tests run in the crate's folder.
     let dir = std::path::Path::new("../../target/shader-replace");
     let Ok(entries) = std::fs::read_dir(dir) else {
-        println!("SKIPPED {name}: no target/shader-replace (a build with WINMAC_HELPER_DXC compiles it)");
+        println!("SKIPPED {name}: no target/shader-replace (a build with SVX_HELPER_DXC compiles it)");
         return;
     };
     let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "dxil")).collect();
     paths.sort();
     if paths.is_empty() {
-        println!("SKIPPED {name}: target/shader-replace holds no compiled replacement (WINMAC_SHADERS_DIR gives their sources)");
+        println!("SKIPPED {name}: target/shader-replace holds no compiled replacement (SVX_SHADERS_DIR gives their sources)");
         return;
     }
     let started = Instant::now();
@@ -3745,7 +3745,7 @@ fn every_compiled_replacement_is_read_wrapped_and_made_a_pipeline() {
         }
         match m.compute_pipeline(&container) {
             Ok(p) => m.release(p.handle),
-            Err(e) if e.contains("WINMAC_MSC_LIB") => {
+            Err(e) if e.contains("SVX_MSC_LIB") => {
                 println!("SKIPPED {name}: {e}");
                 return;
             }
@@ -3806,10 +3806,10 @@ fn dualsense_vehicle_query_is_recognized_without_sending_feedback() {
 #[test]
 fn halves_group_skip_matches_flattened_walk_bit_for_bit() {
     use crate::descriptor::metal::Entry;
-    use winmac_shader::emit::{self, Options};
-    use winmac_shader::emit::root::{Visibility, with_root_signature};
-    use winmac_shader::native::{ComputeIo, StageIo};
-    use winmac_shader::{Container, HwStage, NativeProgram, ResourceType, RootParam, RootType, UsedResource};
+    use silvex_shader::emit::{self, Options};
+    use silvex_shader::emit::root::{Visibility, with_root_signature};
+    use silvex_shader::native::{ComputeIo, StageIo};
+    use silvex_shader::{Container, HwStage, NativeProgram, ResourceType, RootParam, RootType, UsedResource};
 
     let name = "halves_group_skip_matches_flattened_walk_bit_for_bit";
     let Some(m) = bridge(name) else { return };
@@ -3884,10 +3884,10 @@ fn halves_group_skip_matches_flattened_walk_bit_for_bit() {
         io: StageIo::Cs(ComputeIo { rsrc2: 0, threads: [128, 1, 1] }),
         code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
     };
-    let ir = winmac_shader::ir::build(&native.code, true, 16).expect("ir");
-    let st = winmac_shader::structure::structure(&ir).expect("st");
-    let res = winmac_shader::resource::track(&ir, &native.layout, HwStage::Cs, Some(&st)).expect("res");
-    let io = winmac_shader::io::raise(&ir, &native).expect("io");
+    let ir = silvex_shader::ir::build(&native.code, true, 16).expect("ir");
+    let st = silvex_shader::structure::structure(&ir).expect("st");
+    let res = silvex_shader::resource::track(&ir, &native.layout, HwStage::Cs, Some(&st)).expect("res");
+    let io = silvex_shader::io::raise(&ir, &native).expect("io");
 
     let build_pipe = |halves_group_skip: bool| -> Option<(ComputePipeline, Vec<u8>)> {
         let opts = Options {
@@ -3905,7 +3905,7 @@ fn halves_group_skip_matches_flattened_walk_bit_for_bit() {
         let cont = with_root_signature(&sh.dxil, &built.root.serialize()).expect("sig");
         let pipe = match m.compute_pipeline(&cont) {
             Ok(p) => p,
-            Err(e) if e.contains("WINMAC_MSC_LIB") => {
+            Err(e) if e.contains("SVX_MSC_LIB") => {
                 println!("SKIPPED {name}: {e}");
                 return None;
             }

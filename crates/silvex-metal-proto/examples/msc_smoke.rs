@@ -24,7 +24,7 @@ fn main() {
 #[cfg(windows)]
 mod win {
     use std::time::{Duration, Instant};
-    use winmac_metal_proto::{Binding, Client, Record};
+    use silvex_metal_proto::{Binding, Client, Record};
     use windows_sys::Win32::System::Memory::*;
 
     const T: Duration = Duration::from_secs(20);
@@ -33,7 +33,7 @@ mod win {
     const HEAP_INDEX: u32 = 0;
     const SAMPLER_INDEX: u32 = 1;
     const TOP_LEVEL_INDEX: u32 = 2;
-    /// `winmac_shader::emit::VIEW_MARK_NONE`, `VIEW_WRITES_BYTES`.
+    /// `silvex_shader::emit::VIEW_MARK_NONE`, `VIEW_WRITES_BYTES`.
     const MARK_NONE: u32 = u32::MAX;
     const VIEW_WRITES_BYTES: usize = (1 << 22 | 1 << 21) / 8 + 4 * (1 << 16) + 4;
 
@@ -130,7 +130,7 @@ mod win {
         // with the same root signature, instead of loading the metallib.
         if let Ok(dxil_path) = std::env::var("MSC_SMOKE_DXIL") {
             let dxil = std::fs::read(&dxil_path).map_err(|e| format!("{dxil_path}: {e}"))?;
-            use winmac_metal_proto::RootParam;
+            use silvex_metal_proto::RootParam;
             const VOLATILE: u32 = 2;
             let params = [
                 RootParam {

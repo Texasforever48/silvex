@@ -259,7 +259,7 @@ fn pump(held: &mut Holding, why: Why) {
     // (`crate::host::unwaited`).
     let ran = std::cell::Cell::new(std::time::Duration::ZERO);
     let mut run = |queue: usize, segments: Vec<std::sync::Arc<crate::host::HostList>>| {
-        // One host submission, or with `WINMAC_COPY_ORDER=split` one more
+        // One host submission, or with `SVX_COPY_ORDER=split` one more
         // for each title copy in the piece that changes what its earlier
         // lists read: the part before it has run when the copy is made.
         let parts = crate::host::copy_order_parts(segments);
@@ -278,7 +278,7 @@ fn pump(held: &mut Holding, why: Why) {
     // The title's fence moves once the work before the Signal has run.
     let mut signal = |f: usize, value: u64| {
         // Left to whoever finishes the submission the host GPU has, with
-        // the hold on the fence (`WINMAC_ASYNC_SIGNALS`).
+        // the hold on the fence (`SVX_ASYNC_SIGNALS`).
         if unwaited::signal_after(f, value) {
             return;
         }
@@ -300,7 +300,7 @@ fn pump(held: &mut Holding, why: Why) {
         }
         finished
     };
-    // mac: `WINMAC_COALESCE_PIECES=1`: ready heads of
+    // mac: `SVX_COALESCE_PIECES=1`: ready heads of
     // every queue join one piece (`crate::hold::joined`).
     type Joined = (std::sync::Arc<crate::host::HostList>, bool);
     let leaves = |s: &std::sync::Arc<crate::host::HostList>, wait: &crate::hold::ValueWait| s.leaves(wait);
@@ -350,7 +350,7 @@ fn pump(held: &mut Holding, why: Why) {
         signal: &mut signal,
         owed: &mut owed,
         ahead: unwaited::prewarms(),
-        // mac (`WINMAC_LANDER=2`): a value a flight's landing will leave
+        // mac (`SVX_LANDER=2`): a value a flight's landing will leave
         // there meets it.
         met_ahead: &|wait| crate::host::relay::on() && crate::host::relay::met_ahead(wait),
         joining,
@@ -374,7 +374,7 @@ fn pump(held: &mut Holding, why: Why) {
     }
     static TIMER: std::sync::Once = std::sync::Once::new();
     TIMER.call_once(|| {
-        let _ = std::thread::Builder::new().name("winmac held work".into()).spawn(|| loop {
+        let _ = std::thread::Builder::new().name("silvex held work".into()).spawn(|| loop {
             std::thread::sleep(std::time::Duration::from_millis(2));
             pump_held_if_free(Why::Timer);
         });
@@ -426,7 +426,7 @@ fn account_frame(frame: u64) {
     let (fence_waits, fence_waited) = crate::fence::take_waited();
     let a = std::mem::take(&mut *account());
     let blocked = held().blocked(&read_value);
-    // `WINMAC_COPY_ORDER=split`: what it did this frame, on a line of its
+    // `SVX_COPY_ORDER=split`: what it did this frame, on a line of its
     // own (the line below is only written when work was held).
     if copy_cuts > 0 || copy_splits > 0 {
         tracing::info!(
@@ -449,7 +449,7 @@ fn account_frame(frame: u64) {
     }
     tracing::info!(
         frame,
-        // mac: with `WINMAC_AB` only (`crate::ab`): the frame's side.
+        // mac: with `SVX_AB` only (`crate::ab`): the frame's side.
         ab = crate::ab::label(),
         submissions = a.submissions,
         pieces = a.pieces,
@@ -544,7 +544,7 @@ extern "system" fn signal(this: This, fence: This, value: u64) -> HRESULT {
         } else if unwaited::signal_behind(this as usize, fence as usize, value) {
             // The fence moves when the queue's work the host GPU was left
             // with is finished, by whoever finishes it
-            // (`WINMAC_ASYNC_SIGNALS`).
+            // (`SVX_ASYNC_SIGNALS`).
         } else {
             // The queue's work the host GPU was left with has run first.
             unwaited::settle_signal(this as usize);
@@ -648,7 +648,7 @@ pub(crate) fn presented() -> u64 {
     FRAMES.load(Ordering::Relaxed)
 }
 
-/// mac: the last presented frame, for `WINMAC_KEYS=menu:` (winmac-hle's
+/// mac: the last presented frame, for `SVX_KEYS=menu:` (silvex-hle's
 /// input thread): its number (high 40 bits) and the draws run on the host
 /// since the frame before (low 24 bits, saturated), in one word so a reader
 /// never pairs one frame's number with another frame's draws.
@@ -768,7 +768,7 @@ fn log_planes(frame: u64, planes: u32, plane: *const Plane, found: &[Vec<This>],
     }
 }
 
-/// mac (`WINMAC_HDR`): the colour space (`DXGI_COLOR_SPACE_TYPE`) of each
+/// mac (`SVX_HDR`): the colour space (`DXGI_COLOR_SPACE_TYPE`) of each
 /// presented plane. A plane's parameters take 72 bytes, the colour space at
 /// +40; planes after the first carry the first plane's frame token. Every
 /// read is checked.
@@ -790,7 +790,7 @@ fn plane_colour_spaces(planes: u32, plane: *const Plane) -> Vec<u32> {
         .collect()
 }
 
-/// mac (`WINMAC_HDR`): the plane holding the title's HDR10 scene, when HDR
+/// mac (`SVX_HDR`): the plane holding the title's HDR10 scene, when HDR
 /// output is on and a plane is in colour space 12. Said once when found; a
 /// warning once if the title was told HDR is on but 600 frames passed without
 /// such a plane (the picture then stays SDR on the HDR10 layer).
@@ -802,20 +802,20 @@ fn hdr_scene_plane(frame: u64, planes: u32, plane: *const Plane, found: usize) -
     let scene = crate::hdr::scene_plane(&spaces).filter(|&k| k < found);
     if let Some(k) = scene {
         if !FOUND.swap(true, Ordering::Relaxed) {
-            tracing::info!(frame, plane = k, planes, "WINMAC_HDR: scene plane with colour space 12 (HDR10, BT.2020 PQ) found; shown as PQ");
+            tracing::info!(frame, plane = k, planes, "SVX_HDR: scene plane with colour space 12 (HDR10, BT.2020 PQ) found; shown as PQ");
         }
     } else if frame == 600 && !FOUND.load(Ordering::Relaxed) {
         tracing::warn!(
             frame,
             planes,
             colour_spaces = ?spaces,
-            "WINMAC_HDR: the title was told HDR is on, but no presented plane is in colour space 12 (HDR10); its SDR picture is shown converted to PQ"
+            "SVX_HDR: the title was told HDR is on, but no presented plane is in colour space 12 (HDR10); its SDR picture is shown converted to PQ"
         );
     }
     scene
 }
 
-/// The plane whose first resource is shown: `WINMAC_PRESENT_PLANE=<n>`
+/// The plane whose first resource is shown: `SVX_PRESENT_PLANE=<n>`
 /// (counted from 0) when that plane was found, else the plane whose first
 /// resource has the most pixels (on Series S plane 0 is a 1920x1080
 /// overlay and plane 1 the 3840x2160 picture). Ties keep the earlier plane.
@@ -823,7 +823,7 @@ fn hdr_scene_plane(frame: u64, planes: u32, plane: *const Plane, found: usize) -
 fn shown_plane(found: &[Vec<This>]) -> usize {
     static PLANE: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
     let want = *PLANE.get_or_init(|| {
-        std::env::var("WINMAC_PRESENT_PLANE").ok().and_then(|v| v.parse().ok())
+        std::env::var("SVX_PRESENT_PLANE").ok().and_then(|v| v.parse().ok())
     });
     let areas: Vec<u64> = found
         .iter()
@@ -863,7 +863,7 @@ fn pick_plane(want: Option<usize>, areas: &[u64]) -> usize {
 }
 
 /// Shows the first resource of one plane in our window (the largest
-/// plane unless `WINMAC_PRESENT_PLANE` picks another).
+/// plane unless `SVX_PRESENT_PLANE` picks another).
 ///
 /// shortcut: one plane, no scaling or placement, the source expected in
 /// the common state.
@@ -880,23 +880,23 @@ extern "system" fn present(
     // shows the frame as far as it ran); the frame line names such work.
     pump_held(Why::Present);
     // What ran is finished, before the picture and its state are looked at.
-    // mac (`WINMAC_LANDER=2`, 30 November): with the relay only where
+    // mac (`SVX_LANDER=2`, 30 November): with the relay only where
     // something at the present reads what the flights write; else the
     // picture's copy goes behind them on the GPU (`Host::present`).
     #[cfg(windows)]
     crate::host::present_ahead::settle_for_present(FRAMES.load(Ordering::Relaxed) + 1);
     let frame = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
-    // mac: the frame's draws, for `WINMAC_KEYS=menu:` (`last_presented`).
+    // mac: the frame's draws, for `SVX_KEYS=menu:` (`last_presented`).
     #[cfg(windows)]
     note_last_frame(
         frame,
         if crate::metal::on() { crate::list::title_draws() } else { crate::draw::drawn() },
     );
-    // mac: the auto-exposure's step (`WINMAC_EXPOSURE_REALTIME`).
+    // mac: the auto-exposure's step (`SVX_EXPOSURE_REALTIME`).
     crate::exposure_rate::presented();
-    // mac: `WINMAC_RENDER_SIZE_LOG=1` (`crate::render_size`): its 5 s line.
+    // mac: `SVX_RENDER_SIZE_LOG=1` (`crate::render_size`): its 5 s line.
     crate::render_size::presented(frame);
-    // mac: `WINMAC_AB` (`crate::ab`): the frame's lines name the side its
+    // mac: `SVX_AB` (`crate::ab`): the frame's lines name the side its
     // work ran on, and the side may flip here for the frames after.
     #[cfg(windows)]
     crate::ab::present(
@@ -939,7 +939,7 @@ extern "system" fn present(
         }
     }
     // The draws run so far, for the frame recorder's world frame
-    // (`WINMAC_RECORD_AT=w<n>`): read where `capture::presented` reads
+    // (`SVX_RECORD_AT=w<n>`): read where `capture::presented` reads
     // them, so that both tell the same frame as the world's first.
     #[cfg(windows)]
     let drawn = crate::draw::drawn();
@@ -947,14 +947,14 @@ extern "system" fn present(
     {
         crate::capture::presented(frame);
         if crate::capture::listed(frame) || crate::capture::has_targets() {
-            // mac (`WINMAC_LANDER=2`): the targets as the flights left them.
+            // mac (`SVX_LANDER=2`): the targets as the flights left them.
             crate::host::present_ahead::settle_late(crate::host::present_ahead::S_CAPTURE);
             crate::capture::dump_targets(frame);
         }
     }
     #[cfg(windows)]
     let found = plane_resources(planes, plane_parameters);
-    // mac (`WINMAC_HDR`): with HDR output on, the HDR10 scene plane is shown, wherever it is.
+    // mac (`SVX_HDR`): with HDR output on, the HDR10 scene plane is shown, wherever it is.
     #[cfg(windows)]
     let hdr_scene = hdr_scene_plane(frame, planes, plane_parameters, found.len());
     #[cfg(windows)]
@@ -991,7 +991,7 @@ extern "system" fn present(
         let state = crate::resource::host_transition(resource, COPY_SOURCE)
             .map_or(COPY_SOURCE, |(_, before)| before);
         // The other plane's first resource, blended over the picture when
-        // `WINMAC_PRESENT_COMPOSITE=1` (a 1080p overlay on Series S).
+        // `SVX_PRESENT_COMPOSITE=1` (a 1080p overlay on Series S).
         let other = (found.len() == 2)
             .then(|| found[1 - shown].first().copied())
             .flatten()
@@ -1006,7 +1006,7 @@ extern "system" fn present(
             crate::resource::host_transition(*o, s);
         }
         crate::resource::host_transition(resource, state);
-        // The frame recorder's end of a frame (`WINMAC_RECORD`): the
+        // The frame recorder's end of a frame (`SVX_RECORD`): the
         // picture is in `state` again.
         crate::replay::record::present(frame, Some((&texture, state)), drawn);
         #[cfg(feature = "diagnostics")]
@@ -1020,7 +1020,7 @@ extern "system" fn present(
     let _ = (planes, plane_parameters);
     S_OK
 }
-/// Diagnostics, `WINMAC_PRESENT_TARGET`: shows the render target it names
+/// Diagnostics, `SVX_PRESENT_TARGET`: shows the render target it names
 /// in place of the shown plane, if frame `frame` used one and the window
 /// takes it. False (always, unless the variable is set): the plane is shown
 /// as usual. No overlay is blended over a target.
@@ -1137,7 +1137,7 @@ extern "system" fn copy_page_mappings(
     // where the pages still are.
     #[cfg(windows)]
     {
-        // mac: the flags, and the settle's time (`WINMAC_SYNC_CENSUS`).
+        // mac: the flags, and the settle's time (`SVX_SYNC_CENSUS`).
         // The clock is read only with the census on.
         let census = crate::sync_census::on();
         let held = census && held().holds_work(this as usize);
@@ -1250,7 +1250,7 @@ mod tests {
     use super::*;
     use crate::object::slot;
 
-    /// Which plane gets shown: the one `WINMAC_PRESENT_PLANE` names when
+    /// Which plane gets shown: the one `SVX_PRESENT_PLANE` names when
     /// it names one, else the plane whose first resource has the most
     /// pixels. It only weighs the areas it is handed, so it runs on every
     /// host.
@@ -1319,8 +1319,8 @@ mod tests {
 
     #[test]
     fn queue_signals_complete_at_once() {
-        // Signals complete at once only without `WINMAC_ASYNC_SUBMIT` and
-        // `WINMAC_FLIGHT1`, which are off unless the environment sets them
+        // Signals complete at once only without `SVX_ASYNC_SUBMIT` and
+        // `SVX_FLIGHT1`, which are off unless the environment sets them
         // (this line has no mode lock for tests).
         let null = std::ptr::null();
         let desc = QueueDesc {
@@ -1386,7 +1386,7 @@ mod tests {
         assert!(at[1] > first);
     }
 
-    /// `WINMAC_HDR`: each plane's colour space at +40 of its 72 bytes; a
+    /// `SVX_HDR`: each plane's colour space at +40 of its 72 bytes; a
     /// plane with another frame token ends the list.
     #[cfg(windows)]
     #[test]

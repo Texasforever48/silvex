@@ -100,7 +100,7 @@ pub struct WeatherGlobals {
     pub active_season_idx: usize,
 }
 
-/// The title's first-person camera selector hook (`winmac_hle::firstperson`).
+/// The title's first-person camera selector hook (`silvex_hle::firstperson`).
 #[derive(Debug, Clone, Copy)]
 pub struct FirstPerson {
     /// The camera selector on the title's camera thread.
@@ -143,7 +143,7 @@ pub struct SettingsManager {
     pub hdr_supported: Function,
 }
 
-/// Bounded append guard for the 47,500-entry instance array (`WINMAC_INSTANCE_LIST_GUARD=1`).
+/// Bounded append guard for the 47,500-entry instance array (`SVX_INSTANCE_LIST_GUARD=1`).
 #[derive(Debug, Clone, Copy)]
 pub struct InstanceList {
     pub add: Function,
@@ -169,26 +169,26 @@ pub struct Hooks {
     /// allocator object (null before it is made and after the device's end) whose vtable entry
     /// +0x48 takes (this, address) and returns, under a lock of the title's, the size of the
     /// range it handed out there, 0 for an address it did not hand out, and entry +0xC0 (this,
-    /// address) whether the address lies in its block (`winmac_gpu::bvh`).
+    /// address) whether the address lies in its block (`silvex_gpu::bvh`).
     pub bvh_arena: Option<usize>,
     /// Offset in the image of `g_mem_bvh_alloc_fail_count_q`: two qwords counting the title's
     /// failed allocations of structure memory.
     pub bvh_alloc_fail: Option<usize>,
     /// The title's crowd and traffic density getters, whose answers the density options scale
-    /// (`winmac_hle::population`).
+    /// (`silvex_hle::population`).
     pub population: Option<Population>,
     /// Where the title's start-up stores its world detail distance scale, which the draw
-    /// distance option holds (`winmac_hle::population`).
+    /// distance option holds (`silvex_hle::population`).
     pub detail_scale: Option<ScaleStore>,
-    /// Weather progression and seasonal schedule hooks (`WINMAC_WEATHER_FIX`, `WINMAC_RAIN_FIX`).
+    /// Weather progression and seasonal schedule hooks (`SVX_WEATHER_FIX`, `SVX_RAIN_FIX`).
     pub weather: Option<Weather>,
-    /// The title's camera selector for first-person view (`winmac_hle::firstperson`).
+    /// The title's camera selector for first-person view (`silvex_hle::firstperson`).
     pub first_person: Option<FirstPerson>,
     /// The aim and speed vignette's two guard blocks (`aim_vignette`).
     pub aim_vignette: Option<AimVignette>,
     /// The title's frame settings manager (for `motion_blur`, `motion_blur_limit`, `motion_blur_scale`).
     pub settings: Option<SettingsManager>,
-    /// Bounded append guard for the 47,500-entry instance array (`WINMAC_INSTANCE_LIST_GUARD=1`).
+    /// Bounded append guard for the 47,500-entry instance array (`SVX_INSTANCE_LIST_GUARD=1`).
     pub instance_list: Option<InstanceList>,
 }
 

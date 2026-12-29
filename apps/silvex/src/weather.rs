@@ -1,5 +1,5 @@
 //! Dynamic weather progression and seasonal schedule fixes, installed before
-//! the title runs (`winmac_game::hooks::Weather`).
+//! the title runs (`silvex_game::hooks::Weather`).
 //!
 //! Covered by `NOTICE` for earlier GPL-3.0-or-later sources.
 //!
@@ -7,15 +7,15 @@
 //! at runtime from the title's own loaded in-memory `SetEntry` / `CycleEntry` /
 //! `DayPattern` tables — no title data tables or asset strings are embedded.
 //!
-//! Opt-in: the fixes are installed only when `WINMAC_WEATHER_FIX=1` and this
-//! build has a weather hook table (`winmac_game::hooks::Hooks::weather`). They
+//! Opt-in: the fixes are installed only when `SVX_WEATHER_FIX=1` and this
+//! build has a weather hook table (`silvex_game::hooks::Hooks::weather`). They
 //! are not installed, and no state of theirs is armed, otherwise.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use winmac_game::hooks::{Function, Weather};
+use silvex_game::hooks::{Function, Weather};
 
 
 const MAX_WEATHER_TYPES: usize = 256;
@@ -42,7 +42,7 @@ fn at() -> &'static At {
     AT.get().expect("weather hooks installed before title runs")
 }
 
-// Original trampolines populated by `winmac_loader::detour`.
+// Original trampolines populated by `silvex_loader::detour`.
 static ORIG_CLEAR_WEATHER_PERSIST: AtomicUsize = AtomicUsize::new(0);
 static ORIG_RESET_WEATHER_OVERRIDES: AtomicUsize = AtomicUsize::new(0);
 static ORIG_FIND_WEATHER_IN_SEASON: AtomicUsize = AtomicUsize::new(0);
@@ -1090,7 +1090,7 @@ extern "system" fn hook_update_dynamic() {
 // Installation
 // ---------------------------------------------------------------------------
 
-/// Whether `WINMAC_WEATHER_FIX` asks for the fixes: opt-in, only when it is `1`.
+/// Whether `SVX_WEATHER_FIX` asks for the fixes: opt-in, only when it is `1`.
 ///
 /// The fixes patch a module of the title in memory and arm a season sync and a
 /// watchdog of their own, so they stay off until the user asks for them.
@@ -1100,7 +1100,7 @@ fn parse_enabled(value: Option<&str>) -> bool {
 
 fn env_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| parse_enabled(std::env::var("WINMAC_WEATHER_FIX").ok().as_deref()))
+    *ON.get_or_init(|| parse_enabled(std::env::var("SVX_WEATHER_FIX").ok().as_deref()))
 }
 
 /// Atomically places the 1 byte patch + 10 detours; if ANY site fails to patch
@@ -1145,22 +1145,22 @@ where
 unsafe fn restore_code_bytes(target: usize, orig: &[u8]) {
     let mut current = vec![0u8; orig.len()];
     // SAFETY: mapped code verified readable at `target`; reading current bytes
-    // lets `winmac_loader::patch_code` restore `orig` through `VirtualProtect` + `FlushInstructionCache`.
+    // lets `silvex_loader::patch_code` restore `orig` through `VirtualProtect` + `FlushInstructionCache`.
     unsafe { core::ptr::copy_nonoverlapping(target as *const u8, current.as_mut_ptr(), orig.len()) };
-    if current != orig && !winmac_loader::patch_code(target as u64, 0, &current, orig) {
+    if current != orig && !silvex_loader::patch_code(target as u64, 0, &current, orig) {
         tracing::error!("weather: rollback at {target:#x} failed");
     }
 }
 
 /// Installs the dynamic weather and season fixes in the mapped image at `base`
-/// if this build has a weather hook table (`winmac_game::hooks::Hooks::weather`).
+/// if this build has a weather hook table (`silvex_game::hooks::Hooks::weather`).
 /// Call before the title runs.
 pub fn install(base: usize) {
     if !env_enabled() {
-        tracing::debug!("weather: not installed (WINMAC_WEATHER_FIX=1 installs the fixes)");
+        tracing::debug!("weather: not installed (SVX_WEATHER_FIX=1 installs the fixes)");
         return;
     }
-    let Some(w) = winmac_game::hooks::hooks().weather else {
+    let Some(w) = silvex_game::hooks::hooks().weather else {
         tracing::debug!("weather: no hook table for this build");
         return;
     };
@@ -1265,21 +1265,21 @@ pub fn install(base: usize) {
         &detours,
         // SAFETY: all 11 sites were verified above before any title thread runs.
         |addr, old, new| {
-            if winmac_loader::patch_code(addr as u64, 0, old, new) {
+            if silvex_loader::patch_code(addr as u64, 0, old, new) {
                 Ok(())
             } else {
                 Err(format!("patch at {addr:#x} failed"))
             }
         },
         |addr, entry, rip_rel, hook, orig| {
-            unsafe { winmac_loader::detour(addr, entry, rip_rel, hook, orig) }.map_err(|e| e.to_string())
+            unsafe { silvex_loader::detour(addr, entry, rip_rel, hook, orig) }.map_err(|e| e.to_string())
         },
         |addr, orig| unsafe { restore_code_bytes(addr, orig) },
     ) {
         Ok(placed) => {
             // Publish `AT` ONLY after all 11 hooks succeed atomically.
             let _ = AT.set(At { w, base });
-            println!("weather fix    on ({placed}/11 hooks; WINMAC_WEATHER_FIX=1)");
+            println!("weather fix    on ({placed}/11 hooks; SVX_WEATHER_FIX=1)");
             tracing::info!("weather: dynamic weather & season fixes installed ({placed}/11 hooks)");
         }
         Err(why) => {
@@ -1310,7 +1310,7 @@ mod tests {
     /// left unset.
     #[test]
     fn partial_detour_failure_rolls_back_all_sites_and_leaves_at_unset() {
-        let w = winmac_game::hooks::hooks()
+        let w = silvex_game::hooks::hooks()
             .weather
             .expect("weather hook table");
         let origs: [AtomicUsize; 10] = std::array::from_fn(|_| AtomicUsize::new(0));

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds dxc-d3dmetal, a minimal DXC front end over the libdxcompiler.dylib
-# that D3DMetal ships, for WINMAC_HELPER_DXC (see docs/macos.md):
+# that D3DMetal ships, for SVX_HELPER_DXC (see docs/macos.md):
 #   tools/macos/dxc-d3dmetal.sh OUTPUT
 # The source is kept here because the repository's asset policy allows shell
 # scripts but not C++ files. The library is x86_64 only, so this builds for
@@ -10,7 +10,7 @@ out="$1"
 [ -n "$out" ] || { echo "usage: $0 OUTPUT" >&2; exit 2; }
 /usr/bin/clang++ -arch x86_64 -std=c++17 -O2 -x c++ -o "$out" - <<'CPP'
 // A minimal DXC front end over the libdxcompiler.dylib that D3DMetal ships,
-// for `WINMAC_HELPER_DXC`: `dxc-d3dmetal -T PROFILE -E ENTRY -Fo OUTPUT
+// for `SVX_HELPER_DXC`: `dxc-d3dmetal -T PROFILE -E ENTRY -Fo OUTPUT
 // INPUT [FLAGS]`, the form crates/silvex-gpu/build.rs uses. The library is
 // x86_64 only, so this builds for x86_64 and runs under Rosetta. DXC_LIB
 // names the library; the build script sets it.
@@ -162,7 +162,7 @@ static std::wstring wide(const char *s) {
 
 int main(int argc, char **argv) {
     // `-dumpbin CONTAINER`: the container's disassembly on stdout, for reading a translated program
-    // (WINMAC_METAL_DUMP_COMPUTE writes them; a current llvm-dis refuses DXIL's data layout).
+    // (SVX_METAL_DUMP_COMPUTE writes them; a current llvm-dis refuses DXIL's data layout).
     bool dump = argc == 3 && !strcmp(argv[1], "-dumpbin");
     if (!dump && (argc < 8 || strcmp(argv[1], "-T") || strcmp(argv[3], "-E") || strcmp(argv[5], "-Fo"))) {
         fprintf(stderr, "Expected -T PROFILE -E ENTRY -Fo OUTPUT INPUT [FLAGS], or -dumpbin CONTAINER\n");

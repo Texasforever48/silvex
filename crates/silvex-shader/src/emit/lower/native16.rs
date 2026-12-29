@@ -1,5 +1,5 @@
 //! Native binary16 arithmetic (`Mac::native_f16`, `emit::Options::native_f16`,
-//! `WINMAC_NATIVE_F16=1`).
+//! `SVX_NATIVE_F16=1`).
 //!
 //! Without it an f16 addition, multiplication or multiply-add is computed in
 //! f32 from operands widened with `legacyF16ToF32` and narrowed back with a
@@ -22,7 +22,7 @@ use super::*;
 impl Lower<'_> {
     /// Whether f16 arithmetic at this program point is the host's binary16.
     pub(super) fn native16(&self) -> bool {
-        self.mode16 != Some(3) && (self.x.mac.native_f16 || super::host16::forced("WINMAC_NATIVE_F16"))
+        self.mode16 != Some(3) && (self.x.mac.native_f16 || super::host16::forced("SVX_NATIVE_F16"))
     }
 
     /// The f16 in the low 16 bits of `bits` as a `half`, in `block`.

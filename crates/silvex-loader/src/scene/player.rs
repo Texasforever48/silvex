@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Adapted from earlier GPL-3.0-or-later projects (see NOTICE).
-//! Plays a scene (`WINMAC_SCENE`). The runner supplies a disposable copy of the saves, and the input hub arms the
+//! Plays a scene (`SVX_SCENE`). The runner supplies a disposable copy of the saves, and the input hub arms the
 //! player once gameplay has settled. It runs only on the title's outer interpreter call, never on the input thread.
 #[path = "native.rs"]
 mod native;
@@ -155,7 +155,7 @@ const TLS_SCRIPT_THREAD: usize = 0x1478;
 
 /// # Safety
 /// The image is mapped with the supplied layout and no title thread has run.
-pub unsafe fn install(base: usize, info: &winmac_pe::ImageInfo) -> Result<&'static Scene> {
+pub unsafe fn install(base: usize, info: &silvex_pe::ImageInfo) -> Result<&'static Scene> {
     let scene = scene().map_err(|why| anyhow::anyhow!(why))?;
     let size = info.size_of_image as usize;
     ensure!(

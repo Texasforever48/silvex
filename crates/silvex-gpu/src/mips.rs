@@ -1,5 +1,5 @@
 //! Streamed mip levels held on the card only, under handles
-//! (`WINMAC_MIPS_ON_CARD`, off unless set).
+//! (`SVX_MIPS_ON_CARD`, off unless set).
 //!
 //! The design: the handles and their generations, the changes of a handle's level set
 //! and their order, the transient buffers and the holds storage requests
@@ -99,7 +99,7 @@
 //! every complete such texture on the card by its name, with its users; one
 //! whose users are gone is kept, least recently kept dropped first past a
 //! ceiling: a twenty-fourth of the governor's target between 128 and 512 MiB
-//! (128 MiB while the governor reports none), or `WINMAC_KEPT_MIPS_MB`.
+//! (128 MiB while the governor reports none), or `SVX_KEPT_MIPS_MB`.
 //! Kept textures are not dropped by texture heaps' free space against
 //! what the card's budget asks; this line has no such figure for its
 //! heaps, so only the ceiling is implemented. A change whose name is found takes
@@ -858,7 +858,7 @@ pub enum Destination {
 }
 
 /// Where the storage queue writes a request's bytes, asked when the request
-/// is enqueued and kept with it to its end (`winmac_hle` dstorage
+/// is enqueued and kept with it to its end (`silvex_hle` dstorage
 /// `enqueue_request`, `into_destination`, [`landed`]): from then on the
 /// request names the memory, so a buffer's memory is held from then on.
 pub fn destination(at: usize, len: usize) -> Destination {
@@ -908,7 +908,7 @@ fn cover(landed: &mut BTreeMap<usize, usize>, from: usize, to: usize) -> (usize,
     (end - start - before, twice)
 }
 
-/// A storage request into `into` ended, `ok` or failed (`winmac_hle`
+/// A storage request into `into` ended, `ok` or failed (`silvex_hle`
 /// dstorage, on the worker, before the status entry after it is written).
 /// If that lies in a transient buffer, the bytes it names are landed; the
 /// buffer whose every byte has then landed is detiled here and its uploads
@@ -925,7 +925,7 @@ pub fn landed(into: Destination, ok: bool) {
         Change { id: u64, shape: Arc<Shape>, hosted: Arc<Hosted>, new: (u32, u32), cpu: bool, image: Image, origin: (Kind, bool) },
         Check(Box<Check>, Image),
     }
-    type Image = Option<(Option<winmac_formats::texture::Layout>, u32)>;
+    type Image = Option<(Option<silvex_formats::texture::Layout>, u32)>;
     let complete = with_mips(|m| {
         // The hold keeps the memory, so no other buffer starts at its
         // address: the entry there, if any, is the hold's buffer. None: every
@@ -1105,7 +1105,7 @@ fn piece_hash(bytes: &[u8]) -> u64 {
 /// `first`, as the title shifts it (`desc_rewrite_texture_srv_mip_range`
 /// The width and the height shifted right by `first`, `first`
 /// levels fewer).
-fn shifted_layout(key: &[u32; 14], first: u32) -> Option<winmac_formats::texture::Layout> {
+fn shifted_layout(key: &[u32; 14], first: u32) -> Option<silvex_formats::texture::Layout> {
     let mut k = *key;
     let width = ((u64::from(k[5]) << 32) | u64::from(k[4])) >> (first & 0x3F);
     k[4] = width as u32;
@@ -1118,7 +1118,7 @@ fn shifted_layout(key: &[u32; 14], first: u32) -> Option<winmac_formats::texture
 
 /// Where the layout puts level `level` of slice `slice` in the range's
 /// image: `[start, end)`.
-fn place(layout: &winmac_formats::texture::Layout, level: u32, slice: u32) -> (u64, u64) {
+fn place(layout: &silvex_formats::texture::Layout, level: u32, slice: u32) -> (u64, u64) {
     let m = &layout.mips[level as usize];
     let start = u64::from(slice) * layout.slice_size + m.offset;
     let extent = match m.tail {
@@ -1134,13 +1134,13 @@ fn place(layout: &winmac_formats::texture::Layout, level: u32, slice: u32) -> (u
 /// others at 0, never detiled from it). Its detiling of a level reads the
 /// level's bytes where the full layout's would read them in the image.
 fn relocated(
-    layout: &winmac_formats::texture::Layout,
+    layout: &silvex_formats::texture::Layout,
     slice: u32,
     offset: u64,
     len: u64,
     pieces: &[(u32, u32)],
     shift: u32,
-) -> winmac_formats::texture::Layout {
+) -> silvex_formats::texture::Layout {
     let mut r = layout.clone();
     r.slices = 1;
     r.slice_size = len;
@@ -1154,7 +1154,7 @@ fn relocated(
 /// The rows of level `level` (of `layout`, whose level 0 is the title's
 /// `shift`) as an upload takes them: the bytes of a row, the bytes of a
 /// depth slice, the depth slices.
-fn rows_of(layout: &winmac_formats::texture::Layout, level: u32) -> (u64, u64, u32) {
+fn rows_of(layout: &silvex_formats::texture::Layout, level: u32) -> (u64, u64, u32) {
     let m = &layout.mips[level as usize];
     let row = u64::from(m.width) * u64::from(layout.desc.element_bytes);
     (row, row * u64::from(m.height), layout.subresource_depth(level))
@@ -1180,7 +1180,7 @@ fn detile(
     offset: u64,
     bytes: &[u8],
     cpu: bool,
-    image: Option<&(winmac_formats::texture::Layout, u32)>,
+    image: Option<&(silvex_formats::texture::Layout, u32)>,
     count: usize,
     hashes: bool,
 ) -> Detiled {
@@ -1189,7 +1189,7 @@ fn detile(
         Some((layout, shift)) => (layout, *shift),
         None => (shape.layout(), 0),
     };
-    let three_d = layout.desc.dimension == winmac_formats::texture::Dimension::Tex3d;
+    let three_d = layout.desc.dimension == silvex_formats::texture::Dimension::Tex3d;
     let len = bytes.len() as u64;
     let end = offset + len;
     let whole = offset == 0 && len >= layout.size;
@@ -1364,7 +1364,7 @@ fn complete(store: &mut Store, handle: u64, r: &mut Record, c: Change) {
         return;
     }
     let layout = shape.layout();
-    let slices = if layout.desc.dimension == winmac_formats::texture::Dimension::Tex3d { 1 } else { layout.slices };
+    let slices = if layout.desc.dimension == silvex_formats::texture::Dimension::Tex3d { 1 } else { layout.slices };
     let missing = (c.new.0..c.new.1.min(layout.desc.mips))
         .flat_map(|level| (0..slices).map(move |slice| (level, slice)))
         .filter(|p| !c.done.contains(p))
@@ -1387,7 +1387,7 @@ fn complete(store: &mut Store, handle: u64, r: &mut Record, c: Change) {
     // the old texture can be shared and its reads can finish out of order.
     static REUSE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if c.new.0 == c.new.1 && r.range.kind == Kind::InPlace && r.shown_whole
-        && *REUSE.get_or_init(|| std::env::var("WINMAC_MIPS_REUSE").as_deref() == Ok("1"))
+        && *REUSE.get_or_init(|| std::env::var("SVX_MIPS_REUSE").as_deref() == Ok("1"))
         && let Some((first, _, old)) = &r.shown
         && reuse_shrink(*first, c.first, old.bytes(), hosted.bytes())
     {
@@ -1663,13 +1663,13 @@ fn kept_limit_under_pressure(target: u64, cap: Option<u64>, over: u64) -> u64 {
     kept_limit(target, cap).saturating_sub(over)
 }
 
-/// `WINMAC_KEPT_MIPS_MB=<n>`: an optional override of [`kept_limit`], in MiB.
+/// `SVX_KEPT_MIPS_MB=<n>`: an optional override of [`kept_limit`], in MiB.
 fn kept_cap() -> Option<u64> {
     static CAP: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     *CAP.get_or_init(|| {
-        let cap = parse_kept_cap(std::env::var("WINMAC_KEPT_MIPS_MB").ok().as_deref());
+        let cap = parse_kept_cap(std::env::var("SVX_KEPT_MIPS_MB").ok().as_deref());
         if let Some(bytes) = cap {
-            tracing::info!(mb = bytes >> 20, "kept mip levels: no more than this kept (WINMAC_KEPT_MIPS_MB)");
+            tracing::info!(mb = bytes >> 20, "kept mip levels: no more than this kept (SVX_KEPT_MIPS_MB)");
         }
         cap
     })
@@ -1769,13 +1769,13 @@ pub(crate) fn trim_for_pressure(target: u64, over: u64) {
 pub(crate) fn submission() {
     static DEFER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static MISSES: AtomicU64 = AtomicU64::new(0);
-    if *DEFER.get_or_init(|| std::env::var("WINMAC_TRIM_DEFER").as_deref() == Ok("1")) {
+    if *DEFER.get_or_init(|| std::env::var("SVX_TRIM_DEFER").as_deref() == Ok("1")) {
         trim_on_submission(&MIPS, &MISSES);
     } else {
         with_mips(|state| state.store.trim());
     }
 }
-/// Diagnostics builds with `WINMAC_KEPT_CHECK=1` (read once): a change
+/// Diagnostics builds with `SVX_KEPT_CHECK=1` (read once): a change
 /// answered from the store is still read and detiled as before, and the
 /// hash of each piece it detiles is compared with the hash of what filled
 /// the found texture there ([`Stored::hashes`], made at its fill and
@@ -1785,7 +1785,7 @@ fn kept_check() -> bool {
     #[cfg(feature = "diagnostics")]
     {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| std::env::var_os("WINMAC_KEPT_CHECK").is_some_and(|v| v == "1"))
+        *ON.get_or_init(|| std::env::var_os("SVX_KEPT_CHECK").is_some_and(|v| v == "1"))
     }
     #[cfg(not(feature = "diagnostics"))]
     false
@@ -1967,7 +1967,7 @@ const PREMISE_NAMES: [&str; PREMISES] = [
     "a mip texture with no name (no file record for its texinfo, or the texinfo before its file's table): never kept",
     "a name found in the store with another description than the change's (the name does not name one texture)",
     "a read made for a change answered from the store",
-    "a piece of a found texture detiled again differs from what filled it (WINMAC_KEPT_CHECK; expected 0)",
+    "a piece of a found texture detiled again differs from what filled it (SVX_KEPT_CHECK; expected 0)",
     "no budget reported for the card's memory (nothing is kept)",
 ];
 /// Since the start, in every build.
@@ -2148,12 +2148,12 @@ pub(crate) fn line(frames: u64) {
     }
 }
 
-/// Whether the switch is on (`WINMAC_MIPS_ON_CARD`, not 0; read once). The
+/// Whether the switch is on (`SVX_MIPS_ON_CARD`, not 0; read once). The
 /// front end places its replacements only then, so no handle exists
 /// without it.
 pub fn on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WINMAC_MIPS_ON_CARD").is_some_and(|v| !v.is_empty() && v != "0"))
+    *ON.get_or_init(|| std::env::var_os("SVX_MIPS_ON_CARD").is_some_and(|v| !v.is_empty() && v != "0"))
 }
 
 #[cfg(test)]
@@ -2311,7 +2311,7 @@ mod tests {
         set_levels(handle, 2);
         issued(handle);
         let ops = take();
-        let reuse = std::env::var("WINMAC_MIPS_REUSE").as_deref() == Ok("1");
+        let reuse = std::env::var("SVX_MIPS_REUSE").as_deref() == Ok("1");
         assert_eq!(Arc::ptr_eq(&old, &shown(&ops, 2)), reuse);
         assert_eq!(ops.iter().any(|op| matches!(op, Op::Copy { .. })), !reuse);
         release(handle);

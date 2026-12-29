@@ -51,7 +51,7 @@ struct Controls: View {
                     }
                 }
                 if !resetError.isEmpty { Text(resetError).foregroundStyle(warning) }
-                if settings.values["WINMAC_KEYMAP"] != "legacy" {
+                if settings.values["SVX_KEYMAP"] != "legacy" {
                     Text("WASD drives. Use the arrows to navigate the phone and Backspace to go back.")
                 }
                 Text("Click the game window to capture the mouse. F6 or Option + Esc releases it. Open settings with F10 or View + Menu.")

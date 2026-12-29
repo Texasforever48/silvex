@@ -17,9 +17,9 @@ This is the design document of the native Metal backend. It describes the D3DMet
    6. `ExecuteCommandLists`, Signal, wait;
    7. finish: copy-back and bottom-of-pipe writes.
 
-   With `WINMAC_ASYNC_SUBMIT` the finish is deferred. With `WINMAC_FLIGHTS` the next submission is prepared while one runs; at most one is on the GPU.
+   With `SVX_ASYNC_SUBMIT` the finish is deferred. With `SVX_FLIGHTS` the next submission is prepared while one runs; at most one is on the GPU.
 4. **Present.** `queue.rs:present` → `Host::present`: composite, `CopyResource` into the swap chain, `Present(0)`.
-5. **Shaders.** `winmac-shader` runs the stages gfx10 decode → `ir` (SSA) → `structure` → `range` → `resource` → `emit::lower`. The DXIL emitter (DXIL SM 6.6, about 16k lines) produces what D3DMetal compiles to Metal. Results are cached in `shader_cache.rs` and the pipeline library.
+5. **Shaders.** `silvex-shader` runs the stages gfx10 decode → `ir` (SSA) → `structure` → `range` → `resource` → `emit::lower`. The DXIL emitter (DXIL SM 6.6, about 16k lines) produces what D3DMetal compiles to Metal. Results are cached in `shader_cache.rs` and the pipeline library.
 
 ## Why this is slow on a 24 GB M5 Pro
 
@@ -38,8 +38,8 @@ The root cause is that **D3DMetal refuses `OpenExistingHeapFromAddress*`** (`inp
 About 87 % of the change checks and about 96 % of the copied bytes are on the title's physical-page views (`MapViewOfFile3`, MEM_MAPPED; `silvex-hle/src/modules/xmem.rs`).
 
 What we tried for zero-copy inside D3DMetal:
-- `WINMAC_ALIAS_BUFFERS` (`mach_vm_remap` onto D3DMetal's buffers). It covers private memory only and saves 17 ms of copies.
-- `WINMAC_PHYSICAL_TILES` (reserved buffers on section heaps). It wires about 7.5 GB, too much for 24 GB.
+- `SVX_ALIAS_BUFFERS` (`mach_vm_remap` onto D3DMetal's buffers). It covers private memory only and saves 17 ms of copies.
+- `SVX_PHYSICAL_TILES` (reserved buffers on section heaps). It wires about 7.5 GB, too much for 24 GB.
 
 ## Target: a native Metal backend with title memory shared with the GPU
 
@@ -70,7 +70,7 @@ The cut goes below `list.rs`, `draw.rs` and `hold.rs`, at `HostList` plus `Host`
 These stay as they are:
 - title-object emulation, `hold.rs`/`queue.rs`, `draw::State`;
 - pipeline stream parsing;
-- `winmac-shader` up to `resource`;
+- `silvex-shader` up to `resource`;
 - `shader_cache`.
 
 ## Process model

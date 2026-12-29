@@ -6,7 +6,7 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use winmac_formats::pagetable::{CAPACITY, Outputs, Scratch};
+use silvex_formats::pagetable::{CAPACITY, Outputs, Scratch};
 
 /// A deterministic generator, so every run builds the same copies.
 struct Lcg(u64);

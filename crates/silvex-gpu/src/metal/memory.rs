@@ -1,4 +1,4 @@
-//! mac: title memory as Metal buffers, with no copy (`WINMAC_GPU=metal`).
+//! mac: title memory as Metal buffers, with no copy (`SVX_GPU=metal`).
 //!
 //! Each committed range of GPU-visible title memory is wrapped once as a
 //! shared, untracked Metal buffer over the same pages
@@ -41,10 +41,10 @@ pub(crate) struct Wrap {
     pub(crate) owned: bool,
     /// True once `translate` or `span` handed out this wrap to GPU work.
     pub(crate) touched: AtomicBool,
-    /// mac (`WINMAC_METAL_LAZY_RESIDENCY`): true while this wrap's buffer
+    /// mac (`SVX_METAL_LAZY_RESIDENCY`): true while this wrap's buffer
     /// is not resident: a step of a large commit that nothing has used yet.
     pub(crate) lazy: AtomicBool,
-    /// Last frame this wrap was handed to GPU work (`WINMAC_METAL_EVICT_IDLE_WRAPS`).
+    /// Last frame this wrap was handed to GPU work (`SVX_METAL_EVICT_IDLE_WRAPS`).
     pub(crate) last_used: AtomicU64,
 }
 
@@ -62,7 +62,7 @@ impl Wrap {
         }
         if self.lazy.load(Ordering::Acquire) && !self.owned {
             // A view of a physical section made without residency
-            // (`WINMAC_METAL_ALIAS_LAZY`): the section's buffer is
+            // (`SVX_METAL_ALIAS_LAZY`): the section's buffer is
             // resident when this returns, whichever of its views came
             // first.
             section_pages_used(self.handle, self.gpu, self.len);
@@ -83,7 +83,7 @@ impl Wrap {
     }
 }
 
-/// mac: `WINMAC_METAL_LAZY_RESIDENCY=1` (off unless set): a commit of the
+/// mac: `SVX_METAL_LAZY_RESIDENCY=1` (off unless set): a commit of the
 /// title's of [`LAZY_MIN`] bytes or more is wrapped as steps of [`LAZY_STEP`]
 /// bytes, each a buffer of its own that is not resident until something
 /// hands it to GPU work: a lookup here ([`Wrap::used`]) or a page of it
@@ -91,13 +91,13 @@ impl Wrap {
 /// reaches title memory. A page the title committed and never wrote is not
 /// wired then, so it does not exist. Late in the scripted scene 1.65 of the
 /// 2.97 GiB of such commits had never been written
-/// (`WINMAC_METAL_ZERO_SCAN`).
+/// (`SVX_METAL_ZERO_SCAN`).
 pub(crate) fn lazy_residency() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("WINMAC_METAL_LAZY_RESIDENCY").is_ok_and(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var("SVX_METAL_LAZY_RESIDENCY").is_ok_and(|v| v != "0"))
 }
 
-/// mac (`WINMAC_METAL_ALIAS_LAZY`): the buffers of physical sections made
+/// mac (`SVX_METAL_ALIAS_LAZY`): the buffers of physical sections made
 /// without residency (`crate::alias::MetalPhysicalHeap::new_lazy`), each
 /// with its bytes and whether it has been made resident since.
 static LAZY_SECTIONS: RwLock<BTreeMap<Handle, (usize, bool)>> = RwLock::new(BTreeMap::new());
@@ -345,7 +345,7 @@ pub(crate) fn translate_root_view(va: u64) -> Option<Place> {
         }
     };
     let va_u = va as usize;
-    // mac (`WINMAC_PAGER_ARENA`): in the pager's arena the window ends with the step `va` lies in, where no
+    // mac (`SVX_PAGER_ARENA`): in the pager's arena the window ends with the step `va` lies in, where no
     // hand-out runs from one step into the next: each step is a buffer of its own, and a window over two is a
     // third buffer of 64 MiB over both.
     let (lo_limit, hi_limit) = crate::pager::within_step(va_u, lo_limit, hi_limit);
@@ -584,7 +584,7 @@ fn span_for_root_view(map: &BTreeMap<usize, Wrap>, va: usize, first: usize, run_
         } else {
             mark_wraps_used(map, span_start, span_end, !canonical);
             let m = super::metal()?;
-            // mac (`WINMAC_PAGER_ARENA`): a span over steps, said (the first of them).
+            // mac (`SVX_PAGER_ARENA`): a span over steps, said (the first of them).
             crate::pager::span_made(va, span_end - va, span_start, span_len);
             note_span_made(run_signature(map, span_start, span_end), span_len);
             let made = wrap_writable(m, span_start, span_len, false)?;
@@ -688,7 +688,7 @@ fn span_for_root_view(map: &BTreeMap<usize, Wrap>, va: usize, first: usize, run_
     }
 }
 
-/// mac, diagnostics (`WINMAC_METAL_HITCH_MS`): the physical pages a run of
+/// mac, diagnostics (`SVX_METAL_HITCH_MS`): the physical pages a run of
 /// wraps `[start, end)` shows, as a number: the sequence of each wrap's
 /// buffer, offset in it and length. Two runs with the same number show the
 /// same pages in the same order, wherever they are mapped.
@@ -742,18 +742,18 @@ pub(crate) fn take_span_counts() -> [(u64, u64); 4] {
 static SPANS: RwLock<BTreeMap<(usize, usize), Wrap>> = RwLock::new(BTreeMap::new());
 /// The longest span made: one starting further below an address cannot hold it.
 static SPAN_MAX: AtomicU64 = AtomicU64::new(0);
-/// Opt-in switch (`WINMAC_METAL_CANONICAL_SPANS=1` enables; off by default in
+/// Opt-in switch (`SVX_METAL_CANONICAL_SPANS=1` enables; off by default in
 /// code, enabled by `tools/macos/play-main-mac.sh`): route lookups and GPU
 /// page-table entries inside owned multi-wrap spans through the canonical
 /// owned `MTLBuffer`.
 pub(crate) fn canonical_spans_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_METAL_CANONICAL_SPANS")
+        let on = std::env::var("SVX_METAL_CANONICAL_SPANS")
             .ok()
             .is_some_and(|v| matches!(v.as_str(), "1" | "true" | "on" | "yes"));
         if on {
-            tracing::info!("WINMAC_METAL_CANONICAL_SPANS=1: canonical owned-span routing enabled");
+            tracing::info!("SVX_METAL_CANONICAL_SPANS=1: canonical owned-span routing enabled");
         }
         on
     })
@@ -1201,7 +1201,7 @@ thread_local! {
     static WRAP_CACHE: std::cell::RefCell<WrapCache> = const { std::cell::RefCell::new(WrapCache::new()) };
 }
 
-/// `WINMAC_METAL_PUMP_WRAP_CACHE=1` (off unless
+/// `SVX_METAL_PUMP_WRAP_CACHE=1` (off unless
 /// set). A pump looks every address of a batch's commands up in the wraps,
 /// each lookup taking the wraps' lock; with the switch it keeps
 /// the thread's cache of the last wraps found ([`WrapCacheGuard`]) for the
@@ -1209,9 +1209,9 @@ thread_local! {
 pub(crate) fn pump_wrap_cache() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_PUMP_WRAP_CACHE");
+        let on = crate::switch::on("SVX_METAL_PUMP_WRAP_CACHE");
         if on {
-            tracing::info!("WINMAC_METAL_PUMP_WRAP_CACHE=1: a batch of submissions resolves its addresses with the thread's wrap cache");
+            tracing::info!("SVX_METAL_PUMP_WRAP_CACHE=1: a batch of submissions resolves its addresses with the thread's wrap cache");
         }
         on
     })
@@ -1544,7 +1544,7 @@ fn span(map: &BTreeMap<usize, Wrap>, va: usize, len: usize) -> Option<(Place, bo
         } else {
             mark_wraps_used(map, span_start, span_end, !canonical);
             let m = super::metal()?;
-            // mac (`WINMAC_PAGER_ARENA`): a span over steps of the pager's arena, said (the first of them).
+            // mac (`SVX_PAGER_ARENA`): a span over steps of the pager's arena, said (the first of them).
             crate::pager::span_made(va, len, span_start, span_len);
             note_span_made(run_signature(map, span_start, span_end), span_len);
             let made = wrap_writable(m, span_start, span_len, false)?;
@@ -1642,7 +1642,7 @@ fn span(map: &BTreeMap<usize, Wrap>, va: usize, len: usize) -> Option<(Place, bo
     }
 }
 
-/// `WINMAC_METAL_WRAP_FAST=1` (off unless set). A
+/// `SVX_METAL_WRAP_FAST=1` (off unless set). A
 /// wrap that overlaps none there is releases and changes no wrap, so it does
 /// not need [`BUILDING`] for writing: it is added under the wraps' own lock.
 /// Every wrap took `BUILDING` for writing, and every heap slot built on a
@@ -1655,9 +1655,9 @@ fn span(map: &BTreeMap<usize, Wrap>, va: usize, len: usize) -> Option<(Place, bo
 fn wrap_fast() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_WRAP_FAST");
+        let on = crate::switch::on("SVX_METAL_WRAP_FAST");
         if on {
-            tracing::info!("WINMAC_METAL_WRAP_FAST=1: a wrap that overlaps no other is added without the slot builders' lock");
+            tracing::info!("SVX_METAL_WRAP_FAST=1: a wrap that overlaps no other is added without the slot builders' lock");
         }
         on
     })
@@ -1702,7 +1702,7 @@ pub(crate) fn wrap_slice(at: usize, len: usize, handle: Handle, base_offset: usi
         }
         let adj_touched = map.range(..at).next_back().is_some_and(|(&s, w)| s + w.len == at && w.touched.load(Ordering::Acquire))
             || map.get(&at.saturating_add(len)).is_some_and(|w| w.touched.load(Ordering::Acquire));
-        // mac (`WINMAC_METAL_ALIAS_LAZY`): a view of a section whose buffer is not resident yet.
+        // mac (`SVX_METAL_ALIAS_LAZY`): a view of a section whose buffer is not resident yet.
         let lazy = section_waits(handle);
         let id = super::pages::added(at as u64, len as u64, gpu, lazy.then_some(handle));
         map.insert(
@@ -1780,9 +1780,9 @@ pub(crate) fn wrap(at: usize, len: usize) {
     wrap_range(m, at, len, who, false);
 }
 
-/// mac (`WINMAC_PAGER_ARENA`, `crate::pager`): a step of the pager's arena,
+/// mac (`SVX_PAGER_ARENA`, `crate::pager`): a step of the pager's arena,
 /// committed just now, wrapped; with `lazy` as a step of a large commit is:
-/// not resident until used, where `WINMAC_METAL_LAZY_RESIDENCY` is on.
+/// not resident until used, where `SVX_METAL_LAZY_RESIDENCY` is on.
 pub(crate) fn wrap_step(at: usize, len: usize, lazy: bool) {
     let Some(m) = super::metal() else { return };
     wrap_range(m, at, len, 0, lazy && lazy_residency());
@@ -2167,16 +2167,16 @@ pub(crate) fn finished_frame() -> u64 {
     FINISHED.load(Ordering::Relaxed)
 }
 
-/// `WINMAC_METAL_ASYNC_REAP=1`: opt-in background worker (`winmac-metal-reap`)
+/// `SVX_METAL_ASYNC_REAP=1`: opt-in background worker (`silvex-metal-reap`)
 /// that drains `GRAVE`, deferred unmaps, and periodic eviction off the submit
 /// thread so `m.completed()` / `m.release()` / `VirtualFree` do not stall frame
 /// pacing.
 fn async_reap_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_ASYNC_REAP");
+        let on = crate::switch::on("SVX_METAL_ASYNC_REAP");
         if on {
-            tracing::info!("WINMAC_METAL_ASYNC_REAP=1: offloading grave reaping and periodic eviction to winmac-metal-reap");
+            tracing::info!("SVX_METAL_ASYNC_REAP=1: offloading grave reaping and periodic eviction to silvex-metal-reap");
         }
         on
     })
@@ -2270,7 +2270,7 @@ impl AsyncReapQueue {
             return;
         }
         if let Ok(h) = std::thread::Builder::new()
-            .name("winmac-metal-reap".into())
+            .name("silvex-metal-reap".into())
             .spawn(worker)
         {
             *slot = Some(h);
@@ -2302,7 +2302,7 @@ fn reap_batch(
     run_evict_tex: bool,
     run_evict_typed: bool,
 ) {
-    // mac (`WINMAC_METAL_GOVERNOR`): the device's memory, looked at once a frame; past its target the pass runs
+    // mac (`SVX_METAL_GOVERNOR`): the device's memory, looked at once a frame; past its target the pass runs
     // without waiting for its turn.
     let for_target = if run_governor {
         super::governor::look(latest_frame)
@@ -2515,15 +2515,15 @@ pub(crate) fn take_unmap_waits() -> (u64, f64) {
     (UNMAP_WAITS[0].swap(0, Ordering::Relaxed), UNMAP_WAITS[1].swap(0, Ordering::Relaxed) as f64 / 1e6)
 }
 
-/// `WINMAC_METAL_EVICT_IDLE_WRAPS=1`: opt-in eviction of cold, untouched,
+/// `SVX_METAL_EVICT_IDLE_WRAPS=1`: opt-in eviction of cold, untouched,
 /// unexposed owned `WRAPS` entries under governor pressure, recorded in
 /// `UNWIRED_WRAPS` so later accesses re-wrap transparently.
 fn evict_idle_wraps_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_EVICT_IDLE_WRAPS");
+        let on = crate::switch::on("SVX_METAL_EVICT_IDLE_WRAPS");
         if on {
-            tracing::info!("WINMAC_METAL_EVICT_IDLE_WRAPS=1: unwiring cold unexposed owned wraps under pressure");
+            tracing::info!("SVX_METAL_EVICT_IDLE_WRAPS=1: unwiring cold unexposed owned wraps under pressure");
         }
         on
     })
@@ -2839,7 +2839,7 @@ pub(crate) fn unwrap_deferred(at: usize, len: usize) -> Option<u64> {
     finish_deferred(removed)
 }
 
-/// `WINMAC_METAL_UNMAP_BATCH=1` (off unless set, or `WINMAC_FRAME_BUDGET=adaptive` is). An
+/// `SVX_METAL_UNMAP_BATCH=1` (off unless set, or `SVX_FRAME_BUDGET=adaptive` is). An
 /// `XMemUnmap` over many physical-page views (the title's GPU heaps are mapped
 /// one 64 KiB view at a time) released each view by itself, taking
 /// [`BUILDING`], the wraps and the spans for writing once a view; every heap
@@ -2852,12 +2852,12 @@ pub(crate) fn unmap_batch() -> bool {
         // Adaptive sizing (`crate::frame_budget`) gives the render targets back at every size change, a
         // thousand views at once: joined there unless the switch says 0 (810 -> 270 ms a change on M5 Pro,
         // with the overlap index).
-        let on = match std::env::var_os("WINMAC_METAL_UNMAP_BATCH") {
+        let on = match std::env::var_os("SVX_METAL_UNMAP_BATCH") {
             None => crate::frame_budget::adaptive(),
             set => crate::switch::value_is_on(set.as_deref()),
         };
         if on {
-            tracing::info!("WINMAC_METAL_UNMAP_BATCH=1: the views of one unmap are released in one hold of the slot builders' lock");
+            tracing::info!("SVX_METAL_UNMAP_BATCH=1: the views of one unmap are released in one hold of the slot builders' lock");
         }
         on
     })
@@ -3115,7 +3115,7 @@ pub(crate) fn held() -> (usize, usize, usize) {
 /// mac: what is wrapped now, as (count, bytes): buffers of their own over
 /// title memory, slices of a physical section's buffer, and spans that are
 /// buffers of their own over views of sections (the same pages a second
-/// time). For the line `WINMAC_METAL_HITCH_MS` adds to the frame summary.
+/// time). For the line `SVX_METAL_HITCH_MS` adds to the frame summary.
 pub(crate) fn wrapped_by_kind() -> [(usize, usize); 4] {
     let mut kinds = [(0, 0); 4];
     for w in WRAPS.read().values() {
@@ -3134,19 +3134,19 @@ pub(crate) fn own_ranges() -> Vec<(usize, usize)> {
     WRAPS.read().iter().filter(|(_, w)| w.owned).map(|(&at, w)| (at, w.len)).collect()
 }
 
-/// mac, diagnostics (`WINMAC_METAL_ZERO_SCAN=1`, off unless set): once, late
+/// mac, diagnostics (`SVX_METAL_ZERO_SCAN=1`, off unless set): once, late
 /// in a run, how much of the title memory that is wired for the GPU has
 /// never been written: 16 KiB pages that are all zero, in the physical
 /// sections and in the wraps that are buffers of their own. Both are wired
 /// whole, touched or not. Read through the kernel, on a thread of its own.
 pub(crate) fn zero_scan(frame: u64) {
     static DONE: AtomicBool = AtomicBool::new(false);
-    if frame < 2500 || std::env::var_os("WINMAC_METAL_ZERO_SCAN").is_none() || DONE.swap(true, Ordering::Relaxed) {
+    if frame < 2500 || std::env::var_os("SVX_METAL_ZERO_SCAN").is_none() || DONE.swap(true, Ordering::Relaxed) {
         return;
     }
     let sections = crate::alias::metal_physical_ranges();
     let own = own_ranges();
-    let _ = std::thread::Builder::new().name("winmac zero scan".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("silvex zero scan".into()).spawn(move || {
         const HOST_PAGE: usize = 16 << 10;
         let count = |ranges: &[(usize, usize)]| {
             let mut page = vec![0u8; HOST_PAGE];
@@ -3174,7 +3174,7 @@ pub(crate) fn zero_scan(frame: u64) {
                 zero_mib = mib(zero),
                 unread_mib = mib(unread),
                 seconds = format_args!("{:.1}", began.elapsed().as_secs_f64()),
-                "metal zero scan (WINMAC_METAL_ZERO_SCAN): pages that are all zero in {name}"
+                "metal zero scan (SVX_METAL_ZERO_SCAN): pages that are all zero in {name}"
             );
         }
         // The larger wraps one by one: which commits are mostly untouched.

@@ -7,14 +7,14 @@
 //! `BIG_TEXTURES` (4000, 1.4 MB each), `BIG_SHARED_MB` (4096, in buffers of
 //! 16 MB), `BIG_CARD` (300 buffers of 1 MB in the GPU's own memory),
 //! `BIG_VIEWS` (2359296) and `BIG_FOLDER` (a temporary one; a capture kept
-//! there can be run again with `winmac replay`) change it.
+//! there can be run again with `silvex replay`) change it.
 #![cfg(windows)]
 
 use std::mem::ManuallyDrop;
 use std::time::Instant;
 
-use winmac_gpu::replay::play::{self, Options};
-use winmac_gpu::replay::record::{self, At, Settings};
+use silvex_gpu::replay::play::{self, Options};
+use silvex_gpu::replay::record::{self, At, Settings};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;

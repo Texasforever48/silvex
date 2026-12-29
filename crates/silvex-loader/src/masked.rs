@@ -10,8 +10,8 @@
 //! instruction's bytes is possible, though rare: the forms whose VEX.vvvv
 //! is reserved are checked for it ([`decode`]).
 
-use winmac_pe::ImageInfo;
-use winmac_pe::layout::section_flags;
+use silvex_pe::ImageInfo;
+use silvex_pe::layout::section_flags;
 
 /// One masked store found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,7 +133,7 @@ mod tests {
     /// file offset 0 at `rva`.
     fn exec_info(rva: u32, len: u32) -> ImageInfo {
         ImageInfo {
-            machine: winmac_pe::MACHINE_AMD64,
+            machine: silvex_pe::MACHINE_AMD64,
             characteristics: 0,
             timestamp: 0,
             subsystem: 0,
@@ -143,7 +143,7 @@ mod tests {
             entry_rva: 0,
             stack_reserve: 0,
             stack_commit: 0,
-            sections: vec![winmac_pe::SectionInfo {
+            sections: vec![silvex_pe::SectionInfo {
                 name: ".text".into(),
                 rva,
                 virtual_size: len,
@@ -362,7 +362,7 @@ pub(crate) fn decode_store(code: &[u8], at: usize) -> Option<Store> {
 /// VEX prefix. Rosetta can fail these the same way when they fault
 /// partway. They are far more common than
 /// masked stores and the scan does not look for them, so only RVAs named
-/// in `WINMAC_PATCH_MASKED` are decoded this way. Under 5 bytes there is
+/// in `SVX_PATCH_MASKED` are decoded this way. Under 5 bytes there is
 /// no room for the jump, so those are left alone.
 pub(crate) fn decode_wide_move(code: &[u8], at: usize) -> Option<Store> {
     let (b1, b2, vex) = match *code.get(at)? {
@@ -628,7 +628,7 @@ pub fn patch(base: u64, info: &ImageInfo, file: &[u8], wanted: &Wanted) -> usize
     patched
 }
 
-/// What to patch, from `WINMAC_PATCH_MASKED`: its value (`all` or hex
+/// What to patch, from `SVX_PATCH_MASKED`: its value (`all` or hex
 /// RVAs, for [`wanted_from`]), nothing for `none`, and `all` when it is
 /// unset and `needed` (fault tracking under Rosetta).
 pub fn choice(value: Option<String>, needed: bool) -> Option<String> {
@@ -639,7 +639,7 @@ pub fn choice(value: Option<String>, needed: bool) -> Option<String> {
     }
 }
 
-/// The stores `WINMAC_PATCH_MASKED` asks to patch.
+/// The stores `SVX_PATCH_MASKED` asks to patch.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Wanted {
     /// Every masked store the scan finds.
@@ -656,7 +656,7 @@ impl Wanted {
     }
 }
 
-/// What `WINMAC_PATCH_MASKED` asks for: a comma list of `all` and hex
+/// What `SVX_PATCH_MASKED` asks for: a comma list of `all` and hex
 /// RVAs, such as `all,1e09b31`. Nothing when unset.
 pub fn wanted_from(value: Option<&str>) -> Wanted {
     let mut wanted = Wanted::default();

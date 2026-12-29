@@ -61,11 +61,11 @@ type This = *const Object;
 
 /// 1: enabled, with the screen's luminance written to the title's
 /// `XDisplayHdrModeInfo` (least, most, and most over the whole screen, in
-/// nits), when `WINMAC_HDR=1` and a screen has EDR headroom on native Metal
-/// (`winmac_gpu::hdr`); the title then renders its scene in HDR10 itself.
+/// nits), when `SVX_HDR=1` and a screen has EDR headroom on native Metal
+/// (`silvex_gpu::hdr`); the title then renders its scene in HDR10 itself.
 /// 2: disabled, so the title renders SDR, as without the switch.
 extern "system" fn try_enable_hdr(_: This, preference: u32, info: *mut c_void) -> u32 {
-    if let Some(nits) = winmac_gpu::hdr::display_info() {
+    if let Some(nits) = silvex_gpu::hdr::display_info() {
         if !info.is_null() {
             // SAFETY: the title's out struct of three floats (`XDisplayHdrModeInfo`).
             unsafe { info.cast::<[f32; 3]>().write_unaligned(nits) };
@@ -199,8 +199,8 @@ fn screenshot_with(
 }
 
 fn save_screenshot() -> Screenshot {
-    let folder = winmac_core::config::Config::load()?.data_subdir("screenshots")?;
-    let (id, png) = winmac_gpu::photo::capture_png()?;
+    let folder = silvex_core::config::Config::load()?.data_subdir("screenshots")?;
+    let (id, png) = silvex_gpu::photo::capture_png()?;
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -208,7 +208,7 @@ fn save_screenshot() -> Screenshot {
     let local_id = format!("photo-{timestamp}-{}-{id}", std::process::id());
     let result = XAppCaptureTakeScreenshotResult::sdr(&local_id).ok_or("screenshot ID too long")?;
     let path = folder.join(format!("{local_id}.png"));
-    winmac_core::policy::ensure_outside_repo(&path)?;
+    silvex_core::policy::ensure_outside_repo(&path)?;
     write_new(&path, |file| file.write_all(&png))?;
     tracing::info!(%local_id, "screenshot: saved PNG in the data directory's screenshots folder");
     Ok(result)

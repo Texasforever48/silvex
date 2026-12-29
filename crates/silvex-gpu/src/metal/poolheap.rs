@@ -12,7 +12,7 @@
 //! **The design:** which reservation is the pool ([`reservation`]: the three
 //! arguments only the pool's reservation has), the members ([`member`],
 //! [`gone`]: the title's objects at addresses in it), the physical pages
-//! under each from `winmac_hle` ([`mapped_pages_from`]), and the packing
+//! under each from `silvex_hle` ([`mapped_pages_from`]), and the packing
 //! ([`pack`]): largest first, each at the lowest offset where everything it
 //! would overlap shares a page with it. Two members the title does not have
 //! share a page never overlap, however far apart their passes are, so the
@@ -28,7 +28,7 @@
 //! Buffers are not placed: on this backend a buffer of the pool is the
 //! title's own pages wrapped, with no memory of its own.
 //!
-//! **`WINMAC_METAL_ALIAS_SHARE=1`** (off unless set): the layout of a
+//! **`SVX_METAL_ALIAS_SHARE=1`** (off unless set): the layout of a
 //! placement of the pool is made at the first target asked for in it
 //! ([`place`], from `super::texture`'s making of a texture): every target
 //! The title has made at an address of the pool since it reserved it, its
@@ -59,7 +59,7 @@
 //! fit (a larger render size chosen) gets a new heap of its size, and the
 //! old one goes with the last texture in it.
 //!
-//! **`WINMAC_METAL_ALIAS_LAZY=1`** (off unless set): the pool's physical
+//! **`SVX_METAL_ALIAS_LAZY=1`** (off unless set): the pool's physical
 //! pages are not wired where nothing uses them. With the pool's targets on
 //! the card only, the pool's section could be reserved with its views left
 //! uncommitted. Here, though, a physical
@@ -69,16 +69,16 @@
 //! table of this build has) is made as sections of [`LAZY_PAGES`] pages, each
 //! a buffer of its own that enters the residency set when a view of it is
 //! handed to GPU work or named in the page tables, as the steps of
-//! `WINMAC_METAL_LAZY_RESIDENCY` do. The pages under the pool's buffers are
+//! `SVX_METAL_LAZY_RESIDENCY` do. The pages under the pool's buffers are
 //! used so; the pages under its targets are not.
 //!
-//! `WINMAC_METAL_ALIAS_CENSUS=1` (diagnostics, off): [`frame`] logs, some
+//! `SVX_METAL_ALIAS_CENSUS=1` (diagnostics, off): [`frame`] logs, some
 //! seconds after each placement of the pool and once a minute after, what
 //! the pool holds and what the packing would come to.
 //!
 //! Lock order: [`STATE`] is taken with no lock of `super::texture`'s table
 //! held by the census, and under that table's lock by a texture's making;
-//! under it only `winmac_hle`'s page table is asked, without waiting.
+//! under it only `silvex_hle`'s page table is asked, without waiting.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
@@ -97,21 +97,21 @@ const POOL: (u32, u64, u32) = (0x2040_2000, 0x23, 0x2404);
 /// from a table for this build (the count is not patched: the title's own stands).
 const POOL_PAGES: [usize; 2] = [0x1290, 0x2C60];
 /// The pages of one section of the pool's allocation with
-/// `WINMAC_METAL_ALIAS_LAZY`: 1 MiB, so that a buffer the title has in the
+/// `SVX_METAL_ALIAS_LAZY`: 1 MiB, so that a buffer the title has in the
 /// pool wires little beside itself.
 pub const LAZY_PAGES: usize = 16;
 
 /// Whether an allocation of `pages` physical pages is the alias pool's and
 /// is to be made as sections left out of the residency set until used
-/// (`WINMAC_METAL_ALIAS_LAZY=1`, off unless set).
+/// (`SVX_METAL_ALIAS_LAZY=1`, off unless set).
 pub fn lazy_section(pages: usize) -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     POOL_PAGES.contains(&pages)
         && *ON.get_or_init(|| {
-            let on = super::on() && crate::switch::on("WINMAC_METAL_ALIAS_LAZY");
+            let on = super::on() && crate::switch::on("SVX_METAL_ALIAS_LAZY");
             if on {
                 tracing::info!(
-                    "WINMAC_METAL_ALIAS_LAZY: the alias pool's physical pages are sections of 1 MiB that are not wired \
+                    "SVX_METAL_ALIAS_LAZY: the alias pool's physical pages are sections of 1 MiB that are not wired \
                      until something uses them"
                 );
             }
@@ -128,7 +128,7 @@ static HIGH: AtomicUsize = AtomicUsize::new(0);
 /// once at every frame reset.
 static PLACEMENTS: AtomicU64 = AtomicU64::new(0);
 
-/// `winmac_hle` reserved `[base, base + len)` for the title's
+/// `silvex_hle` reserved `[base, base + len)` for the title's
 /// `XMemVirtualAlloc(.., kind, flags, protect)`; `title_placed`: at an
 /// address the title named. The pool's reservation is noted; any other at
 /// an address of our choosing cuts what it covers out of the pool's ranges
@@ -193,7 +193,7 @@ pub(crate) fn range_of(address: usize) -> Option<(usize, usize)> {
     RANGES.read().unwrap_or_else(|e| e.into_inner()).iter().copied().find(|&(s, e)| s <= address && address < e)
 }
 
-/// What `winmac_hle`, which maps the title's physical pages
+/// What `silvex_hle`, which maps the title's physical pages
 /// (`XMemMapPhysicalPages`), says is mapped in `[from, to)` now: for each
 /// 64 KiB page of title memory there that shows a physical page, its
 /// address and that page as two numbers, the same for one physical page at
@@ -203,7 +203,7 @@ pub type MappedPages = fn(from: usize, to: usize, out: &mut Vec<(usize, [usize; 
 
 static MAPPED_PAGES: OnceLock<MappedPages> = OnceLock::new();
 
-/// `winmac_hle` gives the way to ask what physical pages are mapped where.
+/// `silvex_hle` gives the way to ask what physical pages are mapped where.
 pub fn mapped_pages_from(pages: MappedPages) {
     let _ = MAPPED_PAGES.set(pages);
 }
@@ -283,14 +283,14 @@ fn shape(a: &TextureArgs) -> [u64; 8] {
 }
 
 /// Diagnostics, for finding which kind of target a fault of the picture
-/// comes from: `WINMAC_METAL_ALIAS_SHARE_SKIP=<bits>` leaves kinds out of
+/// comes from: `SVX_METAL_ALIAS_SHARE_SKIP=<bits>` leaves kinds out of
 /// the layout (memory of their own): 1 depth targets, 2 targets made for
 /// unordered access, 4 targets with more than one level, 8 plain render
 /// targets (none of the three), 16 those of 3840 texels or wider.
 fn skipped(desc: &ResourceDesc) -> bool {
     static BITS: OnceLock<u32> = OnceLock::new();
     let bits = *BITS.get_or_init(|| {
-        std::env::var("WINMAC_METAL_ALIAS_SHARE_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+        std::env::var("SVX_METAL_ALIAS_SHARE_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
     });
     if bits == 0 {
         return false;
@@ -339,15 +339,15 @@ pub(crate) fn count(which: usize, n: u64) {
     COUNT[which].fetch_add(n, Relaxed);
 }
 
-/// `WINMAC_METAL_ALIAS_SHARE=1` (off unless set): the pool's render
+/// `SVX_METAL_ALIAS_SHARE=1` (off unless set): the pool's render
 /// targets share memory where the title has them share pages.
 pub(crate) fn share() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_ALIAS_SHARE");
+        let on = crate::switch::on("SVX_METAL_ALIAS_SHARE");
         if on {
             tracing::info!(
-                "WINMAC_METAL_ALIAS_SHARE: the alias pool's render targets are placed in one Metal heap and share memory \
+                "SVX_METAL_ALIAS_SHARE: the alias pool's render targets are placed in one Metal heap and share memory \
                  where the title has them share pages"
             );
         }
@@ -615,7 +615,7 @@ fn sharing(spans: &[(usize, usize)], pages: &[(usize, [usize; 2])]) -> (Vec<Vec<
 
 fn census_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_METAL_ALIAS_CENSUS"))
+    *ON.get_or_init(|| crate::switch::on("SVX_METAL_ALIAS_CENSUS"))
 }
 
 #[derive(Default)]
@@ -645,7 +645,7 @@ pub(crate) fn frame(frame: u64) {
         if sections != 0 {
             let [by_lookup, by_page, mapped, touched, pages] = super::memory::lazy_section_use();
             tracing::info!(
-                "metal alias pool lazy (WINMAC_METAL_ALIAS_LAZY): frame {frame}, {sections} sections of the pool's pages, {} \
+                "metal alias pool lazy (SVX_METAL_ALIAS_LAZY): frame {frame}, {sections} sections of the pool's pages, {} \
                  MiB, made without residency; {used} of them, {} MiB, made resident since because something used them \
                  ({by_lookup} at a lookup, {by_page} at a page named in the page tables); views mapped onto them now {} \
                  MiB, of them handed to GPU work by a lookup {} MiB; the distinct 64 KiB pages used so: {} MiB",

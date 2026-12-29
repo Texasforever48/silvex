@@ -563,7 +563,7 @@ fn check(probes: &[Probe]) -> Vec<String> {
         .filter_map(|(label, warp)| Host::new(warp).ok().map(|h| (label, warp, h)))
         .collect();
     assert!(!hosts.is_empty(), "no SM 6.6 device");
-    let report = std::env::var("WINMAC_SEMANTICS_REPORT").ok();
+    let report = std::env::var("SVX_SEMANTICS_REPORT").ok();
     let mut validator = validator::Validator::load(validator::Validator::default_path().as_deref());
     let mut failures = Vec::new();
     for p in probes {
@@ -2879,7 +2879,7 @@ fn defect(probes: Vec<Probe>, which: &str) {
 /// unfused, and WARP does: NaN for `fma(1.5, MAX, -inf)` (the product
 /// overflows first), +inf for `fma(1.5, MAX, -MAX)`, 0 for
 /// `fma(1 - ulp, 1 + ulp, -1)`, +0 for a tiny negative product plus +0.
-/// The RX 6700 XT fuses, and `winmac-gpu` warns once at device creation
+/// The RX 6700 XT fuses, and `silvex-gpu` warns once at device creation
 /// on a host that does not. DXIL has no f32 fused multiply-add, so fixing
 /// it means computing the 6.6 M instances in f64 (`Fma` on doubles, where
 /// the host has them: exact product, one rounding to f64, then to f32) or
@@ -2999,7 +2999,7 @@ fn f16_results_round_as_the_mode_says() {
     })]));
 }
 
-/// The check `winmac-gpu` runs at device creation: the RX 6700 XT fuses
+/// The check `silvex-gpu` runs at device creation: the RX 6700 XT fuses
 /// the lowering's multiply-add, WARP does not.
 #[test]
 fn hosts_that_do_not_fuse_are_named() {

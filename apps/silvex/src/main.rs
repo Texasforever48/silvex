@@ -1,4 +1,4 @@
-//! `winmac`: the command-line front end.
+//! `silvex`: the command-line front end.
 //!
 //! Every command reads the user's own files and writes only to stdout or to
 //! the user's cache directory (outside the repository).
@@ -17,7 +17,7 @@ mod inspect;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod instance_table;
 mod mods;
-// The title's mip streaming replaced whole (`WINMAC_MIPS_ON_CARD`).
+// The title's mip streaming replaced whole (`SVX_MIPS_ON_CARD`).
 #[cfg(windows)]
 mod mips;
 #[cfg(any(windows, target_os = "macos"))]
@@ -58,7 +58,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
 #[command(
-    name = "winmac",
+    name = "silvex",
     version,
     about = "Run a console title natively on Windows"
 )]
@@ -119,7 +119,7 @@ enum Command {
     /// translator and report what it cannot handle yet.
     Translate {
         paths: Vec<PathBuf>,
-        /// Check emitted DXIL with dxil.dll's validator (`WINMAC_DXIL`,
+        /// Check emitted DXIL with dxil.dll's validator (`SVX_DXIL`,
         /// else the newest Windows SDK's).
         #[arg(long)]
         validate: bool,
@@ -190,27 +190,27 @@ enum Console {
 /// Diagnostics: the heap bytes Rust code holds, for the statistics.
 #[cfg(all(windows, feature = "diagnostics"))]
 #[global_allocator]
-static ALLOC: winmac_gpu::CountingAlloc = winmac_gpu::CountingAlloc;
+static ALLOC: silvex_gpu::CountingAlloc = silvex_gpu::CountingAlloc;
 
-/// mac (`WINMAC_HEAP_PROFILE=1`, a diagnostic): the system allocator, counted and its call sites
-/// sampled while the switch is on (`winmac_gpu::heapprof`); one relaxed load a call when off.
+/// mac (`SVX_HEAP_PROFILE=1`, a diagnostic): the system allocator, counted and its call sites
+/// sampled while the switch is on (`silvex_gpu::heapprof`); one relaxed load a call when off.
 #[cfg(all(windows, not(feature = "diagnostics")))]
 #[global_allocator]
-static ALLOC: winmac_gpu::heapprof::HeapProfile = winmac_gpu::heapprof::HeapProfile;
+static ALLOC: silvex_gpu::heapprof::HeapProfile = silvex_gpu::heapprof::HeapProfile;
 
 fn main() -> Result<()> {
-    winmac_core::logging::init("info");
+    silvex_core::logging::init("info");
     struct LogShutdown;
     impl Drop for LogShutdown {
         fn drop(&mut self) {
-            winmac_core::logging::shutdown();
+            silvex_core::logging::shutdown();
         }
     }
     let _log_shutdown = LogShutdown;
-    winmac_gpu::heapprof::init();
-    // The audio recorder `run` starts for `WINMAC_AUDIO_CAPTURE`.
+    silvex_gpu::heapprof::init();
+    // The audio recorder `run` starts for `SVX_AUDIO_CAPTURE`.
     #[cfg(all(windows, feature = "diagnostics"))]
-    if winmac_hle::modules::audio::capture::child() {
+    if silvex_hle::modules::audio::capture::child() {
         return Ok(());
     }
     let cli = Cli::parse();
@@ -219,11 +219,11 @@ fn main() -> Result<()> {
     // programs from the profile named, else the built-in ones, so that a
     // cache warmed by `translate` keys as a run's.
     if !matches!(cli.command, Command::Run { .. }) {
-        let defaults = match winmac_core::Config::load() {
+        let defaults = match silvex_core::Config::load() {
             Ok(cfg) => crate::tables::shaders_for_tools(&cfg),
-            Err(_) => winmac_gpu::title_defaults::built_in(),
+            Err(_) => silvex_gpu::title_defaults::built_in(),
         };
-        winmac_gpu::title_defaults::give(defaults);
+        silvex_gpu::title_defaults::give(defaults);
     }
     match cli.command {
         Command::Inspect {
@@ -311,8 +311,8 @@ fn main() -> Result<()> {
 
 #[cfg(windows)]
 fn gpu_check() -> Result<()> {
-    let support = winmac_gpu::host_mesh_support()
-        .ok_or_else(|| anyhow::anyhow!("could not initialise WinMac's D3D12 host"))?;
+    let support = silvex_gpu::host_mesh_support()
+        .ok_or_else(|| anyhow::anyhow!("could not initialise Silvex's D3D12 host"))?;
     let status = |feature| match feature {
         Some(true) => "supported",
         Some(false) => "unsupported",
@@ -330,12 +330,12 @@ fn gpu_check() -> Result<()> {
 #[cfg(not(windows))]
 fn gpu_check() -> Result<()> {
     anyhow::bail!(
-        "gpu-check requires the Windows build of WinMac. On macOS run tools/macos/silvex.sh gpu-check"
+        "gpu-check requires the Windows build of Silvex. On macOS run tools/macos/silvex.sh gpu-check"
     )
 }
 
 fn show_config() -> Result<()> {
-    let cfg = winmac_core::Config::load()?;
+    let cfg = silvex_core::Config::load()?;
     let status = |p: &Option<PathBuf>| match p {
         Some(p) if p.exists() => format!("{}", p.display()),
         Some(p) => format!("{}  (does not exist)", p.display()),
@@ -358,8 +358,8 @@ fn show_config() -> Result<()> {
 }
 
 /// Reports each configured path the asset policy refuses, and fails if
-/// there is one, so that `winmac config` exits nonzero.
-fn check_policy(cfg: &winmac_core::Config) -> Result<()> {
+/// there is one, so that `silvex config` exits nonzero.
+fn check_policy(cfg: &silvex_core::Config) -> Result<()> {
     let mut violations = 0;
     for p in cfg
         .game_dir
@@ -367,7 +367,7 @@ fn check_policy(cfg: &winmac_core::Config) -> Result<()> {
         .chain(&cfg.test_titles)
         .chain([&cfg.cache_dir, &cfg.data_dir])
     {
-        if let Err(e) = winmac_core::ensure_outside_repo(p) {
+        if let Err(e) = silvex_core::ensure_outside_repo(p) {
             println!("POLICY VIOLATION: {e}");
             violations += 1;
         }
@@ -384,7 +384,7 @@ pub(crate) fn default_paths(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
     if !paths.is_empty() {
         return Ok(paths);
     }
-    let cfg = winmac_core::Config::load()?;
+    let cfg = silvex_core::Config::load()?;
     let all: Vec<PathBuf> = cfg.game_dir.into_iter().chain(cfg.test_titles).collect();
     anyhow::ensure!(
         !all.is_empty(),
@@ -400,12 +400,12 @@ mod tests {
     use super::check_policy;
 
     fn outside() -> PathBuf {
-        std::env::temp_dir().join("winmac-config-test")
+        std::env::temp_dir().join("silvex-config-test")
     }
 
     #[test]
     fn config_check_passes_paths_outside_the_repository() {
-        let cfg = winmac_core::Config {
+        let cfg = silvex_core::Config {
             cache_dir: outside().join("cache"),
             data_dir: outside().join("data"),
             ..Default::default()
@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn config_check_fails_a_path_inside_the_repository() {
-        let cfg = winmac_core::Config {
+        let cfg = silvex_core::Config {
             game_dir: Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("game")),
             cache_dir: outside().join("cache"),
             data_dir: outside().join("data"),

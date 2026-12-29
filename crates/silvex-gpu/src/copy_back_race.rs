@@ -1,5 +1,5 @@
 //! mac: title writes that land inside a copy-back's window
-//! (`WINMAC_COPY_BACK_RACE_COUNT=1`, a count only, off by default;
+//! (`SVX_COPY_BACK_RACE_COUNT=1`, a count only, off by default;
 //! `notes/copy-back-race.md`). After a submission, `crate::shadow` reads a
 //! page of title memory, writes the copy's bytes over it, and makes it
 //! read-only again; the title's threads may write the page in between,
@@ -32,7 +32,7 @@ use std::sync::{Mutex, OnceLock};
 /// The unit tracked and copied back: 64 KiB, the console's page.
 const PAGE: usize = 64 << 10;
 
-/// Whether the count is on (`WINMAC_COPY_BACK_RACE_COUNT=1`).
+/// Whether the count is on (`SVX_COPY_BACK_RACE_COUNT=1`).
 pub(crate) fn on() -> bool {
     #[cfg(test)]
     if let Some(on) = tests::FORCED.with(std::cell::Cell::get) {
@@ -40,10 +40,10 @@ pub(crate) fn on() -> bool {
     }
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_COPY_BACK_RACE_COUNT");
+        let on = crate::switch::on("SVX_COPY_BACK_RACE_COUNT");
         if on {
             tracing::info!(
-                "WINMAC_COPY_BACK_RACE_COUNT=1: copy-backs count the title writes that land between their read of a page and its re-guard (a count only)"
+                "SVX_COPY_BACK_RACE_COUNT=1: copy-backs count the title writes that land between their read of a page and its re-guard (a count only)"
             );
         }
         on
@@ -267,7 +267,7 @@ pub(crate) fn line(frames: f64) -> String {
         String::new()
     };
     format!(
-        "; copy-back races (WINMAC_COPY_BACK_RACE_COUNT) a frame: marked {:.0} looked {:.2} reverted {:.2} stale, \
+        "; copy-back races (SVX_COPY_BACK_RACE_COUNT) a frame: marked {:.0} looked {:.2} reverted {:.2} stale, \
          snapshot {:.0} looked {:.2} reverted {:.2} stale, memory {:.0} looked {:.2} reverted {:.2} stale, {:.2} lost; \
          since the start: marked {} reverted {} stale, snapshot {} reverted {} stale, memory {} reverted {} stale, \
          {} lost{forgotten}",
@@ -490,7 +490,7 @@ pub(crate) mod tests {
         FORCED.with(|f| f.set(Some(true)));
         let shown = line(1.0);
         assert!(
-            shown.starts_with("; copy-back races (WINMAC_COPY_BACK_RACE_COUNT) a frame: marked "),
+            shown.starts_with("; copy-back races (SVX_COPY_BACK_RACE_COUNT) a frame: marked "),
             "{shown}"
         );
         assert!(shown.contains(" lost; since the start: marked "), "{shown}");

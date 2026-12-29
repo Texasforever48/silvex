@@ -831,7 +831,7 @@ impl Lower<'_> {
                 Field::TriangleOrder => vec![l.s.m.i32(crate::ir::sites::TRIANGLE_ORDER)],
                 Field::BottomFrame => vec![l.s.m.i32(crate::ir::sites::BOTTOM_FRAME)],
                 // The vertex in the slot, from the host's copy of the
-                // bottom level's triangles (`winmac_gpu::rt`, `Range`; the
+                // bottom level's triangles (`silvex_gpu::rt`, `Range`; the
                 // host binds the top level's instance array and the pool
                 // as for a replacement that declares the view with
                 // `positions`). A copy: dword 0 the geometries G, dwords 1

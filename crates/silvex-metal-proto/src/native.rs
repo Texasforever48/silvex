@@ -4,7 +4,7 @@
 //! draws with their render state) are encoded by [`records`]; render passes
 //! are cut here, from the targets, clears and draws, the way the pass plan
 //! of docs/metal/RENDER_PATH.md counts them. The game encodes and counts
-//! (`WINMAC_METAL_NATIVE_EXEC`, `WINMAC_METAL_NATIVE_DRAWS`);
+//! (`SVX_METAL_NATIVE_EXEC`, `SVX_METAL_NATIVE_DRAWS`);
 //! `examples/native_list.rs` runs compute records under Wine and
 //! `examples/native_draws.rs` draw lists.
 

@@ -2,8 +2,8 @@
 //! `SILVEX_LIVE=<file>`: settings that change while the title runs, read from a small text file once a second.
 //!
 //! The launcher writes the file (whole, by a rename) and decides; this only applies. One `name=value` a line:
-//! `draw`, `traffic`, `crowd` (parts of 1, as `WINMAC_DRAW_SCALE` and the densities), `rate` (frames a second,
-//! 10 to 240, from the first drawn world on) and `set` (as `WINMAC_TITLE_SET`). A name left out, or a value out
+//! `draw`, `traffic`, `crowd` (parts of 1, as `SVX_DRAW_SCALE` and the densities), `rate` (frames a second,
+//! 10 to 240, from the first drawn world on) and `set` (as `SVX_TITLE_SET`). A name left out, or a value out
 //! of range, is as the title was started, so an empty or missing file undoes everything. The bridge reads
 //! `made` and `note` from the same file (tools/metal/bridge/silvex-live.h). Nothing of the title's files or
 //! code is changed: these are the values the switches above already hold in memory.

@@ -1,4 +1,4 @@
-//! The title's first-person view (`winmac_game::hooks::FirstPerson`): the
+//! The title's first-person view (`silvex_game::hooks::FirstPerson`): the
 //! settings' `first_person`, its row of the menu, or `F7`.
 //!
 //! The title's own test for that view is true when its view mode is 2; its

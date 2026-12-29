@@ -71,15 +71,15 @@ pub(crate) struct Shader {
     #[cfg(any(windows, target_os = "macos", test))]
     container: Mutex<Vec<u8>>,
     /// Its full BLAKE3 once the container is on disk instead
-    /// (`WINMAC_SPILL_SHADERS`, [`spill`]).
+    /// (`SVX_SPILL_SHADERS`, [`spill`]).
     #[cfg(any(windows, target_os = "macos"))]
     spilled: OnceLock<[u8; 32]>,
     #[cfg(any(windows, target_os = "macos"))]
     translated: OnceLock<Option<Translated>>,
     /// How it is translated, if not as this run's settings say: the BVH
-    /// builder's own forms under `WINMAC_BVH_BUILDER=1` ([`builder`]).
+    /// builder's own forms under `SVX_BVH_BUILDER=1` ([`builder`]).
     #[cfg(any(windows, target_os = "macos"))]
-    options: Option<winmac_shader::emit::Options>,
+    options: Option<silvex_shader::emit::Options>,
 }
 
 impl std::fmt::Debug for Shader {
@@ -106,19 +106,19 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
                 // name (`crate::ambient`; nothing while it is off).
                 #[cfg(windows)]
                 crate::ambient::note_program(&full.to_hex()[..16], bytes);
-                // So are the ray passes `WINMAC_RAY_SKIP` leaves out
+                // So are the ray passes `SVX_RAY_SKIP` leaves out
                 // (`crate::ray_skip`; nothing while it is off).
                 #[cfg(windows)]
                 crate::ray_skip::note_program(stage, &full.to_hex()[..16], bytes);
-                // mac: the program `WINMAC_ALPHA_LIGHT` works after
+                // mac: the program `SVX_ALPHA_LIGHT` works after
                 // (`crate::alpha_light`; nothing while it is off).
                 #[cfg(windows)]
                 crate::alpha_light::note_program(stage, &full.to_hex()[..16], bytes);
                 // mac: upscaler programs (`crate::render_size`; nothing
-                // while `WINMAC_RENDER_SIZE_LOG` is off).
+                // while `SVX_RENDER_SIZE_LOG` is off).
                 #[cfg(windows)]
                 crate::render_size::note_program(stage, &full.to_hex()[..16], bytes);
-                // mac: every program by name (`WINMAC_PROGRAM_NAMES=1`, a
+                // mac: every program by name (`SVX_PROGRAM_NAMES=1`, a
                 // diagnostic: which hash in the GPU times is which pass).
                 #[cfg(windows)]
                 crate::ray_skip::log_name(stage, &full.to_hex()[..16], bytes);
@@ -129,7 +129,7 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
     // Written outside the lock every pipeline creation takes.
     #[cfg(windows)]
     if created {
-        // With the frame recorder asked for (`WINMAC_RECORD`), the
+        // With the frame recorder asked for (`SVX_RECORD`), the
         // container is kept beside its captures, so that a replay can
         // translate it again (one look at a flag without it).
         crate::replay::record::container(&full.to_hex()[..16], bytes);
@@ -141,7 +141,7 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
 }
 
 /// Folder for shader containers kept on disk until translated
-/// (`WINMAC_SPILL_SHADERS=1`): the title passes tens of thousands of
+/// (`SVX_SPILL_SHADERS=1`): the title passes tens of thousands of
 /// distinct containers and draws with a few hundred, and holding them all
 /// was ~700 MB of an 8 GB Mac's memory.
 #[cfg(any(windows, target_os = "macos"))]
@@ -244,7 +244,7 @@ impl Shader {
     /// A shader of its own (not shared by hash with other pipelines),
     /// translated as `options` say: the BVH builder's forms ([`builder`]).
     #[cfg(windows)]
-    fn own(stage: &'static str, bytes: &[u8], options: winmac_shader::emit::Options) -> Arc<Shader> {
+    fn own(stage: &'static str, bytes: &[u8], options: silvex_shader::emit::Options) -> Arc<Shader> {
         Arc::new(Shader {
             options: Some(options),
             ..Shader::new(stage, bytes)
@@ -262,8 +262,8 @@ impl Shader {
 /// A translated shader and the console resources its code reads.
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) struct Translated {
-    pub(crate) host: winmac_shader::emit::HostShader,
-    pub(crate) used: Vec<winmac_shader::UsedResource>,
+    pub(crate) host: silvex_shader::emit::HostShader,
+    pub(crate) used: Vec<silvex_shader::UsedResource>,
     /// Whether its console code reads or writes a buffer with a format
     /// (`buffer_*_format_*`, `tbuffer_*`): the native copy would need the
     /// typed view's texture, which the mirror does not give.
@@ -285,8 +285,8 @@ impl Shader {
                     {
                         *container = crate::read_file(&spill_path(dir, full)).unwrap_or_default();
                     }
-                    let _ = winmac_shader::emit::code_table_loads();
-                    let _ = winmac_shader::emit::halves_order_sites();
+                    let _ = silvex_shader::emit::code_table_loads();
+                    let _ = silvex_shader::emit::halves_order_sites();
                     let options = self.options.or_else(|| lighting_options(self.stage, &self.hash));
                     let done = translate(self.stage, &container, options);
                     note_code_table_loads(&self.hash, &done);
@@ -296,7 +296,7 @@ impl Shader {
                     let keep = link_mesh_outputs() && done.0.as_ref().is_ok_and(|t| {
                         self.stage == "pixel"
                             || (self.stage == "mesh"
-                                && winmac_shader::emit::mesh_outputs(&t.host.dxil)
+                                && silvex_shader::emit::mesh_outputs(&t.host.dxil)
                                     .is_some_and(|o| o.bytes() > link_mesh_over()))
                     });
                     if !keep && !metal::keep_glass_source(self) {
@@ -321,7 +321,7 @@ impl Shader {
                         );
                         // D3DMetal makes such a pipeline and marks it a no-op: its draws are dropped without an
                         // error, unless the pipeline's link with the pixel shader makes the outputs small enough.
-                        use winmac_shader::emit::{METAL_MESH_OUTPUT_BYTES, mesh_outputs};
+                        use silvex_shader::emit::{METAL_MESH_OUTPUT_BYTES, mesh_outputs};
                         if let Some(o) = mesh_outputs(&t.host.dxil).filter(|_| crate::shader_cache::under_wine()) {
                             match mesh_limit::alone(o.bytes(), link_mesh_outputs().then(link_mesh_over)) {
                                 mesh_limit::Alone::Fits => {}
@@ -356,7 +356,7 @@ impl Shader {
                             kernel_ms,
                             "shader does not translate; its pipelines' draws are dropped"
                         );
-                        // mac (`WINMAC_SHADER_REPLACE`): said if a replacement was to take its place.
+                        // mac (`SVX_SHADER_REPLACE`): said if a replacement was to take its place.
                         crate::shader_replace::untranslated(&self.hash, self.stage);
                     }
                 }
@@ -366,7 +366,7 @@ impl Shader {
     }
 }
 
-/// Mac (`WINMAC_CODE_TABLE_LOADS`): a program that loads from its own
+/// Mac (`SVX_CODE_TABLE_LOADS`): a program that loads from its own
 /// constant table through a buffer descriptor is named once, when it is
 /// translated (not when its translation comes from the cache): without the
 /// switch such a load is a missing value (a display LUT of one value).
@@ -375,29 +375,29 @@ fn note_code_table_loads(
     hash: &impl std::fmt::Display,
     done: &(Result<Translated, String>, bool),
 ) {
-    let loads = winmac_shader::emit::code_table_loads();
+    let loads = silvex_shader::emit::code_table_loads();
     if loads > 0 {
         tracing::info!(
             hash = %hash,
             loads,
             read = crate::mac_switches::code_table_loads(),
             translated = done.0.is_ok(),
-            "a buffer load through a descriptor around the code's constant table (WINMAC_CODE_TABLE_LOADS=1 reads it)"
+            "a buffer load through a descriptor around the code's constant table (SVX_CODE_TABLE_LOADS=1 reads it)"
         );
     }
 }
 
-/// Mac (`winmac_shader::emit::halves_order_sites`): a
+/// Mac (`silvex_shader::emit::halves_order_sites`): a
 /// wave64 compute program of more than 32 threads that loads a UAV after a
 /// UAV store with no group barrier between is named once, when it is
 /// translated (not when its translation comes from the cache): the
 /// console's lockstep orders that, 32-lane host waves do not. `barriers`:
-/// group barriers that order it (`WINMAC_HALVES_ORDER=1` places them);
+/// group barriers that order it (`SVX_HALVES_ORDER=1` places them);
 /// `unordered`: loads in divergent code no barrier can order. Addresses are
 /// not looked at, so it is an upper bound on the programs that race.
 #[cfg(any(windows, target_os = "macos"))]
 fn note_halves_order(hash: &impl std::fmt::Display, done: &(Result<Translated, String>, bool)) {
-    if let Some([barriers, unordered]) = winmac_shader::emit::halves_order_sites() {
+    if let Some([barriers, unordered]) = silvex_shader::emit::halves_order_sites() {
         tracing::info!(
             hash = %hash,
             barriers,
@@ -472,17 +472,17 @@ fn reflection_resolve(stage: &str, hash: &str) -> bool {
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-fn lighting_options(stage: &str, hash: &str) -> Option<winmac_shader::emit::Options> {
+fn lighting_options(stage: &str, hash: &str) -> Option<silvex_shader::emit::Options> {
     static GATHER: OnceLock<bool> = OnceLock::new();
     static REFLECTION: OnceLock<bool> = OnceLock::new();
     let gather = lighting_gather(stage, hash);
     let enabled = if gather {
         GATHER.get_or_init(|| {
-            std::env::var("WINMAC_METAL_LIGHTING_OPT").map_or(true, |v| v.trim() != "0")
+            std::env::var("SVX_METAL_LIGHTING_OPT").map_or(true, |v| v.trim() != "0")
         })
     } else if reflection_resolve(stage, hash) {
         REFLECTION.get_or_init(|| {
-            std::env::var("WINMAC_METAL_REFLECTION_OPT").is_ok_and(|v| v.trim() == "1")
+            std::env::var("SVX_METAL_REFLECTION_OPT").is_ok_and(|v| v.trim() == "1")
         })
     } else {
         return None;
@@ -492,16 +492,16 @@ fn lighting_options(stage: &str, hash: &str) -> Option<winmac_shader::emit::Opti
     }
     let mut options = crate::shader_cache::runtime_options();
     if options.shader_clean == 0 {
-        options.shader_clean = winmac_shader::emit::clean::ALL;
+        options.shader_clean = silvex_shader::emit::clean::ALL;
     }
     // Both shortcuts retain the original float results. The translation
     // cache keys on these flags and the cleanup mask.
     options.fast_math = true;
     options.fast_flush = true;
     if gather {
-        tracing::info!(hash, passes = options.shader_clean, "WINMAC_METAL_LIGHTING_OPT");
+        tracing::info!(hash, passes = options.shader_clean, "SVX_METAL_LIGHTING_OPT");
     } else {
-        tracing::info!(hash, passes = options.shader_clean, "WINMAC_METAL_REFLECTION_OPT");
+        tracing::info!(hash, passes = options.shader_clean, "SVX_METAL_REFLECTION_OPT");
     }
     Some(options)
 }
@@ -509,9 +509,9 @@ fn lighting_options(stage: &str, hash: &str) -> Option<winmac_shader::emit::Opti
 /// Select before the cache lookup so the existing shader_clean key covers
 /// these variants. Leave explicit builder options and global masks alone.
 #[cfg(windows)]
-fn ray_clean_options(stage: &str, container: &[u8]) -> Option<winmac_shader::emit::Options> {
+fn ray_clean_options(stage: &str, container: &[u8]) -> Option<silvex_shader::emit::Options> {
     static MODE: OnceLock<String> = OnceLock::new();
-    let mode = MODE.get_or_init(|| std::env::var("WINMAC_RAY_CLEAN").unwrap_or_default());
+    let mode = MODE.get_or_init(|| std::env::var("SVX_RAY_CLEAN").unwrap_or_default());
     if stage != "compute" || !matches!(mode.trim(), "probes" | "primary" | "both")
         || !crate::metal::on() || !builder::on()
     {
@@ -523,14 +523,14 @@ fn ray_clean_options(stage: &str, container: &[u8]) -> Option<winmac_shader::emi
     }
     let mut options = crate::shader_cache::runtime_options();
     if options.shader_clean == 0 {
-        options.shader_clean = winmac_shader::emit::clean::ALL;
+        options.shader_clean = silvex_shader::emit::clean::ALL;
     }
-    tracing::info!(program = %name, passes = options.shader_clean, "WINMAC_RAY_CLEAN");
+    tracing::info!(program = %name, passes = options.shader_clean, "SVX_RAY_CLEAN");
     Some(options)
 }
 
 #[cfg(target_os = "macos")]
-fn ray_clean_options(_stage: &str, _container: &[u8]) -> Option<winmac_shader::emit::Options> {
+fn ray_clean_options(_stage: &str, _container: &[u8]) -> Option<silvex_shader::emit::Options> {
     None
 }
 
@@ -539,7 +539,7 @@ fn ray_clean_options(_stage: &str, _container: &[u8]) -> Option<winmac_shader::e
 fn translate(
     stage: &str,
     container: &[u8],
-    options: Option<winmac_shader::emit::Options>,
+    options: Option<silvex_shader::emit::Options>,
 ) -> (Result<Translated, String>, bool) {
     let mut options = options.or_else(|| ray_clean_options(stage, container)).unwrap_or_else(crate::shader_cache::runtime_options);
     // Here and not in `shader_cache.rs`: that file's text is part of every translation's key.
@@ -553,12 +553,12 @@ fn translate(
 #[cfg(any(windows, target_os = "macos"))]
 fn with_resources(
     container: &[u8],
-    host: winmac_shader::emit::HostShader,
+    host: silvex_shader::emit::HostShader,
 ) -> Result<Translated, String> {
-    use winmac_shader::{Container, FourCC, HwStage};
+    use silvex_shader::{Container, FourCC, HwStage};
     let c = Container::parse(container).map_err(|e| e.to_string())?;
     let program = match c.part(FourCC::DXIL).or(c.part(FourCC::ACCC)) {
-        Some(part) => winmac_shader::native_programs(part.data)
+        Some(part) => silvex_shader::native_programs(part.data)
             .map_err(|e| e.to_string())?
             .into_iter()
             .find(|p| {
@@ -570,7 +570,7 @@ fn with_resources(
         None => None,
     };
     let format = program.as_ref().is_some_and(|p| reads_formats(&p.code));
-    // mac (`WINMAC_METAL_RT=only`): a compute program with a node test walks the console's ray-tracing
+    // mac (`SVX_METAL_RT=only`): a compute program with a node test walks the console's ray-tracing
     // structures, which that mode never builds (`crate::shader_replace::walks`).
     if let Some(p) = &program
         && matches!(p.stage, HwStage::Cs)
@@ -578,7 +578,7 @@ fn with_resources(
     {
         crate::shader_replace::note_walks(&blake3::hash(container).to_hex()[..16]);
     }
-    // mac (`WINMAC_SHADER_REPLACE`): a named program's replacement has its host-computed
+    // mac (`SVX_SHADER_REPLACE`): a named program's replacement has its host-computed
     // user-data words after the console layout's own.
     if crate::shader_replace::on()
         && let Some(p) = &program
@@ -592,7 +592,7 @@ fn with_resources(
     Ok(Translated { host, used, format })
 }
 
-/// mac (`WINMAC_SHADER_REPLACE`): the shader `s` with its
+/// mac (`SVX_SHADER_REPLACE`): the shader `s` with its
 /// replacement's code and interface in place of its translation's, when the switch names its
 /// program and the replacements' folder has a usable file for it. One per program: the
 /// replacement is checked and logged once.
@@ -619,7 +619,7 @@ pub(crate) fn replaced(s: &Arc<Shader>) -> Option<Arc<Shader>> {
 /// Whether console code has a buffer access with a format; code that
 /// does not decode counts as having one.
 pub(crate) fn reads_formats(code: &[u8]) -> bool {
-    winmac_shader::gfx10::decode(code).map_or(true, |all| {
+    silvex_shader::gfx10::decode(code).map_or(true, |all| {
         all.iter().filter_map(|i| i.name()).any(|n| {
             n.starts_with("tbuffer_") || (n.starts_with("buffer_") && n.contains("_format_"))
         })
@@ -629,7 +629,7 @@ pub(crate) fn reads_formats(code: &[u8]) -> bool {
 /// Whether console code has a test of a ray against a node of a ray-tracing structure
 /// (`image_bvh_intersect_ray`, `image_bvh64_intersect_ray`); code that does not decode counts as having none.
 pub(crate) fn tests_nodes(code: &[u8]) -> bool {
-    winmac_shader::gfx10::decode(code)
+    silvex_shader::gfx10::decode(code)
         .is_ok_and(|all| all.iter().filter_map(|i| i.name()).any(|n| n.starts_with("image_bvh") && n.ends_with("_intersect_ray")))
 }
 
@@ -642,14 +642,14 @@ fn link_mesh_outputs() -> bool {
     // (`merge_mesh_rows`), which is a way of linking.
     *ON.get_or_init(|| {
         merge_mesh_rows() != 0
-            || match std::env::var_os("WINMAC_LINK_MESH_OUTPUTS") {
+            || match std::env::var_os("SVX_LINK_MESH_OUTPUTS") {
                 Some(v) => crate::switch::value_is_on(Some(&v)),
                 None => crate::shader_cache::under_wine(),
             }
     })
 }
 
-/// macOS port, `WINMAC_MERGE_MESH_ROWS`: a linked mesh and pixel pair also
+/// macOS port, `SVX_MERGE_MESH_ROWS`: a linked mesh and pixel pair also
 /// gets each output row that holds several elements as one element (1), or
 /// every row as a whole `float4` (2), or as 1 with the rows reordered (3), or
 /// as 3 with the clip and cull distances in the last registers (4, a test),
@@ -662,7 +662,7 @@ fn link_mesh_outputs() -> bool {
 /// distances of a pair still over Metal's limit passed as an ordinary
 /// element that the pixel shader discards by (7, not exact, and costly
 /// where it applies: such a pixel shader loses its early depth test);
-/// see `winmac_shader::emit::translate_linked`.
+/// see `silvex_shader::emit::translate_linked`.
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn merge_mesh_rows() -> u8 {
     static MODE: OnceLock<u8> = OnceLock::new();
@@ -676,22 +676,22 @@ pub(crate) fn merge_mesh_rows() -> u8 {
         // for a pair still over the limit (none now), `=6` is the order
         // alone, `=3` the reorder before the measured rule, `=0` off.
         let default = if crate::shader_cache::under_wine() { 8 } else { 0 };
-        std::env::var("WINMAC_MERGE_MESH_ROWS").ok().and_then(|v| v.parse().ok()).filter(|m| *m <= 8).unwrap_or(default)
+        std::env::var("SVX_MERGE_MESH_ROWS").ok().and_then(|v| v.parse().ok()).filter(|m| *m <= 8).unwrap_or(default)
     })
 }
 
 /// The output size, as WinMac counts it, above which a mesh shader is
 /// translated again with its pixel shader: Metal's limit, or with
-/// `WINMAC_MERGE_MESH_ROWS` a lower mark (`WINMAC_LINK_MESH_OVER`, bytes;
+/// `SVX_MERGE_MESH_ROWS` a lower mark (`SVX_LINK_MESH_OVER`, bytes;
 /// 24576 if unset), because D3DMetal counts rows of several elements larger.
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn link_mesh_over() -> u32 {
     static OVER: OnceLock<u32> = OnceLock::new();
     *OVER.get_or_init(|| {
         if merge_mesh_rows() == 0 {
-            return winmac_shader::emit::METAL_MESH_OUTPUT_BYTES;
+            return silvex_shader::emit::METAL_MESH_OUTPUT_BYTES;
         }
-        std::env::var("WINMAC_LINK_MESH_OVER").ok().and_then(|v| v.parse().ok()).unwrap_or(24576)
+        std::env::var("SVX_LINK_MESH_OVER").ok().and_then(|v| v.parse().ok()).unwrap_or(24576)
     })
 }
 
@@ -699,11 +699,11 @@ pub(crate) fn link_mesh_over() -> u32 {
 /// linking is refused rather than made. On by default under Wine: on
 /// D3DMetal (3.0 and 4.0 beta 3) such a pipeline hangs the queue for good,
 /// and the title's watchdog then ends the run. Its draws are
-/// dropped instead. `WINMAC_MESH_OVER_LIMIT=1` makes it anyway.
+/// dropped instead. `SVX_MESH_OVER_LIMIT=1` makes it anyway.
 #[cfg(windows)]
 pub(crate) fn refuse_over_limit_mesh() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| match std::env::var_os("WINMAC_MESH_OVER_LIMIT") {
+    *ON.get_or_init(|| match std::env::var_os("SVX_MESH_OVER_LIMIT") {
         Some(v) => !crate::switch::value_is_on(Some(&v)),
         None => crate::shader_cache::under_wine(),
     })
@@ -738,7 +738,7 @@ impl Shader {
 
 /// Re-translates a mesh shader together with its paired pixel shader (if any)
 /// so arbitrary mesh outputs unread by the pixel shader are pruned under
-/// Metal's 32 KiB mesh output limit (`winmac_shader::emit::METAL_MESH_OUTPUT_BYTES`).
+/// Metal's 32 KiB mesh output limit (`silvex_shader::emit::METAL_MESH_OUTPUT_BYTES`).
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn translate_linked(
     ms: &Shader,
@@ -770,7 +770,7 @@ pub(crate) fn translate_linked(
     );
     let result = match translated {
         Ok((ms_host, ps_host)) => {
-            let outputs = winmac_shader::emit::mesh_outputs(&ms_host.dxil);
+            let outputs = silvex_shader::emit::mesh_outputs(&ms_host.dxil);
             let ms_bytes = outputs.map(|o| o.bytes());
             // Metal's own count (`MeshOutputs::metal_bytes`, measured):
             // what D3DMetal refuses the pipeline for when it is over.
@@ -798,7 +798,7 @@ pub(crate) fn translate_linked(
                 from_cache,
                 "mesh and pixel linked under 32 KiB output budget"
             );
-            if metal_bytes.is_some_and(|b| b > winmac_shader::emit::METAL_MESH_OUTPUT_BYTES) {
+            if metal_bytes.is_some_and(|b| b > silvex_shader::emit::METAL_MESH_OUTPUT_BYTES) {
                 tracing::warn!(
                     mesh = %ms.hash,
                     pixel = ps.map_or("none", |p| p.hash.as_str()),
@@ -846,24 +846,24 @@ struct Pipeline {
     #[cfg(windows)]
     builder: bool,
     /// A builder pipeline's form for dispatches counted in threads
-    /// (`WINMAC_BVH_BUILDER=1`, [`builder::forms`]); None otherwise.
+    /// (`SVX_BVH_BUILDER=1`, [`builder::forms`]); None otherwise.
     #[cfg(windows)]
     threads: Option<builder::ThreadForm>,
     /// What its programs are to the ambient stand-in ([`crate::ambient`]):
     /// bits, 0 for nothing (always while the stand-in is off).
     #[cfg(windows)]
     ambient: u8,
-    /// Which ray passes `WINMAC_RAY_SKIP` leaves out it is, by bits
+    /// Which ray passes `SVX_RAY_SKIP` leaves out it is, by bits
     /// ([`ray_pass_left_out`]): 0 for none (always while it is off, unless
-    /// `WINMAC_AB` flips it: then what either side leaves out; and for the
+    /// `SVX_AB` flips it: then what either side leaves out; and for the
     /// programs the ambient stand-in works after).
     #[cfg(windows)]
     ray_pass: u8,
-    /// mac: whether its program is the wind's step `WINMAC_WIND_STEPS`
+    /// mac: whether its program is the wind's step `SVX_WIND_STEPS`
     /// counts (always false while it is off).
     #[cfg(windows)]
     wind_step: bool,
-    /// mac: whether its program is the one `WINMAC_ALPHA_LIGHT` works
+    /// mac: whether its program is the one `SVX_ALPHA_LIGHT` works
     /// after ([`alpha_light`]; always false while it is off).
     #[cfg(windows)]
     alpha_light: bool,
@@ -894,7 +894,7 @@ pub(crate) fn bound(this: This) {
     }
 }
 
-/// mac (`WINMAC_MASK_COUNT`, `crate::mask_count`): the hash of `this`'s
+/// mac (`SVX_MASK_COUNT`, `crate::mask_count`): the hash of `this`'s
 /// `stage` shader as the pipeline lines print it, as a number; `None` for a
 /// null pipeline or a stage it does not have.
 pub(crate) fn stage_hash(this: This, stage: &str) -> Option<u64> {
@@ -916,7 +916,7 @@ pub(crate) fn host_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
     make::ready(&pipeline(this).host)
 }
 
-/// The Metal pipeline of a title pipeline (`WINMAC_GPU=metal`).
+/// The Metal pipeline of a title pipeline (`SVX_GPU=metal`).
 #[cfg(windows)]
 pub(crate) fn metal_pipeline<'a>(this: This) -> Option<&'a metal::MetalPipeline> {
     if this.is_null() {
@@ -930,7 +930,7 @@ pub(crate) fn metal_pipeline<'a>(this: This) -> Option<&'a metal::MetalPipeline>
 #[cfg(windows)]
 pub(crate) enum Counted<'a> {
     /// As groups, as before: the pipeline has no forms of the builder's
-    /// (`WINMAC_BVH_BUILDER` off, or not the builder's).
+    /// (`SVX_BVH_BUILDER` off, or not the builder's).
     Groups,
     /// From this pipeline, in groups of this size.
     Form(&'a host::HostPipeline, [u32; 3]),
@@ -983,7 +983,7 @@ pub(crate) fn stop_builder(why: String) {
 }
 
 /// The host GPU ended a submission before it finished: under
-/// `WINMAC_BVH_BUILDER=1` the builder stops if it ran this frame or the
+/// `SVX_BVH_BUILDER=1` the builder stops if it ran this frame or the
 /// last (`builder::submission_lost`).
 #[cfg(windows)]
 pub(crate) fn submission_lost() {
@@ -1011,13 +1011,13 @@ pub(crate) fn is_wind_step(this: This) -> bool {
 }
 
 /// Whether a dispatch with the title pipeline is left out: it is one of
-/// the ray passes `WINMAC_RAY_SKIP` leaves out (`crate::ray_skip`: by
+/// the ray passes `SVX_RAY_SKIP` leaves out (`crate::ray_skip`: by
 /// default none here unless set), and the
 /// acceleration-structure builder does not run this frame
 /// ([`builder::runs`]), so there is nothing to trace against. Counted
 /// there when it is.
 ///
-/// mac: on `WINMAC_AB` side `b` (`crate::ab`), the recording list's: the
+/// mac: on `SVX_AB` side `b` (`crate::ab`), the recording list's: the
 /// parts that side leaves out.
 #[cfg(windows)]
 pub(crate) fn ray_pass_left_out(this: This, b: bool) -> bool {
@@ -1030,7 +1030,7 @@ pub(crate) fn ray_pass_left_out(this: This, b: bool) -> bool {
     }
     let kind = kind & crate::ray_skip::parts_at(b);
     if kind == 0 || builder::runs() {
-        // mac: counted for `WINMAC_PROGRAM_NAMES=1` (nothing while it is off).
+        // mac: counted for `SVX_PROGRAM_NAMES=1` (nothing while it is off).
         crate::ray_skip::count(pipeline(this).ray_pass, false);
         return false;
     }
@@ -1057,7 +1057,7 @@ pub(crate) fn ambient_role(this: This) -> u8 {
 }
 
 /// mac: whether the title pipeline's program is the one
-/// `WINMAC_ALPHA_LIGHT` works after ([`crate::alpha_light`]).
+/// `SVX_ALPHA_LIGHT` works after ([`crate::alpha_light`]).
 #[cfg(windows)]
 pub(crate) fn alpha_light(this: This) -> bool {
     !this.is_null() && pipeline(this).alpha_light
@@ -1092,7 +1092,7 @@ pub(crate) fn made_so_far() -> u64 {
     make::made_so_far()
 }
 
-/// mac: [`making`] for winmac-hle (`WINMAC_KEYS=menu:`): the frame line's
+/// mac: [`making`] for silvex-hle (`SVX_KEYS=menu:`): the frame line's
 /// "being made" count, one atomic load.
 #[cfg(windows)]
 pub fn waiting() -> u64 {
@@ -1118,7 +1118,7 @@ fn parse_skip_hashes(value: &str) -> Vec<String> {
             } else {
                 tracing::warn!(
                     hash,
-                    "WINMAC_SKIP_PIPELINES expects 16-digit shader hashes"
+                    "SVX_SKIP_PIPELINES expects 16-digit shader hashes"
                 );
                 None
             }
@@ -1126,7 +1126,7 @@ fn parse_skip_hashes(value: &str) -> Vec<String> {
         .collect()
 }
 
-/// `WINMAC_SKIP_PIPELINES=<hash>,...`: a pipeline with any of these shaders
+/// `SVX_SKIP_PIPELINES=<hash>,...`: a pipeline with any of these shaders
 /// gets no host pipeline, so its draws and dispatches are dropped as those of
 /// a shader that does not translate are. Read once; in every build (it was a
 /// diagnostics switch), to leave the title's costly passes out of a normal
@@ -1136,7 +1136,7 @@ fn parse_skip_hashes(value: &str) -> Vec<String> {
 fn skip_hashes() -> &'static [String] {
     static HASHES: OnceLock<Vec<String>> = OnceLock::new();
     HASHES.get_or_init(|| {
-        let value = std::env::var("WINMAC_SKIP_PIPELINES").unwrap_or_default();
+        let value = std::env::var("SVX_SKIP_PIPELINES").unwrap_or_default();
         let hashes = parse_skip_hashes(&value);
         if let Some(line) = skip_line(&value, hashes.len()) {
             tracing::info!("{line}");
@@ -1145,19 +1145,19 @@ fn skip_hashes() -> &'static [String] {
     })
 }
 
-/// The line logged once when `WINMAC_SKIP_PIPELINES` is set to `value` and
+/// The line logged once when `SVX_SKIP_PIPELINES` is set to `value` and
 /// `hashes` of its entries are shader hashes; none when it is unset or empty.
 #[cfg(any(windows, target_os = "macos", test))]
 fn skip_line(value: &str, hashes: usize) -> Option<String> {
     (!value.trim().is_empty()).then(|| {
         format!(
-            "WINMAC_SKIP_PIPELINES: pipelines with any of {hashes} shader hashes get no host pipeline; \
+            "SVX_SKIP_PIPELINES: pipelines with any of {hashes} shader hashes get no host pipeline; \
              their draws and dispatches are dropped"
         )
     })
 }
 
-/// Reads `WINMAC_SKIP_PIPELINES` now (the host device is ready), so that its
+/// Reads `SVX_SKIP_PIPELINES` now (the host device is ready), so that its
 /// line is logged at start and not with the title's first pipeline.
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn note_skips() {
@@ -1175,7 +1175,7 @@ fn skipped_shader<'a>(shaders: &'a [Arc<Shader>], hashes: &[String]) -> Option<&
         .map(|shader| shader.hash.as_str())
 }
 
-/// Whether one of `this`'s shaders has a logged hash starting with one of `prefixes` (`WINMAC_DRAIN_BEFORE`).
+/// Whether one of `this`'s shaders has a logged hash starting with one of `prefixes` (`SVX_DRAIN_BEFORE`).
 #[cfg(windows)]
 pub(crate) fn has_shader(this: This, prefixes: &[String]) -> bool {
     !this.is_null()
@@ -1265,7 +1265,7 @@ fn hand_out(
     let builder = !code.is_empty() && builder::created_by_builder(code);
     #[cfg(not(windows))]
     let _ = code;
-    // Mac (`WINMAC_BVH_BUILDER=1`): a builder compute pipeline runs from
+    // Mac (`SVX_BVH_BUILDER=1`): a builder compute pipeline runs from
     // forms of its own (`builder::forms`); otherwise from the shared shaders.
     #[cfg(windows)]
     let forms = (builder && graphics.is_none())
@@ -1279,7 +1279,7 @@ fn hand_out(
             None,
         ),
     };
-    // mac (`WINMAC_METAL_RT=only`): the builder's pipelines are never dispatched (its
+    // mac (`SVX_METAL_RT=only`): the builder's pipelines are never dispatched (its
     // functions are not called), so none is made ahead of a use that never comes.
     #[cfg(windows)]
     if !(builder && crate::mac_switches::metal_rt_only()) {
@@ -1495,7 +1495,7 @@ fn read_stream(
         };
         at += size;
     }
-    // mac (`WINMAC_NO_DEPTH_WRITE`, off by default): listed pixel shaders'
+    // mac (`SVX_NO_DEPTH_WRITE`, off by default): listed pixel shaders'
     // pipelines get no depth write.
     #[cfg(any(windows, target_os = "macos"))]
     no_depth_write::apply(&shaders, &mut graphics);
@@ -1548,7 +1548,7 @@ pub(crate) fn pipeline_key(shaders: &[Arc<Shader>], graphics: Option<&host::Grap
 }
 
 /// Uses skipped since the last call because their pipeline was still being made when the frame's wait budget
-/// ran out (`WINMAC_LIVE_BUDGET`; for the Metal frame summary).
+/// ran out (`SVX_LIVE_BUDGET`; for the Metal frame summary).
 #[cfg(windows)]
 pub(crate) fn take_pending_skips() -> u64 {
     make::take_pending_skips()
@@ -1572,24 +1572,24 @@ pub fn enable_prebuild_mode() {
 }
 
 /// Whether offline archive-only prebuild mode is active (via
-/// [`enable_prebuild_mode`] or `WINMAC_PREBUILD=1`).
+/// [`enable_prebuild_mode`] or `SVX_PREBUILD=1`).
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn prebuild_mode() -> bool {
     PREBUILD_MODE.load(std::sync::atomic::Ordering::Relaxed)
-        || std::env::var("WINMAC_PREBUILD").as_deref() == Ok("1")
+        || std::env::var("SVX_PREBUILD").as_deref() == Ok("1")
 }
 
 /// Keeps compiled host pipelines, and the list of title pipelines to start
 /// early, in `dir` (a folder of the cache) across runs.
 #[cfg(any(windows, target_os = "macos"))]
 pub fn use_pipeline_cache(dir: std::path::PathBuf) {
-    if std::env::var_os("WINMAC_SPILL_SHADERS").is_some_and(|v| v != "0") {
+    if std::env::var_os("SVX_SPILL_SHADERS").is_some_and(|v| v != "0") {
         let spill = dir.with_file_name("shader-containers");
         if crate::make_dir(&spill).is_ok() {
             tracing::info!(dir = %spill.display(), "shader containers kept on disk until translated");
             if SPILL_DIR.set(spill).is_ok() {
                 // Beside the start, which doesn't wait for it.
-                let _ = std::thread::Builder::new().name("winmac-spill-list".into()).spawn(|| {
+                let _ = std::thread::Builder::new().name("silvex-spill-list".into()).spawn(|| {
                     let started = std::time::Instant::now();
                     let Some(found) = SPILL_DIR.get().map(|dir| list_spilled(dir)) else { return };
                     tracing::info!(containers = found.len(), ms = started.elapsed().as_millis() as u64, "shader containers on disk listed");
@@ -1691,7 +1691,7 @@ impl Prebuild {
         }
         #[cfg(not(windows))]
         {
-            Err("offline prebuild on macOS requires WINMAC_GPU=metal".to_owned())
+            Err("offline prebuild on macOS requires SVX_GPU=metal".to_owned())
         }
         #[cfg(windows)]
         {
@@ -1754,7 +1754,7 @@ pub fn metal_archive_shards_loaded() -> u64 {
     crate::metal::made().map_or(0, |m| m.archive_stats(false).shards_loaded)
 }
 
-/// Cross-platform `WINMAC_MSC_LIB` metadata lookup for prebuild/warmup tags.
+/// Cross-platform `SVX_MSC_LIB` metadata lookup for prebuild/warmup tags.
 #[cfg(any(windows, target_os = "macos"))]
 pub fn msc_lib_metadata() -> Option<std::fs::Metadata> {
     library::msc_lib_metadata()
@@ -1816,7 +1816,7 @@ mod tests {
         );
     }
 
-    /// Unset or empty, `WINMAC_SKIP_PIPELINES` gives no hashes and no line;
+    /// Unset or empty, `SVX_SKIP_PIPELINES` gives no hashes and no line;
     /// set, one line with the count of hashes taken (0 if none was one).
     #[test]
     fn skip_line_only_when_set() {
@@ -1826,7 +1826,7 @@ mod tests {
         let value = "0123456789abcdef,0011223344556677,xyz";
         let hashes = super::parse_skip_hashes(value);
         let line = super::skip_line(value, hashes.len()).expect("a line when set");
-        assert!(line.starts_with("WINMAC_SKIP_PIPELINES: ") && line.contains(" 2 shader hashes "), "{line}");
+        assert!(line.starts_with("SVX_SKIP_PIPELINES: ") && line.contains(" 2 shader hashes "), "{line}");
         let none = super::skip_line("xyz", 0).expect("a line when set");
         assert!(none.contains(" 0 shader hashes "), "{none}");
     }

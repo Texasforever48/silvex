@@ -1,5 +1,5 @@
 [package]
-name = "winmac-ultrawide"
+name = "silvex-ultrawide"
 description = "Ultrawide, 16:10, and arbitrary-resolution support."
 version.workspace = true
 edition.workspace = true

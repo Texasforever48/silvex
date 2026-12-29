@@ -1,15 +1,15 @@
-//! Fewer guarded pages (`WINMAC_NMT_PAGES`, off by default;
+//! Fewer guarded pages (`SVX_NMT_PAGES`, off by default;
 //! `notes/prep-nmt-pages.md`), and a line that counts the title's write
 //! faults by what holds the page each one opened, and the pages guarded.
 //!
 //! Measured: about 142 title write faults a frame with these guards where
 //! this line takes about 1,283. They leave out memory the GPU reads in place
-//! (`WINMAC_INPLACE=2`, `exclude_in_place`), blocks shown at more than 64
+//! (`SVX_INPLACE=2`, `exclude_in_place`), blocks shown at more than 64
 //! addresses (`MANY_VIEWS`), and the raw writes into the title's
-//! shader-visible descriptor heaps (`WINMAC_TRACK_BUFFER_ONLY`): a block
+//! shader-visible descriptor heaps (`SVX_TRACK_BUFFER_ONLY`): a block
 //! nothing guards stays changed and is copied at every take.
 //!
-//! `WINMAC_NMT_PAGES`, a comma list:
+//! `SVX_NMT_PAGES`, a comma list:
 //!
 //! - unset, `0` or `off`: as before, no line.
 //! - `count`: as before, and the line (every five seconds, beside the
@@ -56,7 +56,7 @@ pub(crate) const MANY_VIEWS: usize = 64;
 /// The guards' page, `crate::watch::PAGE` (that module is Windows only).
 const PAGE: usize = 64 << 10;
 
-/// `WINMAC_NMT_PAGES`'s rule: the parts it switches on.
+/// `SVX_NMT_PAGES`'s rule: the parts it switches on.
 fn rule(value: Option<&str>) -> u8 {
     let mut mode = 0;
     for part in value.unwrap_or("").split(',').map(str::trim) {
@@ -99,17 +99,17 @@ pub(crate) fn mode() -> u8 {
     }
     static MODE: OnceLock<u8> = OnceLock::new();
     *MODE.get_or_init(|| {
-        let mode = rule(std::env::var("WINMAC_NMT_PAGES").ok().as_deref());
+        let mode = rule(std::env::var("SVX_NMT_PAGES").ok().as_deref());
         if mode != 0 {
             tracing::info!(
                 mode = %name(mode),
-                "WINMAC_NMT_PAGES: fewer guarded pages (count: counted only; copies: host copies \
+                "SVX_NMT_PAGES: fewer guarded pages (count: counted only; copies: host copies \
                  leave zero-copy memory unguarded; views: pages shown at more than 64 addresses unguarded; heaps: \
                  descriptor heaps untracked, a picture risk; 1: count, copies and views)"
             );
             if mode & HEAPS != 0 {
                 tracing::warn!(
-                    "WINMAC_NMT_PAGES=heaps: descriptors the title copies into its shader-visible heaps as bytes are \
+                    "SVX_NMT_PAGES=heaps: descriptors the title copies into its shader-visible heaps as bytes are \
                      not mirrored; compare the pictures"
                 );
             }
@@ -252,7 +252,7 @@ fn line(mode: u8, n: &[u64; N], now: Now, frames: f64) -> String {
     let faults = f(C::FaultCopies) + f(C::FaultTextures) + f(C::FaultHeaps) + f(C::FaultMixed) + f(C::FaultElsewhere);
     let guarded = f(C::GuardedCopies) + f(C::GuardedTextures) + f(C::GuardedHeaps);
     let mut out = format!(
-        "guarded pages (WINMAC_NMT_PAGES={}): write faults that opened a guarded page {faults:.0} a frame, by what held \
+        "guarded pages (SVX_NMT_PAGES={}): write faults that opened a guarded page {faults:.0} a frame, by what held \
          it there: host copies {:.0}, textures {:.0}, descriptor heaps {:.0}, several kinds {:.0}, nothing (guarded \
          for another address) {:.0}; of them {:.0} in zero-copy memory ({:.0} not known), {:.0} on pages shown at more \
          than {MANY_VIEWS} addresses",
@@ -316,7 +316,7 @@ pub(crate) mod tests {
         pub(crate) static MODE: std::cell::Cell<Option<u8>> = const { std::cell::Cell::new(None) };
     }
 
-    /// This thread's tests run as with `WINMAC_NMT_PAGES=value` (`None`:
+    /// This thread's tests run as with `SVX_NMT_PAGES=value` (`None`:
     /// the environment's).
     pub(crate) fn set(value: Option<&str>) {
         MODE.with(|m| m.set(value.map(|v| rule(Some(v)))));
@@ -383,7 +383,7 @@ pub(crate) mod tests {
         n[C::GuardedHeaps as usize] = 3500;
         n[C::KeptCopies as usize] = 25;
         let count = line(COUNT, &n, Some((16_384, 20_000)), 5.0);
-        assert!(count.starts_with("guarded pages (WINMAC_NMT_PAGES=count): write faults that opened a guarded page 1010 a frame"), "{count}");
+        assert!(count.starts_with("guarded pages (SVX_NMT_PAGES=count): write faults that opened a guarded page 1010 a frame"), "{count}");
         assert!(count.contains("host copies 10, textures 200, descriptor heaps 800"), "{count}");
         assert!(count.contains("of them 100 in zero-copy memory"), "{count}");
         assert!(count.contains("pages newly guarded by takes 700 a frame"), "{count}");
@@ -392,7 +392,7 @@ pub(crate) mod tests {
         assert!(!count.contains("picture risk"), "{count}");
         let busy = line(rule(Some("heaps")), &n, None, 5.0);
         assert!(busy.contains("guarded now not known"), "{busy}");
-        assert!(busy.contains("WINMAC_NMT_PAGES=heaps") && busy.contains("picture risk"), "{busy}");
+        assert!(busy.contains("SVX_NMT_PAGES=heaps") && busy.contains("picture risk"), "{busy}");
         // No frames: no division by zero.
         assert!(line(COUNT, &[0; N], Some((0, 0)), 0.0).contains("guarded page 0 a frame"));
     }

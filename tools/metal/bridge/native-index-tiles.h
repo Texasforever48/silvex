@@ -58,7 +58,7 @@ static id<MTLComputePipelineState> native_index_pipeline(id<MTLDevice> gpu, unsi
     static dispatch_once_t once[2];
     static id<MTLComputePipelineState> made[2];
     dispatch_once(&once[wide], ^{
-        if (winmac_family(gpu) != 1010 || !gpu.hasUnifiedMemory) return;
+        if (silvex_family(gpu) != 1010 || !gpu.hasUnifiedMemory) return;
         NSString *source =
             @"#include <metal_stdlib>\n"
             @"using namespace metal;\n"
@@ -85,7 +85,7 @@ static id<MTLComputePipelineState> native_index_pipeline(id<MTLDevice> gpu, unsi
         id<MTLFunction> fn = [lib newFunctionWithName:@"native_indices"];
         id<MTLComputePipelineState> p = fn ? [gpu newComputePipelineStateWithFunction:fn error:&err] : nil;
         if (p && p.threadExecutionWidth == 32 && p.maxTotalThreadsPerThreadgroup >= NativeIndexWidth) made[wide] = p;
-        else fprintf(stderr, "winmac_metal: index tiles unavailable: %s\n",
+        else fprintf(stderr, "silvex_metal: index tiles unavailable: %s\n",
                      err.localizedDescription.UTF8String ?: "unsupported threadgroup");
     });
     return made[wide];

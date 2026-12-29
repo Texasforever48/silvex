@@ -1,5 +1,5 @@
 //! A disk cache of Metal Shader Converter's results
-//! (`WINMAC_METAL_CACHE=1`, or the folder to use; off when unset).
+//! (`SVX_METAL_CACHE=1`, or the folder to use; off when unset).
 //!
 //! A conversion takes 45 ms on an idle M5 Pro (DECISIONS D8), but about a
 //! second on a base M5 while the title runs: the converters run at
@@ -9,7 +9,7 @@
 //! conversion settings ([`SETTINGS`]), and the job's stage, flags, root
 //! signature, input layout and DXIL. A later run reads it back instead.
 //!
-//! The default folder is `~/Library/Caches/winmac-metal/msc`, outside the
+//! The default folder is `~/Library/Caches/silvex-metal/msc`, outside the
 //! repository (the files hold metallibs made from the title's shaders). It
 //! has no size bound (about 250-350 MB after two sessions of the title);
 //! deleting it is safe at any time the game is not running, and costs only
@@ -45,28 +45,28 @@ pub struct Request<'a> {
 static READ: AtomicU64 = AtomicU64::new(0);
 static CONVERTED: AtomicU64 = AtomicU64::new(0);
 
-/// The cache folder, from `WINMAC_METAL_CACHE`: unset, empty or `0` is
+/// The cache folder, from `SVX_METAL_CACHE`: unset, empty or `0` is
 /// off, `1` the default folder, anything else the folder itself.
 fn dir() -> Option<&'static Path> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
     DIR.get_or_init(|| {
         let dir = folder(
-            std::env::var("WINMAC_METAL_CACHE").ok().as_deref(),
+            std::env::var("SVX_METAL_CACHE").ok().as_deref(),
             std::env::var_os("HOME").map(PathBuf::from),
         )?;
         eprintln!(
-            "winmac-metal: conversion cache in {} (converter {})",
+            "silvex-metal: conversion cache in {} (converter {})",
             dir.display(),
             crate::msc::library_path().unwrap_or_else(|| "not loaded".into())
         );
         let swept = dir.clone();
         let _ = std::thread::Builder::new()
-            .name("winmac-metal cache sweep".into())
+            .name("silvex-metal cache sweep".into())
             .spawn(move || {
                 let (entries, bytes) = sweep(&swept, std::time::Duration::from_secs(3600));
                 if entries > 0 {
                     eprintln!(
-                        "winmac-metal: conversion cache: {entries} entries of another format deleted ({} MB)",
+                        "silvex-metal: conversion cache: {entries} entries of another format deleted ({} MB)",
                         bytes >> 20
                     );
                 }
@@ -80,7 +80,7 @@ fn dir() -> Option<&'static Path> {
 fn folder(setting: Option<&str>, home: Option<PathBuf>) -> Option<PathBuf> {
     match setting? {
         "" | "0" => None,
-        "1" => Some(home?.join("Library/Caches/winmac-metal/msc")),
+        "1" => Some(home?.join("Library/Caches/silvex-metal/msc")),
         path => Some(PathBuf::from(path)),
     }
 }
@@ -236,7 +236,7 @@ pub fn convert(
     CONVERTED.fetch_add(1, Relaxed);
     if let Err(e) = store(&path, &encode(&made)) {
         static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| eprintln!("winmac-metal: conversion cache not written: {e}"));
+        ONCE.call_once(|| eprintln!("silvex-metal: conversion cache not written: {e}"));
     }
     report(dir);
     made
@@ -305,7 +305,7 @@ fn report(dir: &Path) {
     let (read, converted) = (READ.load(Relaxed), CONVERTED.load(Relaxed));
     if (read + converted).is_multiple_of(250) {
         eprintln!(
-            "winmac-metal: conversion cache {}: {read} read, {converted} converted",
+            "silvex-metal: conversion cache {}: {read} read, {converted} converted",
             dir.display()
         );
     }
@@ -344,7 +344,7 @@ mod tests {
     /// files, and keeps this format's entries and anything else.
     #[test]
     fn the_sweep_deletes_other_formats_and_stale_temps() {
-        let dir = std::env::temp_dir().join(format!("winmac-msc-sweep-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("silvex-msc-sweep-{}", std::process::id()));
         let sub = dir.join("ab");
         std::fs::create_dir_all(&sub).unwrap();
         let current = encode(&Ok(converted(None)));
@@ -490,7 +490,7 @@ mod tests {
         assert_eq!(folder(Some("0"), home.clone()), None);
         assert_eq!(
             folder(Some("1"), home.clone()),
-            Some(PathBuf::from("/Users/x/Library/Caches/winmac-metal/msc"))
+            Some(PathBuf::from("/Users/x/Library/Caches/silvex-metal/msc"))
         );
         assert_eq!(folder(Some("1"), None), None);
         assert_eq!(
@@ -515,7 +515,7 @@ mod tests {
 
     #[test]
     fn a_stored_entry_is_read_instead_of_converting() {
-        let dir = std::env::temp_dir().join(format!("winmac-metal-cache-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("silvex-metal-cache-{}", std::process::id()));
         let path = dir.join("ab").join("abcd.msc");
         let made = Ok(converted(Some(vec![7; 10])));
         store(&path, &encode(&made)).unwrap();

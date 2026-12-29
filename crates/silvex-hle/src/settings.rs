@@ -22,8 +22,8 @@ type Pick = Option<usize>;
 
 fn launch_pick(target: Target, saved: Pick, explicit: impl Fn(&str) -> bool) -> Pick {
     match target {
-        Target::FrameGeneration if explicit("WINMAC_METALFX_FG_EXPLICIT") => None,
-        Target::FrameGenerationClean if explicit("WINMAC_METALFX_FG_CLEAN_EXPLICIT") => None,
+        Target::FrameGeneration if explicit("SVX_METALFX_FG_EXPLICIT") => None,
+        Target::FrameGenerationClean if explicit("SVX_METALFX_FG_CLEAN_EXPLICIT") => None,
         _ => saved,
     }
 }
@@ -31,8 +31,8 @@ fn launch_pick(target: Target, saved: Pick, explicit: impl Fn(&str) -> bool) -> 
 #[test]
 fn explicit_frame_options_override_only_their_own_saved_choice() {
     use Target::{FrameCounter, FrameGeneration, FrameGenerationClean};
-    let fg = |key: &str| key == "WINMAC_METALFX_FG_EXPLICIT";
-    let clean = |key: &str| key == "WINMAC_METALFX_FG_CLEAN_EXPLICIT";
+    let fg = |key: &str| key == "SVX_METALFX_FG_EXPLICIT";
+    let clean = |key: &str| key == "SVX_METALFX_FG_CLEAN_EXPLICIT";
     for saved in [None, Some(0), Some(1)] {
         assert_eq!(launch_pick(FrameGeneration, saved, fg), None);
         assert_eq!(launch_pick(FrameGeneration, saved, clean), saved);
@@ -79,23 +79,23 @@ fn launcher_value(def: &options::Setting) -> Option<String> {
     let env = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
     let raw = match def.target {
         Target::DualSense(_) | Target::TestSpeaker | Target::StickSensitivity(_) | Target::StickCurve(_) => return None,
-        Target::Upscaler => env("WINMAC_FIDELITYFX_METALFX")?,
-        Target::FrameGeneration => env("WINMAC_METALFX_FG")?,
-        Target::FrameGenerationClean => env("WINMAC_METALFX_FG_CLEAN")?,
-        Target::FrameGenerationMultiplier => env("WINMAC_FG_MULTIPLIER")?,
-        Target::PresentFilter => env("WINMAC_METAL_PRESENT_FILTER")?,
-        Target::FrameCounter => env("WINMAC_METAL_FPS_OVERLAY")?,
-        Target::FrameRate => env("WINMAC_FRAME_RATE")?,
+        Target::Upscaler => env("SVX_FIDELITYFX_METALFX")?,
+        Target::FrameGeneration => env("SVX_METALFX_FG")?,
+        Target::FrameGenerationClean => env("SVX_METALFX_FG_CLEAN")?,
+        Target::FrameGenerationMultiplier => env("SVX_FG_MULTIPLIER")?,
+        Target::PresentFilter => env("SVX_METAL_PRESENT_FILTER")?,
+        Target::FrameCounter => env("SVX_METAL_FPS_OVERLAY")?,
+        Target::FrameRate => env("SVX_FRAME_RATE")?,
         Target::DetailDistance => crate::population::draw_scale().unwrap_or(1.0).to_string(),
-        Target::FirstPerson => env("WINMAC_FIRST_PERSON")?,
-        Target::FirstPersonFov => env("WINMAC_FIRST_PERSON_FOV")?,
+        Target::FirstPerson => env("SVX_FIRST_PERSON")?,
+        Target::FirstPersonFov => env("SVX_FIRST_PERSON_FOV")?,
         Target::ScreenEffect(e) => env(screen_effect_env(e))?,
         Target::MotionBlur(m) => env(motion_blur_env(m))?,
         Target::Hdr(tune) => match env(tune.environment())? {
-            on if tune == winmac_gpu::hdr::Tune::Hud && on == "1" => "200".to_owned(),
+            on if tune == silvex_gpu::hdr::Tune::Hud && on == "1" => "200".to_owned(),
             text => text,
         },
-        Target::Control(C::MouseSpeed) => env("WINMAC_MOUSE_SENS").unwrap_or_else(|| "1".to_owned()),
+        Target::Control(C::MouseSpeed) => env("SVX_MOUSE_SENS").unwrap_or_else(|| "1".to_owned()),
         Target::Control(control) => {
             let name = match control {
                 C::AimSpeed => "ads_sensitivity",
@@ -157,7 +157,7 @@ static UPSCALER: AtomicU32 = AtomicU32::new(AS_ENVIRONMENT);
 const AS_ENVIRONMENT: u32 = u32::MAX;
 
 /// The scaler the settings ask for, if they ask for one: `None` leaves
-/// what `WINMAC_FIDELITYFX_METALFX` says.
+/// what `SVX_FIDELITYFX_METALFX` says.
 pub fn upscaler_asked() -> Option<u32> {
     match UPSCALER.load(Ordering::Relaxed) {
         AS_ENVIRONMENT => None,
@@ -180,7 +180,7 @@ fn upscaler_status() -> String {
 /// Gives the layer an option's value (`None`: its default, what the
 /// option's environment variable says).
 fn ours(target: Target, value: Option<f64>) {
-    use winmac_gpu::live::{self, Live};
+    use silvex_gpu::live::{self, Live};
     let number = value.map(|v| v as u32);
     match target {
         Target::TestSpeaker => {}
@@ -191,8 +191,8 @@ fn ours(target: Target, value: Option<f64>) {
         Target::PresentFilter => live::ask(Live::PresentFilter, number),
         Target::FrameCounter => live::ask(Live::FrameCounter, number),
         Target::Hdr(tune) => {
-            winmac_gpu::hdr::ask(tune, value);
-            if tune == winmac_gpu::hdr::Tune::Output {
+            silvex_gpu::hdr::ask(tune, value);
+            if tune == silvex_gpu::hdr::Tune::Output {
                 // The title picks HDR or SDR when it applies its settings.
                 TITLE_DIRTY.store(true, Ordering::Release);
             }
@@ -209,14 +209,14 @@ fn ours(target: Target, value: Option<f64>) {
         Target::FirstPerson => {
             let on = match number {
                 Some(v) => v != 0,
-                None => std::env::var("WINMAC_FIRST_PERSON")
+                None => std::env::var("SVX_FIRST_PERSON")
                     .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true")),
             };
             crate::firstperson::set(on);
         }
         Target::FirstPersonFov => {
             let parsed = value.or_else(|| {
-                std::env::var("WINMAC_FIRST_PERSON_FOV")
+                std::env::var("SVX_FIRST_PERSON_FOV")
                     .ok()
                     .and_then(|v| v.trim().parse::<f64>().ok())
             });
@@ -265,8 +265,8 @@ fn ours(target: Target, value: Option<f64>) {
             crate::modules::gameinput::sticks::set_quadratic(stick, number.is_some_and(|v| v != 0));
         }
         Target::DualSense(control) => {
-            if std::env::var("WINMAC_DUALSENSE_FEEDBACK").as_deref() != Ok("0") {
-                winmac_gpu::dualsense::ask(control, number);
+            if std::env::var("SVX_DUALSENSE_FEEDBACK").as_deref() != Ok("0") {
+                silvex_gpu::dualsense::ask(control, number);
             }
         }
     }
@@ -275,8 +275,8 @@ fn ours(target: Target, value: Option<f64>) {
 /// How an option stands, where it can say: a line for the menu, empty
 /// with nothing to say.
 fn ours_status(target: Target) -> String {
-    use winmac_gpu::dualsense::{Control as Pad, Observer};
-    use winmac_gpu::live::{self, Live};
+    use silvex_gpu::dualsense::{Control as Pad, Observer};
+    use silvex_gpu::live::{self, Live};
     match target {
         Target::Upscaler => upscaler_status(),
         Target::FrameGeneration => match live::state(Live::FrameGeneration) {
@@ -324,9 +324,9 @@ fn ours_status(target: Target) -> String {
             "Stripped / disabled (takes effect on next launch).".to_owned()
         },
         Target::MotionBlur(_) => "Applied to the title's frame settings.".to_owned(),
-        Target::Hdr(winmac_gpu::hdr::Tune::Output) => {
-            use winmac_gpu::hdr::Standing;
-            match (winmac_gpu::hdr::standing(), winmac_gpu::hdr::wanted()) {
+        Target::Hdr(silvex_gpu::hdr::Tune::Output) => {
+            use silvex_gpu::hdr::Standing;
+            match (silvex_gpu::hdr::standing(), silvex_gpu::hdr::wanted()) {
                 (Standing::Hdr, true) => "HDR is on.",
                 (Standing::Hdr, false) => "HDR is off.",
                 (Standing::NoScreen, true) => "No screen with room for HDR was found at the start.",
@@ -341,7 +341,7 @@ fn ours_status(target: Target) -> String {
             "Applies to physical gamepad sticks during gameplay (bypassed in menus).".to_owned()
         }
         Target::DualSense(Pad::Resistance) if !Observer::Vehicle.ready() => {
-            if std::env::var("WINMAC_DUALSENSE_NOTCH").as_deref() == Ok("1") {
+            if std::env::var("SVX_DUALSENSE_NOTCH").as_deref() == Ok("1") {
                 "Adaptive triggers for driving could not start. Check the game build and session log."
             } else {
                 "In the launcher, open Controls > DualSense, turn on Adaptive triggers for driving and relaunch."
@@ -354,7 +354,7 @@ fn ours_status(target: Target) -> String {
             "USB haptics are off for this launch.".to_owned()
         }
         Target::DualSense(Pad::Audio | Pad::Gain) => {
-            use winmac_gpu::dualsense::{UsbStatus, usb_status};
+            use silvex_gpu::dualsense::{UsbStatus, usb_status};
             match usb_status() {
                 UsbStatus::Off => "USB haptics are off.",
                 UsbStatus::Trace => "Trace only. USB playback is off.",
@@ -367,8 +367,8 @@ fn ours_status(target: Target) -> String {
             }.to_owned()
         }
         Target::TestSpeaker | Target::DualSense(Pad::Speaker | Pad::Scanner | Pad::SpeakerLevel) => {
-            use winmac_gpu::dualsense::{UsbStatus, usb_status};
-            match winmac_gpu::dualsense::speaker_status() {
+            use silvex_gpu::dualsense::{UsbStatus, usb_status};
+            match silvex_gpu::dualsense::speaker_status() {
                 1 => "Controller speaker is off or muted. Normal game audio stays on.",
                 2 if usb_status() == UsbStatus::SilentOutput => "Game audio stays on your Mac. See DualSense > Advanced, then relaunch.",
                 2 if usb_status() == UsbStatus::Trace => "Trace only. Select USB playback under USB haptics.",
@@ -455,7 +455,7 @@ fn save_choice(path: &Path, file: &mut file::File, def: &Setting, value: &str) -
 /// Reads the settings file at `path`, writing it with its defaults first
 /// if there is none, and says in the log what it changes. Call before the
 /// title runs. `drawn` says whether this run's backend draws the menu's
-/// panel (the native Metal one does, `winmac_gpu::overlay`); where none is
+/// panel (the native Metal one does, `silvex_gpu::overlay`); where none is
 /// drawn the menu's key does nothing, and the file alone sets the options.
 pub fn load(path: PathBuf, drawn: bool) {
     let text = match read_settings(&path) {
@@ -536,7 +536,7 @@ mod persist_tests {
     }
 
     fn temp_settings_path(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("winmac-settings-test-{}-{tag}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("silvex-settings-test-{}-{tag}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         dir.join("settings.ini")
     }
@@ -695,7 +695,7 @@ static FIRST_PERSON_FOV: AtomicU32 = AtomicU32::new(0);
 pub fn first_person_fov() -> Option<f32> {
     let bits = FIRST_PERSON_FOV.load(Ordering::Relaxed);
     if bits == 0 {
-        std::env::var("WINMAC_FIRST_PERSON_FOV")
+        std::env::var("SVX_FIRST_PERSON_FOV")
             .ok()
             .and_then(|v| v.trim().parse::<f32>().ok())
             .filter(|v| (70.0..=120.0).contains(v))
@@ -717,11 +717,11 @@ pub fn toggle_first_person() {
 
 fn screen_effect_env(effect: ScreenEffect) -> &'static str {
     match effect {
-        ScreenEffect::Vignette => "WINMAC_VIGNETTE",
-        ScreenEffect::DarkEdges => "WINMAC_DARK_EDGES",
-        ScreenEffect::DepthOfField => "WINMAC_DEPTH_OF_FIELD",
-        ScreenEffect::HeatHaze => "WINMAC_HEAT_HAZE",
-        ScreenEffect::AimVignette => "WINMAC_AIM_VIGNETTE",
+        ScreenEffect::Vignette => "SVX_VIGNETTE",
+        ScreenEffect::DarkEdges => "SVX_DARK_EDGES",
+        ScreenEffect::DepthOfField => "SVX_DEPTH_OF_FIELD",
+        ScreenEffect::HeatHaze => "SVX_HEAT_HAZE",
+        ScreenEffect::AimVignette => "SVX_AIM_VIGNETTE",
     }
 }
 
@@ -737,9 +737,9 @@ fn screen_effect_bit(effect: ScreenEffect) -> u8 {
 
 fn motion_blur_env(mb: MotionBlur) -> &'static str {
     match mb {
-        MotionBlur::Enabled => "WINMAC_MOTION_BLUR",
-        MotionBlur::Limit => "WINMAC_MOTION_BLUR_LIMIT",
-        MotionBlur::Scale => "WINMAC_MOTION_BLUR_SCALE",
+        MotionBlur::Enabled => "SVX_MOTION_BLUR",
+        MotionBlur::Limit => "SVX_MOTION_BLUR_LIMIT",
+        MotionBlur::Scale => "SVX_MOTION_BLUR_SCALE",
     }
 }
 
@@ -761,7 +761,7 @@ static TITLE_FRAME_RATE: AtomicU32 = AtomicU32::new(0);
 /// its frame interval and its game clock's least step from it at every apply.
 const FRAME_RATE_AT: usize = 0x660;
 
-/// `SILVEX_LIVE`'s limit in place of `WINMAC_FRAME_RATE`; 0: none.
+/// `SILVEX_LIVE`'s limit in place of `SVX_FRAME_RATE`; 0: none.
 static LIVE_RATE: AtomicU32 = AtomicU32::new(0);
 
 /// Another limit during play ([`crate::live_file`]). A rate picked in the menu stays, and before the first drawn
@@ -778,19 +778,19 @@ pub(crate) fn title_again() {
     TITLE_DIRTY.store(true, Ordering::Release);
 }
 
-/// `WINMAC_FRAME_RATE`: a whole number of frames a second.
+/// `SVX_FRAME_RATE`: a whole number of frames a second.
 fn frame_rate_env() -> Option<u32> {
     let live = LIVE_RATE.load(Ordering::Acquire);
     if live != 0 {
         return Some(live);
     }
-    std::env::var("WINMAC_FRAME_RATE").ok().and_then(|v| v.trim().parse::<u32>().ok())
+    std::env::var("SVX_FRAME_RATE").ok().and_then(|v| v.trim().parse::<u32>().ok())
 }
 
-/// `WINMAC_FRAME_RATE_START`: the limit for the logos, films and menus before the first drawn world. Frame
+/// `SVX_FRAME_RATE_START`: the limit for the logos, films and menus before the first drawn world. Frame
 /// generation makes nothing there, so a low limit meant for the world makes them stutter, and they cost little.
 fn start_rate_env() -> Option<u32> {
-    std::env::var("WINMAC_FRAME_RATE_START").ok().and_then(|v| v.trim().parse::<u32>().ok())
+    std::env::var("SVX_FRAME_RATE_START").ok().and_then(|v| v.trim().parse::<u32>().ok())
 }
 
 /// The launcher's limit now: `start` until a world is drawn, where it is the higher of the two.
@@ -804,7 +804,7 @@ fn rate_before_world(limit: Option<u32>, start: Option<u32>, world: bool) -> Opt
 fn give_frame_rate(fps: Option<u32>) {
     FRAME_RATE.store(fps.unwrap_or(0), Ordering::Release);
     TITLE_DIRTY.store(true, Ordering::Release);
-    winmac_gpu::frame::set_cap(fps);
+    silvex_gpu::frame::set_cap(fps);
 }
 
 /// Upscaled frames that count as a drawn world.
@@ -862,7 +862,7 @@ const HDR_SLIDERS_AT: [usize; 3] = [0x484, 0x488, 0x474];
 /// The most each of them can hold.
 const HDR_SLIDERS_MOST: [u32; 3] = [10_000, 100, 100];
 
-/// `WINMAC_HDR_SLIDERS=<most brightness>/<black levels>/<paper white>`, in the order the guides give them.
+/// `SVX_HDR_SLIDERS=<most brightness>/<black levels>/<paper white>`, in the order the guides give them.
 fn hdr_sliders(asked: &str) -> Option<[u32; 3]> {
     let mut values = [0; 3];
     let mut parts = asked.split('/');
@@ -872,14 +872,14 @@ fn hdr_sliders(asked: &str) -> Option<[u32; 3]> {
     (parts.next().is_none() && values[0] > 0).then_some(values)
 }
 
-/// The HDR sliders `WINMAC_HDR_SLIDERS` asks for. Without it the title gets those of its own settings ([`HdrTaking`]).
+/// The HDR sliders `SVX_HDR_SLIDERS` asks for. Without it the title gets those of its own settings ([`HdrTaking`]).
 fn hdr_sliders_asked() -> Option<[u32; 3]> {
     static ASKED: std::sync::OnceLock<Option<[u32; 3]>> = std::sync::OnceLock::new();
     *ASKED.get_or_init(|| {
-        let text = std::env::var("WINMAC_HDR_SLIDERS").ok().filter(|v| !v.trim().is_empty())?;
+        let text = std::env::var("SVX_HDR_SLIDERS").ok().filter(|v| !v.trim().is_empty())?;
         let values = hdr_sliders(&text);
         if values.is_none() {
-            tracing::warn!(text, "WINMAC_HDR_SLIDERS: not <1 to 10000>/<0 to 100>/<0 to 100>; the title's own stay");
+            tracing::warn!(text, "SVX_HDR_SLIDERS: not <1 to 10000>/<0 to 100>/<0 to 100>; the title's own stay");
         }
         values
     })
@@ -905,7 +905,7 @@ unsafe fn apply_hdr_sliders(settings: *mut u8) {
     // Anything a slider cannot hold means another layout.
     if held.iter().zip(HDR_SLIDERS_MOST).any(|(held, most)| *held > most) {
         static SAID: std::sync::Once = std::sync::Once::new();
-        SAID.call_once(|| tracing::warn!(?held, "WINMAC_HDR_SLIDERS: the settings block does not hold the sliders where expected; left alone"));
+        SAID.call_once(|| tracing::warn!(?held, "SVX_HDR_SLIDERS: the settings block does not hold the sliders where expected; left alone"));
         return;
     }
     if held != asked {
@@ -913,7 +913,7 @@ unsafe fn apply_hdr_sliders(settings: *mut u8) {
             // SAFETY: as above.
             unsafe { settings.add(*at).cast::<u32>().write_unaligned(value) };
         }
-        tracing::info!(?asked, was = ?held, "WINMAC_HDR_SLIDERS: most brightness, black levels, paper white given to the title's settings");
+        tracing::info!(?asked, was = ?held, "SVX_HDR_SLIDERS: most brightness, black levels, paper white given to the title's settings");
     }
 }
 
@@ -925,7 +925,7 @@ unsafe fn apply_hdr_sliders(settings: *mut u8) {
 /// So once the function is there, the current block gets another black level just before an apply: it is only compared, and
 /// overwritten in the same apply. And one apply is asked for, in case the title makes none of its own.
 ///
-/// Without `WINMAC_HDR_SLIDERS` this is done once with the title's own values, while it draws HDR10: else its picture is
+/// Without `SVX_HDR_SLIDERS` this is done once with the title's own values, while it draws HDR10: else its picture is
 /// darker than its menu says (300 nits of paper white where 1000 / 50 / 50 stands for 465).
 #[derive(Debug, Clone, Copy)]
 struct HdrTaking {
@@ -941,7 +941,7 @@ struct HdrTaking {
 impl HdrTaking {
     fn new() -> Option<Self> {
         let asked = hdr_sliders_asked();
-        let own = || !HDR_TAKEN.load(Ordering::Acquire) && winmac_gpu::hdr::standing() == winmac_gpu::hdr::Standing::Hdr;
+        let own = || !HDR_TAKEN.load(Ordering::Acquire) && silvex_gpu::hdr::standing() == silvex_gpu::hdr::Standing::Hdr;
         if asked.is_none() && !own() {
             return None;
         }
@@ -1011,12 +1011,12 @@ pub fn hook_hdr_sliders(listener: usize, paper_white: usize) {
 /// HDR is off in the menu of a title that started with it, as of its last apply.
 static HDR_HELD_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// `WINMAC_HDR=swap`: HDR off for 8 s, on for 8 s, to compare them.
+/// `SVX_HDR=swap`: HDR off for 8 s, on for 8 s, to compare them.
 static HDR_SWAPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn swap_hdr() {
     static START: std::sync::OnceLock<Option<std::time::Instant>> = std::sync::OnceLock::new();
-    let asked = || std::env::var("WINMAC_HDR").is_ok_and(|v| v.trim() == "swap").then(std::time::Instant::now);
+    let asked = || std::env::var("SVX_HDR").is_ok_and(|v| v.trim() == "swap").then(std::time::Instant::now);
     if let Some(start) = START.get_or_init(asked) {
         let off = start.elapsed().as_secs() / 8 % 2 == 1;
         if HDR_SWAPPED.swap(off, Ordering::AcqRel) != off {
@@ -1039,8 +1039,8 @@ pub fn hdr_held_off() -> bool {
 pub unsafe fn applied(manager: usize, settings: *mut u8, apply: impl FnOnce() -> u64) -> u64 {
     // SAFETY: the caller's.
     unsafe { applying(settings) };
-    let off = winmac_gpu::hdr::standing() == winmac_gpu::hdr::Standing::Hdr
-        && (!winmac_gpu::hdr::wanted() || HDR_SWAPPED.load(Ordering::Acquire));
+    let off = silvex_gpu::hdr::standing() == silvex_gpu::hdr::Standing::Hdr
+        && (!silvex_gpu::hdr::wanted() || HDR_SWAPPED.load(Ordering::Acquire));
     if HDR_HELD_OFF.swap(off, Ordering::AcqRel) != off {
         tracing::info!(on = !off, "HDR: the title applies its settings again with HDR turned on or off");
     }
@@ -1062,7 +1062,7 @@ static SETTINGS_MGR: std::sync::OnceLock<(usize, usize)> = std::sync::OnceLock::
 
 fn publish_postfx_strips() {
     let bits = SCREEN_EFFECTS_OFF.load(Ordering::Acquire);
-    winmac_gpu::postfx::set_settings_strips(
+    silvex_gpu::postfx::set_settings_strips(
         bits & (1 << 0) != 0,
         bits & (1 << 1) != 0,
         bits & (1 << 2) != 0,
@@ -1071,7 +1071,7 @@ fn publish_postfx_strips() {
 }
 
 /// Whether `effect` should be kept (true) or stripped/disabled (false).
-/// Explicit `WINMAC_*` env vars win over `settings.ini`.
+/// Explicit `SVX_*` env vars win over `settings.ini`.
 pub fn screen_effect_kept(effect: ScreenEffect) -> bool {
     if let Ok(v) = std::env::var(screen_effect_env(effect))
         && !v.trim().is_empty()
@@ -1104,7 +1104,7 @@ pub unsafe fn applying(settings: *mut u8) {
     let enabled = match MOTION_BLUR_ENABLED.load(Ordering::Acquire) {
         1 => Some(false),
         2 => Some(true),
-        _ => std::env::var("WINMAC_MOTION_BLUR").ok().and_then(|v| match v.trim().to_ascii_lowercase().as_str() {
+        _ => std::env::var("SVX_MOTION_BLUR").ok().and_then(|v| match v.trim().to_ascii_lowercase().as_str() {
             "0" | "off" | "false" | "no" => Some(false),
             "1" | "on" | "true" | "yes" => Some(true),
             _ => None,
@@ -1115,7 +1115,7 @@ pub unsafe fn applying(settings: *mut u8) {
         unsafe { settings.add(0x56C).write_unaligned(u8::from(on)) };
     }
     let limit = match MOTION_BLUR_LIMIT.load(Ordering::Acquire) {
-        0 => std::env::var("WINMAC_MOTION_BLUR_LIMIT").ok().and_then(|v| v.trim().parse::<f32>().ok()),
+        0 => std::env::var("SVX_MOTION_BLUR_LIMIT").ok().and_then(|v| v.trim().parse::<f32>().ok()),
         bits => Some(f32::from_bits(bits)),
     };
     if let Some(v) = limit {
@@ -1123,7 +1123,7 @@ pub unsafe fn applying(settings: *mut u8) {
         unsafe { (settings.add(0x570) as *mut f32).write_unaligned(v) };
     }
     let scale = match MOTION_BLUR_SCALE.load(Ordering::Acquire) {
-        0 => std::env::var("WINMAC_MOTION_BLUR_SCALE").ok().and_then(|v| v.trim().parse::<f32>().ok()),
+        0 => std::env::var("SVX_MOTION_BLUR_SCALE").ok().and_then(|v| v.trim().parse::<f32>().ok()),
         bits => Some(f32::from_bits(bits)),
     };
     if let Some(v) = scale {
@@ -1140,10 +1140,10 @@ pub unsafe fn applying(settings: *mut u8) {
 /// `manager` must be a valid pointer to the title's frame settings manager.
 pub unsafe fn asking(manager: usize) {
     if let Some(&[_, paper_white]) = HDR_PLACES.get()
-        && winmac_gpu::hdr::standing() == winmac_gpu::hdr::Standing::Hdr
+        && silvex_gpu::hdr::standing() == silvex_gpu::hdr::Standing::Hdr
     {
         // SAFETY: a word of the title's data (`hook_hdr_sliders`).
-        winmac_gpu::hdr::title_white(unsafe { (*(paper_white as *const std::sync::atomic::AtomicI32)).load(Ordering::Relaxed) });
+        silvex_gpu::hdr::title_white(unsafe { (*(paper_white as *const std::sync::atomic::AtomicI32)).load(Ordering::Relaxed) });
         swap_hdr();
     }
     let sliders = !HDR_TAKEN.load(Ordering::Acquire) && HdrTaking::new().is_some_and(|s| s.heard()) && ask_again(&HDR_ASKED);

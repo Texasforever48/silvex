@@ -1,4 +1,4 @@
-//! mac: the native Metal backend, `WINMAC_GPU=metal`.
+//! mac: the native Metal backend, `SVX_GPU=metal`.
 //!
 //! WinMac calls Metal directly through a Wine unix library ([`bridge`]),
 //! bypassing D3D12/D3DMetal (`crate::host::host()` is `None`). Translated
@@ -22,19 +22,19 @@ pub(crate) mod poolheap;
 pub(crate) mod queue;
 #[cfg(windows)]
 pub(crate) mod quick;
-// `WINMAC_METAL_RT`: Metal acceleration structures beside the console's.
+// `SVX_METAL_RT`: Metal acceleration structures beside the console's.
 #[cfg(windows)]
 pub(crate) mod rt;
 #[cfg(windows)]
 pub(crate) mod stream;
 #[cfg(windows)]
 pub(crate) mod texture;
-// `WINMAC_WIRE_OVERLAY`: overhead wires drawn again at output resolution after the upscale.
+// `SVX_WIRE_OVERLAY`: overhead wires drawn again at output resolution after the upscale.
 #[cfg(windows)]
 pub(crate) mod wire_overlay;
-#[cfg(all(test, windows, winmac_dxc_metal))]
+#[cfg(all(test, windows, silvex_dxc_metal))]
 mod frame_cost;
-// `WINMAC_RAIN_LAYER`: falling rain goes over the picture after the upscale.
+// `SVX_RAIN_LAYER`: falling rain goes over the picture after the upscale.
 #[cfg(windows)]
 pub(crate) mod rain_layer;
 #[cfg(all(test, windows))]
@@ -50,7 +50,7 @@ use std::time::Instant;
 #[cfg(windows)]
 use std::time::Duration;
 
-#[cfg(all(test, windows, winmac_dxc_metal))]
+#[cfg(all(test, windows, silvex_dxc_metal))]
 use bridge::RegionArgs;
 use bridge::{
     Bridge, Call, HostMemoryArgs, InitArgs, PipelineArgs, ReleaseArgs, VmDetachArgs, VmRemapArgs,
@@ -103,13 +103,13 @@ fn note_not_cached(ok: u64) {
     }
 }
 
-/// Whether `WINMAC_GPU=metal` asks for this backend (read once).
+/// Whether `SVX_GPU=metal` asks for this backend (read once).
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("metal"));
+        let on = std::env::var("SVX_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("metal"));
         if on {
-            tracing::info!("WINMAC_GPU=metal: native Metal backend enabled (D3D12 host disabled)");
+            tracing::info!("SVX_GPU=metal: native Metal backend enabled (D3D12 host disabled)");
         }
         on
     })
@@ -145,14 +145,14 @@ pub(crate) fn metal() -> Option<&'static Metal> {
         .get_or_init(|| match make() {
             Ok(metal) => Some(metal),
             Err(e) => {
-                tracing::error!("WINMAC_GPU=metal: no Metal backend: {e}");
+                tracing::error!("SVX_GPU=metal: no Metal backend: {e}");
                 None
             }
         })
         .as_ref()
 }
 
-/// What HDR10 output can show on the connected screens (`WINMAC_HDR`,
+/// What HDR10 output can show on the connected screens (`SVX_HDR`,
 /// `crate::hdr`), or `None` without the Metal backend.
 #[cfg(windows)]
 pub(crate) fn hdr_display() -> Option<DisplayArgs> {
@@ -192,7 +192,7 @@ static CACHE_DIR: OnceLock<std::path::PathBuf> = OnceLock::new();
 
 /// Keeps the library's converted shaders and compiled pipelines in `dir`
 /// across runs (a folder of WinMac's cache, beside the translated shaders).
-/// Before the backend is made; `WINMAC_METAL_CACHE` set for the library
+/// Before the backend is made; `SVX_METAL_CACHE` set for the library
 /// wins (`0`: none).
 pub fn use_cache(dir: std::path::PathBuf) {
     let _ = CACHE_DIR.set(dir);
@@ -213,13 +213,13 @@ pub(crate) fn has_archive_files() -> bool {
         }
         #[cfg(target_os = "macos")]
         {
-            winmac_core::normalize_host_path(std::path::PathBuf::from(v))
+            silvex_core::normalize_host_path(std::path::PathBuf::from(v))
         }
     };
-    let root = match std::env::var("WINMAC_METAL_CACHE") {
+    let root = match std::env::var("SVX_METAL_CACHE") {
         Ok(v) if v.trim() == "0" => return false,
         Ok(v) if !v.trim().is_empty() => normalize_env(v.trim()),
-        _ => match std::env::var("WINMAC_CACHE_DIR") {
+        _ => match std::env::var("SVX_CACHE_DIR") {
             Ok(v) if !v.trim().is_empty() => normalize_env(v.trim()),
             _ => match CACHE_DIR.get() {
                 Some(dir) => dir.clone(),
@@ -284,7 +284,7 @@ fn unix_path(path: &std::path::Path) -> Option<String> {
 fn make() -> Result<Metal, String> {
     let bridge = Bridge::load()?;
     let mut flags = 0u64;
-    if std::env::var("WINMAC_METAL_ARCHIVE_WRITE").as_deref() == Ok("0") {
+    if std::env::var("SVX_METAL_ARCHIVE_WRITE").as_deref() == Ok("0") {
         flags |= bridge::INIT_ARCHIVE_READONLY;
     }
     if crate::pipeline::prebuild_mode() {
@@ -464,14 +464,14 @@ impl Metal {
     /// the following upload reads, including partial edge blocks.
     pub(crate) fn blit_scratch(&self, bytes: usize) -> Option<Handle> {
         static SKIP_CLEAR: OnceLock<bool> = OnceLock::new();
-        let skip = *SKIP_CLEAR.get_or_init(|| crate::switch::on("WINMAC_METAL_BLIT_SCRATCH"));
+        let skip = *SKIP_CLEAR.get_or_init(|| crate::switch::on("SVX_METAL_BLIT_SCRATCH"));
         self.allocate_buffer(bytes.next_multiple_of(1 << 16), if skip { 3 } else { 0 }).map(|b| b.handle)
     }
 
     /// As [`Metal::new_buffer`], but the buffer is of its own (in no heap)
     /// and not resident: nothing the GPU does may reach it before
     /// [`Metal::make_resident`]. A page of it nothing writes does not exist
-    /// until then (`WINMAC_METAL_ALIAS_LAZY`).
+    /// until then (`SVX_METAL_ALIAS_LAZY`).
     pub(crate) fn new_buffer_deferred(&self, len: usize) -> Option<SharedBuffer> {
         self.allocate_buffer(len, 2)
     }
@@ -488,7 +488,7 @@ impl Metal {
         })
     }
 
-    /// `WINMAC_METAL_RT`: the device's sizes of the structures `descs` describe, written into
+    /// `SVX_METAL_RT`: the device's sizes of the structures `descs` describe, written into
     /// them; false on a device with no ray tracing. One call for a title call's structures.
     pub(crate) fn structure_sizes(&self, descs: &mut [bridge::RtDesc]) -> bool {
         let mut a = bridge::StructureArgs { op: 0, count: descs.len() as u64, descs: descs.as_mut_ptr() as u64, ..Default::default() };
@@ -498,7 +498,7 @@ impl Metal {
         a.ok != 0
     }
 
-    /// `WINMAC_METAL_RT`: a Metal acceleration structure of `size` bytes, resident until
+    /// `SVX_METAL_RT`: a Metal acceleration structure of `size` bytes, resident until
     /// released; its resource ID is what an indirect instance names it by.
     pub(crate) fn structure(&self, size: u64) -> Option<Object> {
         let mut a = bridge::StructureArgs { op: 1, size, ..Default::default() };
@@ -697,7 +697,7 @@ impl Metal {
         Ok(RenderPipeline { handle: a.handle, threads: a.threads })
     }
 
-    /// `WINMAC_WIRE_OVERLAY`: a vertex (or, with `mesh`, a mesh) program (a DXIL container carrying its
+    /// `SVX_WIRE_OVERLAY`: a vertex (or, with `mesh`, a mesh) program (a DXIL container carrying its
     /// root signature) with the bridge's wire coverage fragment program (kind flag [`bridge::WIRE_OVERLAY`]):
     /// an `R16Float` target with additive blending, an `R32Float` one that keeps the most, no depth.
     #[cfg(windows)]
@@ -830,7 +830,7 @@ impl Metal {
 
     /// Copies a 2D region of level 0, slice 0 of a shared texture from
     /// (`upload`) or into `memory`, rows `row_bytes` apart, on the CPU.
-    #[cfg(all(test, winmac_dxc_metal))]
+    #[cfg(all(test, silvex_dxc_metal))]
     pub(crate) fn texture_region(&self, texture: Handle, upload: bool, size: (u32, u32), memory: *mut u8, row_bytes: usize) {
         let mut a = RegionArgs {
             texture,
@@ -860,7 +860,7 @@ struct FrameTimeSummary {
 }
 
 #[cfg(any(windows, test))]
-/// Per-frame interval collector for `WINMAC_METAL_STATS=1`.
+/// Per-frame interval collector for `SVX_METAL_STATS=1`.
 #[derive(Default)]
 struct FrameTimes {
     samples: Vec<u64>,
@@ -928,20 +928,20 @@ struct Presenting {
     /// the frame line resets), and what that showed at the frame before.
     gpu_all: u64,
     gpu_seen: u64,
-    /// Frames since the last report done with `WINMAC_METAL_CLEAN_VERIFY`'s fast checks.
+    /// Frames since the last report done with `SVX_METAL_CLEAN_VERIFY`'s fast checks.
     fast_verify_frames: u64,
-    /// Per-frame present intervals in the current reporting window (`WINMAC_METAL_STATS=1`).
+    /// Per-frame present intervals in the current reporting window (`SVX_METAL_STATS=1`).
     frame_times: FrameTimes,
 }
 
-/// mac, diagnostics: `WINMAC_METAL_HITCH_MS=<n>` (off unless set) writes a
+/// mac, diagnostics: `SVX_METAL_HITCH_MS=<n>` (off unless set) writes a
 /// line for every frame longer than `n` ms, with the pipelines made and the
 /// memory wrapped during it, so that what stands near it in the log (a
 /// shader translated, a texture made again, a storage burst) can be read
 /// against it. The frame line always has the window's longest frame
 /// (`worst_ms`), and with the switch the count of such frames (`hitches`).
 /// The time in the bridge's submit calls, never reset: for a long frame's
-/// line (`WINMAC_METAL_HITCH_MS`) to take the difference of.
+/// line (`SVX_METAL_HITCH_MS`) to take the difference of.
 #[cfg(windows)]
 static SUBMIT_ALL_NS: AtomicU64 = AtomicU64::new(0);
 
@@ -956,22 +956,22 @@ fn epoch() -> Instant {
 }
 
 #[cfg(windows)]
-/// mac, diagnostics: `WINMAC_METAL_HITCH_STACKS=<n>` (off unless set; with
-/// `WINMAC_METAL_HITCH_MS`) has `dump` called while a frame is overdue, at
+/// mac, diagnostics: `SVX_METAL_HITCH_STACKS=<n>` (off unless set; with
+/// `SVX_METAL_HITCH_MS`) has `dump` called while a frame is overdue, at
 /// most `n` times in a run: every thread's stack at the moment the title
 /// stands still, which a line written after the frame cannot give. Only
 /// where frames came at 12 a second or more before it (not while loading).
 /// A stall observer (given the loader's `dump_stacks`) does the same for a
 /// title that stops for good.
 pub(crate) fn watch_hitches(dump: fn()) {
-    let most: u32 = std::env::var("WINMAC_METAL_HITCH_STACKS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+    let most: u32 = std::env::var("SVX_METAL_HITCH_STACKS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
     let limit = hitch_ms();
     if limit == 0 {
         return;
     }
-    let _ = std::thread::Builder::new().name("winmac hitch watch".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("silvex hitch watch".into()).spawn(move || {
         let (mut dumped, mut seen) = (0u32, 0u64);
-        // A title that stops for good (with `WINMAC_METAL_HITCH_MS` alone):
+        // A title that stops for good (with `SVX_METAL_HITCH_MS` alone):
         // the stacks once when no frame has come for `FROZEN_S` seconds and
         // once more `FROZEN_S` later, to tell threads that wait for each
         // other from ones that are slow; at most `FREEZES` such stops a run.
@@ -995,7 +995,7 @@ pub(crate) fn watch_hitches(dump: fn()) {
                     freezes += 1;
                 }
                 eprintln!(
-                    "Silvex: no frame for {} s, dump {frozen_dumps} of 2 (WINMAC_METAL_HITCH_MS); every thread's stack follows",
+                    "Silvex: no frame for {} s, dump {frozen_dumps} of 2 (SVX_METAL_HITCH_MS); every thread's stack follows",
                     overdue / 1_000_000_000
                 );
                 dump();
@@ -1004,7 +1004,7 @@ pub(crate) fn watch_hitches(dump: fn()) {
             if dumped < most && last != seen && overdue >= limit * 1_000_000 {
                 seen = last;
                 dumped += 1;
-                eprintln!("Silvex: hitch {dumped} of {most}: no frame for {} ms (WINMAC_METAL_HITCH_STACKS); every thread's stack follows", overdue / 1_000_000);
+                eprintln!("Silvex: hitch {dumped} of {most}: no frame for {} ms (SVX_METAL_HITCH_STACKS); every thread's stack follows", overdue / 1_000_000);
                 dump();
                 eprintln!("Silvex: hitch {dumped}: stacks done");
             }
@@ -1015,7 +1015,7 @@ pub(crate) fn watch_hitches(dump: fn()) {
 #[cfg(windows)]
 fn hitch_ms() -> u64 {
     static MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *MS.get_or_init(|| std::env::var("WINMAC_METAL_HITCH_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0))
+    *MS.get_or_init(|| std::env::var("SVX_METAL_HITCH_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0))
 }
 
 #[cfg(windows)]
@@ -1149,7 +1149,7 @@ impl Metal {
 
     /// Shows title frame `frame`, whose shown plane is `size` (width,
     /// height) when known, in WinMac's window. `pq`: the plane is the title's
-    /// HDR10 picture (`WINMAC_HDR`), shown as it is on the HDR10 layer.
+    /// HDR10 picture (`SVX_HDR`), shown as it is on the HDR10 layer.
     pub(crate) fn present(&self, frame: u64, size: Option<(u32, u32)>, texture: Handle, pq: bool, overlay: Handle) {
         let mut p = self.presenting.lock().unwrap_or_else(|e| e.into_inner());
         if p.window.is_none() && !self.find_layer(&mut p, size) {
@@ -1160,9 +1160,9 @@ impl Metal {
         if crate::overlay::mac::wanted() || crate::live::pending() || crate::hdr::pending() {
             self.panels(p.size);
         }
-        // `WINMAC_METAL_RT`: its counters' line, once a second.
+        // `SVX_METAL_RT`: its counters' line, once a second.
         rt::tick();
-        // `WINMAC_HEAP_PROFILE`: its lines, every ten seconds.
+        // `SVX_HEAP_PROFILE`: its lines, every ten seconds.
         crate::heapprof::tick();
         let mut args = PresentArgs {
             frame,
@@ -1220,7 +1220,7 @@ impl Metal {
                         upload_ms = format_args!("{:.0}", ms(3)),
                         new_pipelines = ?new,
                         new_wraps = wraps as i64 - p.before.1 as i64,
-                        "metal hitch: a frame longer than WINMAC_METAL_HITCH_MS"
+                        "metal hitch: a frame longer than SVX_METAL_HITCH_MS"
                     );
                 }
                 p.before = (made, wraps);
@@ -1315,7 +1315,7 @@ impl Metal {
                 // With it, the guard lock's waits and the protection calls a frame, as the D3D12 host's frame line has them.
                 tracing::info!("guards{}", crate::watch::frame_line(frames));
             }
-            // Slots written from a kept entry a frame (`WINMAC_METAL_VIEW_CACHE`; nothing without it).
+            // Slots written from a kept entry a frame (`SVX_METAL_VIEW_CACHE`; nothing without it).
             let (cache_hits, cache_misses) = crate::descriptor::metal::take_view_cache_counts();
             if cache_hits + cache_misses != 0 {
                 tracing::info!(
@@ -1325,7 +1325,7 @@ impl Metal {
                 );
             }
             // Frames with the fast checks, zero pages found by comparison and upload plans skipped
-            // a report (`WINMAC_METAL_CLEAN_VERIFY`; nothing without it).
+            // a report (`SVX_METAL_CLEAN_VERIFY`; nothing without it).
             if texture::clean_verify_set() {
                 let (zero_page_hits, clean_plan_skips) = texture::take_verify_hits();
                 tracing::info!(
@@ -1338,7 +1338,7 @@ impl Metal {
             }
             p.fast_verify_frames = 0;
             // Sweeps of the placed view cache's shards a frame, and their CPU time a frame
-            // (`WINMAC_METAL_PLACED_CACHE`; the time with `WINMAC_METAL_STATS`; nothing without sweeps).
+            // (`SVX_METAL_PLACED_CACHE`; the time with `SVX_METAL_STATS`; nothing without sweeps).
             let (placed_sweeps, placed_sweep_ns) = crate::descriptor::metal::take_placed_sweeps();
             if placed_sweeps != 0 {
                 tracing::info!(
@@ -1348,7 +1348,7 @@ impl Metal {
                 );
             }
             // Entries the GPU wrote after uploads, and copies bound again whose memory may
-            // have changed (`WINMAC_METAL_LATE_ENTRIES`; nothing without it).
+            // have changed (`SVX_METAL_LATE_ENTRIES`; nothing without it).
             if crate::descriptor::metal::late_entries() {
                 tracing::info!(
                     late_entries = format_args!("{:.1}", crate::descriptor::metal::take_late_writes() as f64 / frames),
@@ -1366,22 +1366,22 @@ impl Metal {
                     "metal gpu patches: page-table K_COPY entries/batches and deferred-forget descriptor patches"
                 );
             }
-            // mac: streamed chunks final from placement to release (`WINMAC_FINAL_RANGES`), and what the
-            // title's stream pool holds (`WINMAC_STREAM_CENSUS`); nothing without them.
+            // mac: streamed chunks final from placement to release (`SVX_FINAL_RANGES`), and what the
+            // title's stream pool holds (`SVX_STREAM_CENSUS`); nothing without them.
             crate::streamed::census_line(p.frames.max(1) as u64);
             crate::pager::line(frames);
             if let Some(line) = texture::finals_line(frames) {
                 tracing::info!("{line}");
             }
-            // mac: 4 KiB pages opened beside trackers' bytes (`WINMAC_WATCH_SUBPAGES`; nothing without it).
+            // mac: 4 KiB pages opened beside trackers' bytes (`SVX_WATCH_SUBPAGES`; nothing without it).
             if let Some(line) = crate::watch::subpages_line(frames) {
                 tracing::info!("{line}");
             }
-            // mac: guarded pages and write faults by what holds the page (`WINMAC_NMT_PAGES`; nothing without it).
+            // mac: guarded pages and write faults by what holds the page (`SVX_NMT_PAGES`; nothing without it).
             crate::nmt_pages::log(frames);
-            // mac: the same by the kind of memory the title asked for (`WINMAC_MEMORY_KINDS`; nothing without it).
+            // mac: the same by the kind of memory the title asked for (`SVX_MEMORY_KINDS`; nothing without it).
             crate::memory_kinds::log(frames);
-            // mac: pages left open for the title's every-frame writes (`WINMAC_HOT_OPEN`; nothing without it).
+            // mac: pages left open for the title's every-frame writes (`SVX_HOT_OPEN`; nothing without it).
             crate::hot_pages::log(frames);
             memory::zero_scan(frame);
             {
@@ -1394,7 +1394,7 @@ impl Metal {
                         textures,
                         buffers,
                         skipped,
-                        "metal barrier groups (WINMAC_METAL_BARRIER_GROUPS): calls, those read as about the textures they name, their texture and buffer records, and skipped no-ops"
+                        "metal barrier groups (SVX_METAL_BARRIER_GROUPS): calls, those read as about the textures they name, their texture and buffer records, and skipped no-ops"
                     );
                 }
             }
@@ -1406,7 +1406,7 @@ impl Metal {
                     used,
                     mib = bytes >> 20,
                     resident_mib = used_bytes >> 20,
-                    "metal lazy residency (WINMAC_METAL_LAZY_RESIDENCY): steps of large title commits, and those made resident because something used them"
+                    "metal lazy residency (SVX_METAL_LAZY_RESIDENCY): steps of large title commits, and those made resident because something used them"
                 );
             }
             if hitch_ms() != 0 {

@@ -106,7 +106,7 @@ impl Host {
     }
 
     /// Whether the device runs 64-bit atomics on typed resources in the
-    /// descriptor heap. `winmac_gpu` refuses pipelines that need them on
+    /// descriptor heap. `silvex_gpu` refuses pipelines that need them on
     /// devices without (D3DMetal 4.0 beta 3 has none).
     pub fn heap_atomics64(&self) -> bool {
         let mut typed = D3D12_FEATURE_DATA_D3D12_OPTIONS9::default();
@@ -226,11 +226,11 @@ impl Host {
             .then(|| WARP_LOCK.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
-    /// The default adapter, or WARP with `warp` (or `WINMAC_WARP=1`).
+    /// The default adapter, or WARP with `warp` (or `SVX_WARP=1`).
     /// A software default adapter (a machine without a GPU, as CI) is
     /// refused, so hardware-only checks never run on WARP.
     pub fn new(warp: bool) -> Result<Self, String> {
-        let warp = warp || std::env::var("WINMAC_WARP").is_ok_and(|v| v == "1");
+        let warp = warp || std::env::var("SVX_WARP").is_ok_and(|v| v == "1");
         if warp {
             static WARP: OnceLock<Result<SharedDevice, String>> = OnceLock::new();
             let shared = WARP.get_or_init(|| {
@@ -1502,7 +1502,7 @@ pub enum View<'a> {
 }
 
 /// The host's view-stride table (`t`[`super::VIEW_STRIDES`]) for a view
-/// heap of `views`, as `winmac_gpu` fills it: per slot the element size of
+/// heap of `views`, as `silvex_gpu` fills it: per slot the element size of
 /// a buffer view (4 for raw ones), with [`super::VIEW_INTEGER`] (and
 /// [`super::VIEW_SIGNED`]) for typed views of integer formats; 0 elsewhere.
 #[cfg(test)]

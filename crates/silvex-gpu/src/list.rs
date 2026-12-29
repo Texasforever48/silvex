@@ -126,12 +126,12 @@ struct List {
     segment: std::sync::atomic::AtomicUsize,
     #[cfg(windows)]
     state: std::sync::Mutex<crate::draw::State>,
-    /// mac: the `WINMAC_AB` side (`crate::ab`) taken at creation and at
+    /// mac: the `SVX_AB` side (`crate::ab`) taken at creation and at
     /// each reset, which every host list it records into takes
     /// (`crate::host::HostList::ab`): a list is recorded on one side.
     #[cfg(windows)]
     ab: std::sync::atomic::AtomicBool,
-    /// mac: what the list recorded for Metal (`WINMAC_GPU=metal`, [`metal`]).
+    /// mac: what the list recorded for Metal (`SVX_GPU=metal`, [`metal`]).
     /// Lock-free while open; closed segments are published under a mutex on `Close`.
     #[cfg(windows)]
     metal: metal::MetalSlot,
@@ -196,7 +196,7 @@ pub(crate) fn take_cuts() -> (u64, u64) {
 }
 
 /// Title lists cut at a copy that changes what their earlier commands read
-/// (`WINMAC_COPY_ORDER=split`, [`copy_into`]).
+/// (`SVX_COPY_ORDER=split`, [`copy_into`]).
 static COPY_CUTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Those cuts since the last call (the frame line).
@@ -235,7 +235,7 @@ static DISPATCH_HOISTS: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomic
 fn hoist(this: This, kind: u32) {
     // SAFETY: the title passes one of our lists.
     let list = unsafe { &*this.cast::<List>() };
-    // mac: the list's `WINMAC_AB` side (`crate::ab`), from its reset.
+    // mac: the list's `SVX_AB` side (`crate::ab`), from its reset.
     let b = list.ab.load(std::sync::atomic::Ordering::Relaxed);
     if !crate::indirect::hoisting_at(b) {
         return;
@@ -294,7 +294,7 @@ fn end_hoist(this: This) {
 /// The host list a title copy into `len` bytes at `dst` is recorded into,
 /// noted there as one of its copies.
 ///
-/// With `WINMAC_COPY_ORDER=split`, when a command the title recorded
+/// With `SVX_COPY_ORDER=split`, when a command the title recorded
 /// earlier in the current host list reads some of those bytes
 /// (`HostList::read_before`), the title list goes on in a new host list,
 /// as at a wait after commands ([`wait`]), and that one is marked: the
@@ -386,7 +386,7 @@ fn next_segment<'a>(this: This) -> Option<&'a crate::host::HostList> {
     Some(unsafe { &*next })
 }
 
-/// mac: at a list's creation or reset, the `WINMAC_AB` side now
+/// mac: at a list's creation or reset, the `SVX_AB` side now
 /// (`crate::ab`): the list records on it until its next reset, and so does
 /// the host list it starts in (the later ones take it in [`next_segment`]).
 #[cfg(windows)]
@@ -634,7 +634,7 @@ extern "system" fn reset(this: This, allocator: This, pipeline: This) -> HRESULT
     if allocator.is_null() {
         return E_INVALIDARG;
     }
-    // mac: `WINMAC_MASK_COUNT=1` (`crate::mask_count`).
+    // mac: `SVX_MASK_COUNT=1` (`crate::mask_count`).
     if crate::mask_count::on() {
         crate::mask_count::reset(this, pipeline);
     }
@@ -1287,7 +1287,7 @@ extern "system" fn clear_rtv(
             crate::native_metal::census::pass(1);
             with_state(this, |_, s| s.pass_plan.clear(record.resource as usize));
             native_clear(list, record.resource, record.subresources(false), rects.is_none(), |texture| {
-                winmac_metal_proto::native::ListOp::ClearColor { texture, color: *color }
+                silvex_metal_proto::native::ListOp::ClearColor { texture, color: *color }
             });
             list.list.ClearRenderTargetView(rtv, color, rects);
         }
@@ -1297,7 +1297,7 @@ extern "system" fn clear_rtv(
 }
 
 /// A clear of the subresources `shown` of `resource` (`RtvRecord::subresources`)
-/// as a native op (`WINMAC_METAL_NATIVE_DRAWS`): of the whole texture or of
+/// as a native op (`SVX_METAL_NATIVE_DRAWS`): of the whole texture or of
 /// one mip or slice that has a bridge texture (or a view of it), else the
 /// list stops being whole. `whole`: the clear has no rectangles.
 #[cfg(windows)]
@@ -1306,7 +1306,7 @@ fn native_clear(
     resource: This,
     shown: Result<(u32, u32, u32), crate::native_metal::TargetWhy>,
     whole: bool,
-    op: impl FnOnce(u32) -> winmac_metal_proto::native::ListOp,
+    op: impl FnOnce(u32) -> silvex_metal_proto::native::ListOp,
 ) {
     use crate::native_metal::recorder::{NativeOp, PASSES, TARGETS, draws_on};
     if !draws_on() {
@@ -1357,7 +1357,7 @@ extern "system" fn clear_dsv(
             crate::native_metal::census::pass(2);
             with_state(this, |_, s| s.pass_plan.clear(record.resource as usize));
             native_clear(list, record.resource, record.subresources(true), rects.is_none(), |texture| {
-                winmac_metal_proto::native::ListOp::ClearDepth {
+                silvex_metal_proto::native::ListOp::ClearDepth {
                     texture,
                     depth: (flags & 1 != 0).then_some(depth),
                     stencil: (flags & 2 != 0).then_some(u32::from(stencil)),
@@ -1406,7 +1406,7 @@ extern "system" fn driver_hint(_: This, _feature: u64, _value: u64) -> u64 {
 /// the counts are threads, not groups, where the pipeline has a form for
 /// that (`draw::State::dispatch_x`).
 extern "system" fn dispatch_x(this: This, x: u32, y: u32, z: u32, flags: u32) {
-    // mac: `WINMAC_SYNC_CENSUS`.
+    // mac: `SVX_SYNC_CENSUS`.
     crate::sync_census::note(crate::sync_census::Site::DispatchX, flags, 0, 0, 0);
     #[cfg(windows)]
     state::dispatch_x(this, x, y, z, flags);
@@ -1481,7 +1481,7 @@ static ALLOCATOR_FUNCTIONS: Table<24> = {
 
 extern "system" fn set_pipeline(this: This, pipeline: This) {
     crate::pipeline::bound(pipeline);
-    // mac: `WINMAC_MASK_COUNT=1` (`crate::mask_count`).
+    // mac: `SVX_MASK_COUNT=1` (`crate::mask_count`).
     if crate::mask_count::on() {
         crate::mask_count::pipeline(this, pipeline);
     }
@@ -1506,7 +1506,7 @@ extern "system" fn sync(this: This, _flags: u32, _control: u32, _address: u64, _
 }
 
 /// [`sync`] at the top and at the bottom of the pipe, apart so that
-/// `WINMAC_SYNC_CENSUS` can tell them apart.
+/// `SVX_SYNC_CENSUS` can tell them apart.
 extern "system" fn sync_top(this: This, flags: u32, control: u32, address: u64, size: u64) {
     crate::sync_census::note(crate::sync_census::Site::SyncTop, flags, control, address, size);
     sync(this, flags, control, address, size);
@@ -1696,7 +1696,7 @@ pub(crate) static UPLOADS: [std::sync::atomic::AtomicU64; 2] =
 extern "system" fn ignored_state(_: This) {}
 
 /// `DiscardResource(resource, region)`: ignored, as the host keeps the
-/// contents anyway. mac: logged with `WINMAC_DEPTH_TOUCH_LOG=1`
+/// contents anyway. mac: logged with `SVX_DEPTH_TOUCH_LOG=1`
 /// (`crate::depth_touch`); never more.
 #[inline(never)]
 extern "system" fn discard_resource(this: This, resource: This, region: *const u32) {
@@ -1706,7 +1706,7 @@ extern "system" fn discard_resource(this: This, resource: This, region: *const u
 }
 
 /// The pixel shader depth order: ignored. mac: its raw arguments logged with
-/// `WINMAC_DEPTH_TOUCH_LOG=1` (`crate::depth_touch`).
+/// `SVX_DEPTH_TOUCH_LOG=1` (`crate::depth_touch`).
 #[inline(never)]
 extern "system" fn depth_order(this: This, first: u64, second: u64) {
     if crate::depth_touch::on() {
@@ -1717,9 +1717,9 @@ extern "system" fn depth_order(this: This, first: u64, second: u64) {
 /// `OMSetSampleMaskX(mask)`, 0x470 in newer lists (the console SDK's
 /// name): a sample mask over a quad of pixels. shortcut: ignored (every
 /// sample written; see [`NEWER_METHODS`]). mac: its argument logged with
-/// `WINMAC_DEPTH_TOUCH_LOG=1` (`crate::depth_touch`), counted per list
-/// with the draws under it with `WINMAC_MASK_COUNT=1` (`crate::mask_count`),
-/// and masks that leave samples out counted with `WINMAC_SYNC_CENSUS=1`.
+/// `SVX_DEPTH_TOUCH_LOG=1` (`crate::depth_touch`), counted per list
+/// with the draws under it with `SVX_MASK_COUNT=1` (`crate::mask_count`),
+/// and masks that leave samples out counted with `SVX_SYNC_CENSUS=1`.
 #[inline(never)]
 extern "system" fn sample_mask_x(this: This, mask: u64) {
     if crate::mask_count::on() {
@@ -2014,7 +2014,7 @@ fn count_recorded(draws: u64, dispatches: u64) {
     }
 }
 
-/// mac: a draw recorded into `list`, for `WINMAC_MASK_COUNT=1`
+/// mac: a draw recorded into `list`, for `SVX_MASK_COUNT=1`
 /// (`crate::mask_count`).
 #[cfg(windows)]
 fn count_masked(list: This) {
@@ -2142,7 +2142,7 @@ pub(crate) fn take_counts() -> (u64, u64) {
     (DRAWS.swap(0, Relaxed), DISPATCHES.swap(0, Relaxed))
 }
 
-/// Cumulative draws recorded by the title (used under `WINMAC_GPU=metal`
+/// Cumulative draws recorded by the title (used under `SVX_GPU=metal`
 /// where D3D12's `draw::drawn()` stays 0).
 #[cfg(windows)]
 pub(crate) fn title_draws() -> u64 {
@@ -2405,21 +2405,21 @@ mod tests {
     #[test]
     fn native_metal_sample_mask_recording() {
         const TEST: &str = "list::tests::native_metal_sample_mask_recording";
-        const CHILD: &str = "WINMAC_TEST_NATIVE_MASK_CHILD";
+        const CHILD: &str = "SVX_TEST_NATIVE_MASK_CHILD";
         let Some(enabled) = std::env::var_os(CHILD) else {
             // The backend and diagnostic switches are cached for the process.
             for enabled in ["1", "0"] {
                 let child = std::process::Command::new(std::env::current_exe().unwrap())
                     .args(["--exact", TEST, "--nocapture"])
                     .env(CHILD, enabled)
-                    .env("WINMAC_GPU", "metal")
-                    .env("WINMAC_MASK_COUNT", enabled)
-                    .env("WINMAC_METAL_DLL", "?:\\no-metal-bridge.dll")
+                    .env("SVX_GPU", "metal")
+                    .env("SVX_MASK_COUNT", enabled)
+                    .env("SVX_METAL_DLL", "?:\\no-metal-bridge.dll")
                     .output()
                     .unwrap();
                 assert!(
                     child.status.success() && String::from_utf8_lossy(&child.stdout).contains("1 passed"),
-                    "WINMAC_MASK_COUNT={enabled}: {}\n{}",
+                    "SVX_MASK_COUNT={enabled}: {}\n{}",
                     String::from_utf8_lossy(&child.stdout),
                     String::from_utf8_lossy(&child.stderr)
                 );
@@ -2550,9 +2550,9 @@ mod tests {
             }
         });
         let output = String::from_utf8(Arc::try_unwrap(output).unwrap().into_inner().unwrap()).unwrap();
-        let lines: Vec<_> = output.lines().filter(|line| line.contains("WINMAC_MASK_COUNT:")).collect();
+        let lines: Vec<_> = output.lines().filter(|line| line.contains("SVX_MASK_COUNT:")).collect();
         if enabled == "0" {
-            assert!(!output.contains("WINMAC_MASK_COUNT"), "{output}");
+            assert!(!output.contains("SVX_MASK_COUNT"), "{output}");
         } else {
             assert_eq!(lines.len(), 2, "{output}");
             let initial = blake3::hash(b"mask counter synthetic initial pixel shader").to_hex();
@@ -2574,7 +2574,7 @@ mod tests {
     impl Subscriber for PipelineBinds {
         fn enabled(&self, metadata: &Metadata<'_>) -> bool {
             metadata.is_event()
-                && metadata.target() == "winmac_gpu::pipeline"
+                && metadata.target() == "silvex_gpu::pipeline"
                 && metadata.fields().field("pipeline").is_some()
                 && metadata.fields().field("frame").is_some()
         }
@@ -2681,7 +2681,7 @@ mod tests {
         out
     }
 
-    /// The whole way with `WINMAC_COPY_ORDER=split`: a title list that
+    /// The whole way with `SVX_COPY_ORDER=split`: a title list that
     /// reads 32 bytes, copies over them and goes on is submitted to a
     /// queue; the part before the copy has run and been finished (its work
     /// for after is done, title memory still holding the old bytes) when
@@ -2745,7 +2745,7 @@ mod tests {
         assert_eq!(release(queue), 0);
     }
 
-    /// With `WINMAC_COPY_ORDER=split`, a title copy into bytes that a
+    /// With `SVX_COPY_ORDER=split`, a title copy into bytes that a
     /// command recorded earlier in the list reads moves the recording to a
     /// new host list, marked as starting after a copy and holding the copy;
     /// a copy before any read, a copy elsewhere, and a second copy into
@@ -2869,7 +2869,7 @@ mod tests {
         assert_eq!(release(allocator), 0);
     }
 
-    /// Hoisted clamps of indirect dispatches (`WINMAC_DISPATCH_CLAMPS`): the
+    /// Hoisted clamps of indirect dispatches (`SVX_DISPATCH_CLAMPS`): the
     /// first of a run cuts the title list as a draw's does. The title's
     /// dispatches do not end the run (what they write is read as arguments
     /// only after a barrier), though they end a run of draws; its next
@@ -3085,7 +3085,7 @@ void main(uint3 g : SV_GroupID) {
         assert_eq!(release(allocator), 0);
     }
 
-    /// The same records are cut with `WINMAC_BATCH_CLAMPS` as without, in
+    /// The same records are cut with `SVX_BATCH_CLAMPS` as without, in
     /// every order: five indirect executions of a title list (three draws
     /// whose clamps are hoisted where a run allows, two dispatches clamped
     /// in place, which end a run), which between them take more than a
@@ -3096,7 +3096,7 @@ void main(uint3 g : SV_GroupID) {
     /// GPU's clamps are compared with in `crate::indirect`).
     ///
     /// In half of the orders the dispatches' clamps are hoisted too
-    /// (`WINMAC_DISPATCH_CLAMPS`), every other one after a title barrier,
+    /// (`SVX_DISPATCH_CLAMPS`), every other one after a title barrier,
     /// which ends the run there.
     #[cfg(windows)]
     #[test]
@@ -3207,7 +3207,7 @@ void main(uint3 g : SV_GroupID) {
         assert_eq!(release(allocator), 0);
     }
 
-    /// With `WINMAC_COPY_ORDER=split`, the arguments of an indirect draw
+    /// With `SVX_COPY_ORDER=split`, the arguments of an indirect draw
     /// whose clamp is hoisted are read by the list before the one that
     /// draws; they are noted in the drawing list too, so a title copy into
     /// them recorded there cuts it as it does without hoisting. The cut

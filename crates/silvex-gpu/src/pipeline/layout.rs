@@ -1,5 +1,5 @@
 //! A pipeline's root signature from its translated shaders, as plain data
-//! (`winmac_shader::emit::root::RootLayout`), with where each stage's
+//! (`silvex_shader::emit::root::RootLayout`), with where each stage's
 //! bindings went: the one layout both host backends bind by. The D3D12
 //! path turns it into D3D12 descriptions (`HostPipeline::new`); the Metal
 //! path (mac) serializes each stage's part into that stage's container.
@@ -9,8 +9,8 @@
 //! bitmap and view addresses it uses, all visible to that stage; its static
 //! samplers. Then, once, the view-marks pair visible to all stages.
 
-use winmac_shader::emit::root::{Param, ParamKind, RootLayout, RootSampler, Visibility};
-use winmac_shader::emit::{HostShader, MEMORY_SPACE, ROOT_CBV_SPACE, SAMPLER_SPACE, USER_DATA_SPACE};
+use silvex_shader::emit::root::{Param, ParamKind, RootLayout, RootSampler, Visibility};
+use silvex_shader::emit::{HostShader, MEMORY_SPACE, ROOT_CBV_SPACE, SAMPLER_SPACE, USER_DATA_SPACE};
 
 /// Where one stage's bindings are in the layout's parameters.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -86,8 +86,8 @@ pub(crate) fn layout(stages: &[(&HostShader, Visibility)], compute: bool, aniso_
     let marks = stages.iter().any(|(t, _)| t.view_marks).then(|| {
         let first = params.len() as u32;
         for (kind, register) in [
-            (ParamKind::Srv, winmac_shader::emit::VIEW_MARKS),
-            (ParamKind::Uav, winmac_shader::emit::VIEW_WRITES),
+            (ParamKind::Srv, silvex_shader::emit::VIEW_MARKS),
+            (ParamKind::Uav, silvex_shader::emit::VIEW_WRITES),
         ] {
             params.push(Param { kind, register, space: MEMORY_SPACE, visibility: Visibility::All });
         }
@@ -99,11 +99,11 @@ pub(crate) fn layout(stages: &[(&HostShader, Visibility)], compute: bool, aniso_
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winmac_shader::emit::StaticSampler;
+    use silvex_shader::emit::StaticSampler;
 
     fn bare() -> HostShader {
         HostShader {
-            stage: winmac_shader::native::HwStage::Vs,
+            stage: silvex_shader::native::HwStage::Vs,
             dxil: Vec::new(),
             user_data: Vec::new(),
             samplers: Vec::new(),
@@ -135,7 +135,7 @@ mod tests {
     fn stages_take_parameters_in_order_and_share_the_marks_pair() {
         let mut vs = shader();
         vs.user_data =
-            vec![winmac_shader::emit::UserData { index: 3, slot: 0, root: winmac_shader::native::RootType::Constants, dword: 0 }];
+            vec![silvex_shader::emit::UserData { index: 3, slot: 0, root: silvex_shader::native::RootType::Constants, dword: 0 }];
         let mut ps = bare();
         ps.memory_writes = true;
         ps.view_marks = true;
@@ -161,8 +161,8 @@ mod tests {
                 (ParamKind::Srv, 0, MEMORY_SPACE, Visibility::Vertex),
                 (ParamKind::Srv, 1, MEMORY_SPACE, Visibility::Vertex),
                 (ParamKind::Uav, 0, MEMORY_SPACE, Visibility::Pixel),
-                (ParamKind::Srv, winmac_shader::emit::VIEW_MARKS, MEMORY_SPACE, Visibility::All),
-                (ParamKind::Uav, winmac_shader::emit::VIEW_WRITES, MEMORY_SPACE, Visibility::All),
+                (ParamKind::Srv, silvex_shader::emit::VIEW_MARKS, MEMORY_SPACE, Visibility::All),
+                (ParamKind::Uav, silvex_shader::emit::VIEW_WRITES, MEMORY_SPACE, Visibility::All),
             ]
         );
         assert_eq!(l.stages[0].user_data, Some((0, dwords)));

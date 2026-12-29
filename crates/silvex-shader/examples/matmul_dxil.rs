@@ -1,8 +1,8 @@
 #[path = "matmul_dxil/exchange.rs"]
 mod exchange;
 use std::io::{Read, Write};
-use winmac_shader::emit::StaticSampler;
-use winmac_shader::emit::root::{
+use silvex_shader::emit::StaticSampler;
+use silvex_shader::emit::root::{
     Param, ParamKind, RootLayout, RootSampler, Visibility, with_root_signature,
 };
 

@@ -4,8 +4,8 @@
 //! that, or a period cannot be written, it asks for the output to be made anew: every stream is let go, 100 ms are
 //! slept and all is opened again, which is heard as a crackle and can stall the next period too. A console never
 //! stalls that long; here it happens while the world loads. Such a request now counts only once the output has
-//! taken nothing for `WINMAC_AUDIO_PATIENCE_MS` (`0`: at once, as the title does it). An output that is
-//! really gone is still made anew then. Off unless `WINMAC_AUDIO_PATIENCE_MS` is set. Adapted from an earlier
+//! taken nothing for `SVX_AUDIO_PATIENCE_MS` (`0`: at once, as the title does it). An output that is
+//! really gone is still made anew then. Off unless `SVX_AUDIO_PATIENCE_MS` is set. Adapted from an earlier
 //! GPL-3.0-or-later project (see NOTICE). Every request and every opening is in the log with its reason.
 
 use std::sync::OnceLock;
@@ -38,7 +38,7 @@ fn now() -> u64 {
 fn patience() -> u64 {
     static MS: OnceLock<u64> = OnceLock::new();
     *MS.get_or_init(|| {
-        let set = std::env::var("WINMAC_AUDIO_PATIENCE_MS").ok().and_then(|v| v.trim().parse().ok());
+        let set = std::env::var("SVX_AUDIO_PATIENCE_MS").ok().and_then(|v| v.trim().parse().ok());
         set.unwrap_or(0).min(10_000)
     })
 }
@@ -99,7 +99,7 @@ extern "system" fn open(engine: usize) -> u8 {
     ok
 }
 
-/// Puts the three in place, where `WINMAC_AUDIO_PATIENCE_MS` asks for patience and all three are the code known.
+/// Puts the three in place, where `SVX_AUDIO_PATIENCE_MS` asks for patience and all three are the code known.
 ///
 /// # Safety
 /// The title is mapped at `base` for `size` bytes and none of its threads runs yet.
@@ -117,17 +117,17 @@ pub unsafe fn install(base: usize, size: usize) {
         rva + entry.len() <= size && unsafe { std::slice::from_raw_parts((base + rva) as *const u8, entry.len()) } == entry
     });
     if !known {
-        tracing::warn!("sound output: not the code of the supported build; WINMAC_AUDIO_PATIENCE_MS does nothing");
+        tracing::warn!("sound output: not the code of the supported build; SVX_AUDIO_PATIENCE_MS does nothing");
         return;
     }
     for ((rva, entry), hook, original) in hooks {
         // SAFETY: by contract; the entry's bytes are whole pushes no branch leads into.
-        if let Err(error) = unsafe { winmac_loader::detour(base + rva, entry, &[], hook, original) } {
+        if let Err(error) = unsafe { silvex_loader::detour(base + rva, entry, &[], hook, original) } {
             tracing::warn!(?error, "sound output: not watched");
             return;
         }
     }
-    tracing::info!(patience_ms = patience(), "sound output: kept over short stalls (WINMAC_AUDIO_PATIENCE_MS)");
+    tracing::info!(patience_ms = patience(), "sound output: kept over short stalls (SVX_AUDIO_PATIENCE_MS)");
 }
 
 #[cfg(test)]

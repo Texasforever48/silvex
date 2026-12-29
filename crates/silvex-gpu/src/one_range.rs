@@ -1,4 +1,4 @@
-//! mac: stage 2's one-range rule, its plain-std half (`WINMAC_ALIAS_PHYSICAL=gpu`
+//! mac: stage 2's one-range rule, its plain-std half (`SVX_ALIAS_PHYSICAL=gpu`
 //! and `=gpu-sections`).
 //!
 //! Two GPU ranges over one physical page do not agree within a submission,

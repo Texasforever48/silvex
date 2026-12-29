@@ -437,7 +437,7 @@ fn ballots_and_integer_reductions_are_handed_over_per_half() {
 
 /// With half-local reads the Mac port's hand-over (`lower::halves`) comes
 /// before them only with its setting ([`Mac::across`],
-/// `WINMAC_HALVES_ACROSS=1`): the translation is then the one without
+/// `SVX_HALVES_ACROSS=1`): the translation is then the one without
 /// half-local reads. Without the setting half-local reads answer as before
 /// that hand-over was merged, and this line's exchange comes before either.
 #[test]

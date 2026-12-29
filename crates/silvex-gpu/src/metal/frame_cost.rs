@@ -1,10 +1,10 @@
 //! A stand-in for a busy frame of the title, to time what its threads' priorities do to it without the title
-//! (`WINMAC_THREAD_ORDER`): as many threads as the title and WinMac have at work, waiting on each other as theirs do,
+//! (`SVX_THREAD_ORDER`): as many threads as the title and WinMac have at work, waiting on each other as theirs do,
 //! and about the encoding measured on a busy street: 8 submissions a frame, 184 render passes with 1,700 draws (most
 //! of them indirect mesh draws), 92 runs of compute with 1,170 dispatches, 1,110 indirect ones and 540 barriers, and
 //! 46 runs of copies. The GPU's part is as small as it gets, so what is measured is the CPU's.
 //!
-//! `tools/macos/test-wine.sh --release -p winmac-gpu --lib -- a_busy_frame_takes --ignored --nocapture`, with the bridge
+//! `tools/macos/test-wine.sh --release -p silvex-gpu --lib -- a_busy_frame_takes --ignored --nocapture`, with the bridge
 //! on the paths as for its other tests (`super::tests`), and from a terminal: a shell that is niced gives the threads
 //! other ranks than the launcher does.
 //!
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::CloseHandle;
 use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
 use windows_sys::Win32::System::Threading::{CreateEventW, Sleep};
-use winmac_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
+use silvex_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
 
 use super::*;
 
@@ -498,11 +498,11 @@ fn busy_frames(m: &Metal, sealed: &[Vec<&[u64]>], asks: Asks, frames: u64) -> [V
 #[ignore = "a timing"]
 fn a_busy_frame_takes() {
     let Some(m) = metal() else {
-        println!("SKIPPED a_busy_frame_takes: no Metal bridge (WINMAC_METAL_DLL, WINEDLLPATH)");
+        println!("SKIPPED a_busy_frame_takes: no Metal bridge (SVX_METAL_DLL, WINEDLLPATH)");
         return;
     };
     let Some(s) = scene(m) else {
-        println!("SKIPPED a_busy_frame_takes: no shader converter (WINMAC_MSC_LIB)");
+        println!("SKIPPED a_busy_frame_takes: no shader converter (SVX_MSC_LIB)");
         return;
     };
     let layouts = std::env::var("BUSY_FRAME_ASKS").unwrap_or_else(|_| "1:15,2,15,0,0,0,-1 1:2,-2,2,-1,0,0,-2".into());

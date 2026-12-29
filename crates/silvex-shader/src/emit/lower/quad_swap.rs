@@ -1,4 +1,4 @@
-//! Mac (`Mac::quad_swap`, `emit::Options::quad_swap`, `WINMAC_QUAD_SWAP=1`):
+//! Mac (`Mac::quad_swap`, `emit::Options::quad_swap`, `SVX_QUAD_SWAP=1`):
 //! quad permutations as
 //! one quad operation.
 //!
@@ -77,7 +77,7 @@ impl Lower<'_> {
     /// Whether quad permutations take their quad form
     /// ([`super::Mac::quad_swap`]; the module notes).
     pub(super) fn quad_swap(&self) -> bool {
-        self.x.mac.quad_swap || forced("WINMAC_QUAD_SWAP")
+        self.x.mac.quad_swap || forced("SVX_QUAD_SWAP")
     }
 
     /// `x` of the quad lane `pattern` names for this lane, as one quad

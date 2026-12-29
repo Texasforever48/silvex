@@ -1,31 +1,31 @@
-//! Opt-in upscaler routing (`WINMAC_UPSCALER`) and flexible render scale
-//! (`WINMAC_RENDER_SCALE`, `WINMAC_RENDER_SIZE`). Off unless set.
+//! Opt-in upscaler routing (`SVX_UPSCALER`) and flexible render scale
+//! (`SVX_RENDER_SCALE`, `SVX_RENDER_SIZE`). Off unless set.
 //!
 //! Every change is an in-place x86-64 guest code patch applied before any title
 //! thread starts, with no host-callable detours, so the same mechanism works
 //! identically under Rosetta (`x86_64`) and native ARM64/ARM64EC Wine.
 //!
-//! - `WINMAC_UPSCALER=fsr|metalfx|ffx|fidelityfx|own|title` (numeric aliases
+//! - `SVX_UPSCALER=fsr|metalfx|ffx|fidelityfx|own|title` (numeric aliases
 //!   `7|6`): forces both copies of the title's upscaler picker (`picker` and
 //!   `picker_copy`) to return type `6` (title's own upscaler) or type `7`
 //!   (FidelityFX, allowing Series X profiles to route through host MetalFX or
 //!   FidelityFX).
-//! - `WINMAC_RENDER_SCALE=<0.2..2.0>` / `WINMAC_RENDER_SIZE=<w>x<h>`: patches
+//! - `SVX_RENDER_SCALE=<0.2..2.0>` / `SVX_RENDER_SIZE=<w>x<h>`: patches
 //!   the render scale constant on both the title's own upscaler (`own_scale`,
 //!   `own_scale_max`, and `own_scale_clamp` when `scale > 1.0`) and the
 //!   FidelityFX render-size selector (`ffx_scale`, when `scale <= 1.0`).
 //!
 //! Site offsets and expected pre-patch bytes come from the title profile's
-//! `[upscaler]` (`winmac_game::profile::Upscaler`), else from [`built_in`].
+//! `[upscaler]` (`silvex_game::profile::Upscaler`), else from [`built_in`].
 //! Every site is compared byte-for-byte before any page is made writable.
 
 /// Switch selecting the title's upscaler (`own`/`title`/`6`, `fsr`/`metalfx`/`ffx`/`fidelityfx`/`7`).
-pub const UPSCALER_SWITCH: &str = "WINMAC_UPSCALER";
+pub const UPSCALER_SWITCH: &str = "SVX_UPSCALER";
 /// Switch setting an explicit render scale multiplier (`0.2` to `2.0`).
-pub const RENDER_SCALE_SWITCH: &str = "WINMAC_RENDER_SCALE";
-/// Switch setting an explicit render resolution (`<w>x<h>`); requires `WINMAC_OUTPUT`
-/// and takes precedence over `WINMAC_RENDER_SCALE`.
-pub const RENDER_SIZE_SWITCH: &str = "WINMAC_RENDER_SIZE";
+pub const RENDER_SCALE_SWITCH: &str = "SVX_RENDER_SCALE";
+/// Switch setting an explicit render resolution (`<w>x<h>`); requires `SVX_OUTPUT`
+/// and takes precedence over `SVX_RENDER_SCALE`.
+pub const RENDER_SIZE_SWITCH: &str = "SVX_RENDER_SIZE";
 
 /// Minimum supported render scale (matches the title's lower clamp).
 pub const MIN_SCALE: f32 = 0.2;
@@ -39,9 +39,9 @@ pub const MAX_RENDER: (u32, u32) = (3840, 2160);
 /// (`metalfx`/`fsr`/`ffx`) risk exceeding the pool cap and asserting during
 /// init.
 pub const MAX_SERIES_X_FFX_RENDER: (u32, u32) = (2560, 1440);
-/// Default output size on Series X when `WINMAC_OUTPUT` is unset.
+/// Default output size on Series X when `SVX_OUTPUT` is unset.
 pub const DEFAULT_SERIES_X_OUTPUT: (u32, u32) = (3840, 2160);
-/// Default output size on Series S when `WINMAC_OUTPUT` is unset.
+/// Default output size on Series S when `SVX_OUTPUT` is unset.
 pub const DEFAULT_SERIES_S_OUTPUT: (u32, u32) = (1920, 1080);
 
 /// A site to patch: image RVA, expected original bytes, and replacement bytes
@@ -138,7 +138,7 @@ fn within_max_render(output: (u32, u32), scale: f32) -> bool {
     w <= MAX_RENDER.0 && h <= MAX_RENDER.1
 }
 
-/// Parses `WINMAC_UPSCALER`: `own`/`title` (`6`, title's own) or
+/// Parses `SVX_UPSCALER`: `own`/`title` (`6`, title's own) or
 /// `fsr`/`ffx`/`fidelityfx`/`metalfx` (`7`, FidelityFX / MetalFX).
 pub fn wanted_upscaler(value: &str) -> Result<u32, String> {
     match value.trim().to_ascii_lowercase().as_str() {
@@ -209,7 +209,7 @@ pub fn align_even_scale(output: (u32, u32), scale: f32) -> f32 {
     scale
 }
 
-/// Resolves `WINMAC_RENDER_SIZE` and `WINMAC_RENDER_SCALE` into `(scale, render_size)`.
+/// Resolves `SVX_RENDER_SIZE` and `SVX_RENDER_SCALE` into `(scale, render_size)`.
 /// Returns `None` when neither switch is set.
 pub fn wanted_render_scale(
     size_spec: Option<&str>,
@@ -221,7 +221,7 @@ pub fn wanted_render_scale(
         (Some(spec), _) => {
             let Some(out) = output else {
                 return Some(Err(format!(
-                    "{RENDER_SIZE_SWITCH}={spec}: requires WINMAC_OUTPUT (scale is computed relative to output)"
+                    "{RENDER_SIZE_SWITCH}={spec}: requires SVX_OUTPUT (scale is computed relative to output)"
                 )));
             };
             match parse_render_size(spec, out) {
@@ -280,13 +280,13 @@ pub fn clamp_series_x_ffx_scale(scale: f32, output: Option<(u32, u32)>) -> (f32,
     (clamped, render_size(out, clamped), true)
 }
 
-/// Default FidelityFX render scale on Series X when `WINMAC_UPSCALER` forces
+/// Default FidelityFX render scale on Series X when `SVX_UPSCALER` forces
 /// type `7` (`metalfx`/`fsr`/`ffx`/`fidelityfx`) and neither
-/// `WINMAC_RENDER_SCALE` nor `WINMAC_RENDER_SIZE` is set.
+/// `SVX_RENDER_SCALE` nor `SVX_RENDER_SIZE` is set.
 ///
 /// Without a scale override, the title's Series X FidelityFX branch leaves
 /// render scale at `1.0` (`3840x2160 -> 3840x2160`), which asserts during
-/// init. Maps `WINMAC_UPSCALER_MODE` (`quality` -> `0.67`, `balanced` ->
+/// init. Maps `SVX_UPSCALER_MODE` (`quality` -> `0.67`, `balanced` ->
 /// `0.58`, `performance` -> `0.50`, or `<44..=99>%`), clamping to
 /// [`MAX_SERIES_X_FFX_RENDER`] and defaulting to `0.67` when unset or
 /// unrecognized.
@@ -318,10 +318,10 @@ fn whole_blocks(height: u32) -> bool {
 /// The Series X profile's own choice of render size (a mode or a percentage), moved to the nearest width that is
 /// a multiple of 16 with an even height: the title's 16-pixel grid, which the Series S path already rounds to
 /// (`scaled_side`, `apps/silvex`). At 2304x1440 Balanced the size was 1332x832, and the water's reflection passes
-/// left coloured blobs along the right edge of the screen (Apple family 10, M5 Pro, with `WINMAC_WATER_FIX` on):
+/// left coloured blobs along the right edge of the screen (Apple family 10, M5 Pro, with `SVX_WATER_FIX` on):
 /// the same scene at 1280x800, 1328x830 and 1344x840 had none. Other families are not measured. A size that is
-/// already so, and one past [`MAX_SERIES_X_FFX_RENDER`], is left alone; an explicit `WINMAC_RENDER_SCALE` or
-/// `WINMAC_RENDER_SIZE` does not pass through here.
+/// already so, and one past [`MAX_SERIES_X_FFX_RENDER`], is left alone; an explicit `SVX_RENDER_SCALE` or
+/// `SVX_RENDER_SIZE` does not pass through here.
 ///
 /// A height that is a multiple of 64 is passed over as well ([`whole_blocks`]).
 fn whole_tiles(output: (u32, u32), asked: f32, scale: f32, dims: (u32, u32)) -> (f32, (u32, u32)) {
@@ -345,7 +345,7 @@ fn whole_tiles(output: (u32, u32), asked: f32, scale: f32, dims: (u32, u32)) -> 
     (scale, dims)
 }
 
-/// `table` for an image the ultrawide and 16:10 patches (`winmac-ultrawide`)
+/// `table` for an image the ultrawide and 16:10 patches (`silvex-ultrawide`)
 /// are in. At any output but 1920x1080 they turn the picker's `cmovne eax, ecx`
 /// into `nop`s, so that it always answers type `6`.
 pub fn over_ultrawide(mut table: Table) -> Table {
@@ -601,14 +601,14 @@ mod tests {
         assert_eq!(parse_render_scale("2.01"), None);
         assert_eq!(parse_render_scale("NaN"), None);
 
-        // WINMAC_RENDER_SIZE requires WINMAC_OUTPUT and wins over WINMAC_RENDER_SCALE.
+        // SVX_RENDER_SIZE requires SVX_OUTPUT and wins over SVX_RENDER_SCALE.
         assert!(wanted_render_scale(Some("1600x900"), None, None, false).unwrap().is_err());
         let (scale, dims) = wanted_render_scale(Some("1600x900"), Some("0.5"), Some((2560, 1440)), false)
             .unwrap()
             .unwrap();
         assert_eq!((scale, dims), (0.625, (1600, 900)));
 
-        // WINMAC_RENDER_SCALE without WINMAC_OUTPUT uses console default output.
+        // SVX_RENDER_SCALE without SVX_OUTPUT uses console default output.
         let (scale, dims) = wanted_render_scale(None, Some("0.5"), None, false).unwrap().unwrap();
         assert_eq!((scale, dims), (0.5, (1920, 1080)));
         assert!(wanted_render_scale(None, Some("1.5"), None, false).unwrap().is_err());

@@ -22,7 +22,7 @@
 //!    the workers at creation, during loading. A full list keeps the
 //!    latest run's first.
 //!
-//! 3. The pre-build (`winmac translate --cache --pipelines`) lists the
+//! 3. The pre-build (`silvex translate --cache --pipelines`) lists the
 //!    title pipelines it has put in the library, by the same key, so a
 //!    second pre-build skips them without translating or loading anything.
 //!    The list holds only for the library bytes it was saved with and for
@@ -276,10 +276,10 @@ fn unseal(mut file: Vec<u8>) -> Option<Vec<u8>> {
 
 /// Whether the library file is mapped, not read into memory, and saved
 /// through a mapping of the file it is saved to (on by default;
-/// `WINMAC_LIBRARY_MAP=0`: read and serialised in memory, as before).
+/// `SVX_LIBRARY_MAP=0`: read and serialised in memory, as before).
 ///
 /// The library is hundreds of megabytes (1.3-1.5 GB measured on Windows
-/// with `WINMAC_LIBRARY_MAP`; about 1.7 GB
+/// with `SVX_LIBRARY_MAP`; about 1.7 GB
 /// on NVIDIA, see [`zeroed`]), and the host reads it for as long as it
 /// lives. Read into memory it was the process's own memory for the whole
 /// run, and while it was read a buffer that grew to up to twice its size.
@@ -292,7 +292,7 @@ fn unseal(mut file: Vec<u8>) -> Option<Vec<u8>> {
 #[cfg(windows)]
 fn mapped() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WINMAC_LIBRARY_MAP").is_none_or(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var_os("SVX_LIBRARY_MAP").is_none_or(|v| v != "0"))
 }
 
 /// A whole file mapped into memory, read-only or writable, with the file
@@ -395,7 +395,7 @@ impl Drop for Mapped {
 /// the library lives, so they are kept beside it.
 #[cfg(windows)]
 enum Blob {
-    /// Read into memory (none: an empty library; `WINMAC_LIBRARY_MAP=0`,
+    /// Read into memory (none: an empty library; `SVX_LIBRARY_MAP=0`,
     /// a file of the mark before, or one that could not be mapped).
     Held(Vec<u8>),
     /// The file itself, mapped, its mark checked: the library starts
@@ -576,10 +576,10 @@ struct MetalPrebuilt {
 
 static METAL_PREBUILT: Mutex<Option<MetalPrebuilt>> = Mutex::new(None);
 
-/// Resolves `WINMAC_MSC_LIB` metadata across both Wine (`winmac.exe`, where
-/// `WINMAC_MSC_LIB` holds a POSIX `/...` path) and native macOS (`winmac`).
+/// Resolves `SVX_MSC_LIB` metadata across both Wine (`silvex.exe`, where
+/// `SVX_MSC_LIB` holds a POSIX `/...` path) and native macOS (`silvex`).
 pub(crate) fn msc_lib_metadata() -> Option<std::fs::Metadata> {
-    let raw = std::env::var("WINMAC_MSC_LIB").ok()?;
+    let raw = std::env::var("SVX_MSC_LIB").ok()?;
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
@@ -591,7 +591,7 @@ pub(crate) fn msc_lib_metadata() -> Option<std::fs::Metadata> {
         std::path::PathBuf::from(trimmed)
     };
     #[cfg(target_os = "macos")]
-    let path = winmac_core::normalize_host_path(std::path::PathBuf::from(trimmed));
+    let path = silvex_core::normalize_host_path(std::path::PathBuf::from(trimmed));
     std::fs::metadata(&path).ok()
 }
 
@@ -611,8 +611,8 @@ pub(crate) fn canonical_path_for_hash(raw: &str) -> String {
 
 fn metal_prebuilt_tag() -> String {
     let mut h = blake3::Hasher::new();
-    h.update(b"winmac-metal-prebuilt-v2");
-    h.update(winmac_shader::SOURCE_HASH.as_bytes());
+    h.update(b"silvex-metal-prebuilt-v2");
+    h.update(silvex_shader::SOURCE_HASH.as_bytes());
     h.update(crate::shader_cache::translation_build(crate::shader_cache::runtime_options()));
     if let Some(meta) = msc_lib_metadata() {
         h.update(&meta.len().to_le_bytes());
@@ -623,26 +623,26 @@ fn metal_prebuilt_tag() -> String {
         }
     }
     for var in [
-        "WINMAC_METAL_CACHE",
-        "WINMAC_METAL_MTL4_COMPILER",
-        "WINMAC_METAL_REQ_TPG",
-        "WINMAC_METAL_FWD_PROGRESS",
-        "WINMAC_METAL_CONTENTION_RELIEF",
-        "WINMAC_METAL_IR_FLAGS",
-        "WINMAC_METAL_BOUNDS",
-        "WINMAC_METAL_NATIVE_SAMPLES",
-        "WINMAC_METAL_ARCHIVE_WRITE",
-        "WINMAC_SHADER_REPLACE",
-        "WINMAC_SHADER_REPLACE_DIR",
-        "WINMAC_GLASS_LIMIT",
-        "WINMAC_NO_DEPTH_WRITE",
-        "WINMAC_CONSERVATIVE_HIZ",
-        "WINMAC_CONSERVATIVE_GRID",
-        "WINMAC_CONSERVATIVE_GRID_LAYERS",
+        "SVX_METAL_CACHE",
+        "SVX_METAL_MTL4_COMPILER",
+        "SVX_METAL_REQ_TPG",
+        "SVX_METAL_FWD_PROGRESS",
+        "SVX_METAL_CONTENTION_RELIEF",
+        "SVX_METAL_IR_FLAGS",
+        "SVX_METAL_BOUNDS",
+        "SVX_METAL_NATIVE_SAMPLES",
+        "SVX_METAL_ARCHIVE_WRITE",
+        "SVX_SHADER_REPLACE",
+        "SVX_SHADER_REPLACE_DIR",
+        "SVX_GLASS_LIMIT",
+        "SVX_NO_DEPTH_WRITE",
+        "SVX_CONSERVATIVE_HIZ",
+        "SVX_CONSERVATIVE_GRID",
+        "SVX_CONSERVATIVE_GRID_LAYERS",
     ] {
         h.update(&[0]);
         if let Ok(v) = std::env::var(var) {
-            if matches!(var, "WINMAC_SHADER_REPLACE_DIR" | "WINMAC_METAL_CACHE") {
+            if matches!(var, "SVX_SHADER_REPLACE_DIR" | "SVX_METAL_CACHE") {
                 h.update(canonical_path_for_hash(&v).as_bytes());
             } else {
                 h.update(v.as_bytes());
@@ -1356,7 +1356,7 @@ mod tests {
 
         let options = runtime_options();
         let current = |locks, bias, narrow, link| {
-            let options = winmac_shader::emit::Options {
+            let options = silvex_shader::emit::Options {
                 atomic_locks: locks,
                 bias_as_gradients: bias,
                 narrow_waves: narrow,
@@ -1378,7 +1378,7 @@ mod tests {
         }
         // The locks' rounds change their translation, so they key it too.
         let rounds = |on| {
-            translation_build(winmac_shader::emit::Options {
+            translation_build(silvex_shader::emit::Options {
                 atomic_locks: true,
                 atomic_lock_rounds: on,
                 ..options
@@ -1387,7 +1387,7 @@ mod tests {
         assert_ne!(rounds(true), rounds(false));
         // And a reduced umax changes it again.
         let umax = |on| {
-            translation_build(winmac_shader::emit::Options {
+            translation_build(silvex_shader::emit::Options {
                 atomic_locks: true,
                 atomic_lock_rounds: true,
                 atomic_umax: on,

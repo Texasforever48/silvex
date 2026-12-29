@@ -1,8 +1,8 @@
 use super::{PIPELINE_IIDS, Shader, Translated, hand_out, host_pipeline};
 use crate::object::{S_OK, This, guid, slot};
 use std::sync::{Arc, OnceLock};
-use winmac_shader::native::{ComputeIo, StageIo};
-use winmac_shader::{
+use silvex_shader::native::{ComputeIo, StageIo};
+use silvex_shader::{
     Container, HwStage, NativeProgram, ResourceType, RootParam, RootType, UsedResource, emit, io,
     ir, resource, structure,
 };

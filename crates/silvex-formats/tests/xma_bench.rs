@@ -1,17 +1,17 @@
 //! XMA2 decode timing through the public API only, so the same file builds
 //! before and after a decoder change. Decodes every saved stream in
-//! `WINMAC_XMA_STREAMS=<dir>` (the `*.xma`/`*.ctx` pairs that
-//! `WINMAC_XMA_DUMP` writes in a diagnostics build; title data, kept outside
+//! `SVX_XMA_STREAMS=<dir>` (the `*.xma`/`*.ctx` pairs that
+//! `SVX_XMA_DUMP` writes in a diagnostics build; title data, kept outside
 //! the repository) `REPEATS` times and reports the median (p10-p90) per pass,
 //! frames per second of decode, and a hash of all the PCM, so two builds can
 //! be checked for identical output as well as compared for speed.
 //!
-//! WINMAC_XMA_STREAMS=<dir> cargo test --release -p winmac-formats --test xma_bench -- --ignored --nocapture
+//! SVX_XMA_STREAMS=<dir> cargo test --release -p silvex-formats --test xma_bench -- --ignored --nocapture
 
 use std::hint::black_box;
 use std::time::Instant;
 
-use winmac_formats::xma::{Decoder, PACKET_BYTES, packet, read_frame};
+use silvex_formats::xma::{Decoder, PACKET_BYTES, packet, read_frame};
 
 const REPEATS: usize = 15;
 /// The packet header's length in bits (four bytes).
@@ -24,7 +24,7 @@ struct Stream {
 }
 
 fn streams() -> Vec<Stream> {
-    let dir = std::env::var("WINMAC_XMA_STREAMS").expect("WINMAC_XMA_STREAMS=<dir of .xma/.ctx>");
+    let dir = std::env::var("SVX_XMA_STREAMS").expect("SVX_XMA_STREAMS=<dir of .xma/.ctx>");
     let mut paths: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
@@ -78,7 +78,7 @@ fn xma_decode_throughput() {
     let streams = streams();
     assert!(
         !streams.is_empty(),
-        "WINMAC_XMA_STREAMS holds no usable .xma/.ctx pairs"
+        "SVX_XMA_STREAMS holds no usable .xma/.ctx pairs"
     );
     let (frames, errors, hash) = pass(&streams);
     let mut times: Vec<f64> = (0..REPEATS)

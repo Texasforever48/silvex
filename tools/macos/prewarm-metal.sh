@@ -6,7 +6,7 @@ exe=$2
 pack=$3
 jobs=$4
 log=$(mktemp "$PWD/target/prewarm.XXXXXXXX")
-trap 'printf "\nWINMAC_END %s\n" "$?" >> "$log"' EXIT
+trap 'printf "\nSVX_END %s\n" "$?" >> "$log"' EXIT
 echo "Shader preparation log: $log" >&2
 show_progress() {
     local window="$PWD/target/prewarm-window" source_file=tools/macos/prewarm-window.swift
@@ -25,7 +25,7 @@ progress() {
     local line shown=0
     while IFS= read -r line || [[ -n "$line" ]]; do
         printf '%s\n' "$line" >&2
-        if [[ $shown == 0 && ${WINMAC_PREWARM_WINDOW:-1} != 0 &&
+        if [[ $shown == 0 && ${SVX_PREWARM_WINDOW:-1} != 0 &&
               $line == *" containers ("* && $line != *" containers (100%)"* &&
               ( $line =~ "cached, "[1-9][0-9]*" translated" || $line =~ "IR, "[1-9][0-9]*" compute" ) ]]; then
             shown=1
@@ -35,10 +35,10 @@ progress() {
 }
 
 if [[ -n "$wine" ]]; then
-    WINMAC_PREWARM="${WINMAC_PREWARM:-auto}" "$wine" "$exe" translate --cache --jobs "$jobs" "$pack" 2>&1 |
+    SVX_PREWARM="${SVX_PREWARM:-auto}" "$wine" "$exe" translate --cache --jobs "$jobs" "$pack" 2>&1 |
         tee -a "$log" | progress
 else
-    WINMAC_PREWARM="${WINMAC_PREWARM:-auto}" "$exe" translate --cache --jobs "$jobs" "$pack" 2>&1 |
+    SVX_PREWARM="${SVX_PREWARM:-auto}" "$exe" translate --cache --jobs "$jobs" "$pack" 2>&1 |
         tee -a "$log" | progress
 fi
 grep -Fq 'Shader pack scan skipped (previously processed).' "$log" && exit 0

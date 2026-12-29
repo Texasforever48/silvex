@@ -1,6 +1,6 @@
 //! mac: the heap sync run ahead, while the host GPU runs a submission left
-//! to it (`WINMAC_ASYNC_HEAP_SYNC=1`; off by default, and only with
-//! `WINMAC_ASYNC_SUBMIT=1`, `crate::host::unwaited`).
+//! to it (`SVX_ASYNC_HEAP_SYNC=1`; off by default, and only with
+//! `SVX_ASYNC_SUBMIT=1`, `crate::host::unwaited`).
 //!
 //! Before each submission [`super::sync_heaps`] makes again every heap slot
 //! whose record the title rewrote as bytes: 80 to 160 ms a world frame on
@@ -12,7 +12,7 @@
 //! 8 ms with `=1`, a larger number is the pause in ms; a round guards the
 //! heap pages it took again, so each costs the title's threads a write
 //! fault per page they go on writing). The sync before the next submission
-//! finds what is left (`WINMAC_HEAP_SYNC_ASIDE`).
+//! finds what is left (`SVX_HEAP_SYNC_ASIDE`).
 //!
 //! Why a slot may be made while a submission runs. The title writes a
 //! record into its heap for work it has not submitted yet: on the console
@@ -42,9 +42,9 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::Duration;
 
 /// How long after a round ended the next one starts, if the GPU still
-/// runs; none if the heap sync does not run ahead (`WINMAC_ASYNC_HEAP_SYNC`,
+/// runs; none if the heap sync does not run ahead (`SVX_ASYNC_HEAP_SYNC`,
 /// `crate::mac_switches::heap_sync_pause`; nothing without
-/// `WINMAC_ASYNC_SUBMIT=1`).
+/// `SVX_ASYNC_SUBMIT=1`).
 pub(crate) fn pause() -> Option<Duration> {
     static PAUSE: OnceLock<Option<u64>> = OnceLock::new();
     if !crate::host::unwaited::on() {
@@ -52,12 +52,12 @@ pub(crate) fn pause() -> Option<Duration> {
     }
     PAUSE
         .get_or_init(|| {
-            let value = std::env::var("WINMAC_ASYNC_HEAP_SYNC").ok();
+            let value = std::env::var("SVX_ASYNC_HEAP_SYNC").ok();
             let pause = crate::mac_switches::heap_sync_pause(value.as_deref());
             if let Some(ms) = pause {
                 tracing::info!(
                     ms,
-                    "WINMAC_ASYNC_HEAP_SYNC: while the host GPU runs a submission left to it, the heap slots \
+                    "SVX_ASYNC_HEAP_SYNC: while the host GPU runs a submission left to it, the heap slots \
                      the title rewrote are made again (but views of textures it placed itself), in rounds this \
                      many ms apart"
                 );

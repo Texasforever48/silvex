@@ -6,11 +6,11 @@ use std::ffi::CString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use winmac_loader::{
+use silvex_loader::{
     ImportResolver, Provenance, Resolution, UnimplementedPolicy, WithTitleDlls, prepare,
     unimplemented_call_count,
 };
-use winmac_pe::ImportSymbol;
+use silvex_pe::ImportSymbol;
 use windows_sys::Win32::Foundation::CloseHandle;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
 use windows_sys::Win32::System::Threading::{CreateThread, INFINITE, WaitForSingleObject};
@@ -32,7 +32,7 @@ fn host_dll() -> PathBuf {
 fn build_probe() -> PathBuf {
     // A cross build runs the tests under Wine, where cargo cannot be
     // started, so the fixture can be built beforehand and named here.
-    if let Some(prebuilt) = std::env::var_os("WINMAC_HLE_PROBE") {
+    if let Some(prebuilt) = std::env::var_os("SVX_HLE_PROBE") {
         return PathBuf::from(prebuilt);
     }
     let manifest = workspace_root().join("tests/fixtures/hle-probe/Cargo.toml");
@@ -74,7 +74,7 @@ impl ImportResolver for TestResolver {
                 Some(fake_xgameruntime_initialize as *const () as usize)
             }
             ("kernel32.dll", "GetTickCount") => Some(fake_get_tick_count as *const () as usize),
-            ("winmac-probe-delayed.dll", "WinMacProbeDelayed") => {
+            ("silvex-probe-delayed.dll", "SilvexProbeDelayed") => {
                 Some(fake_delayed as *const () as usize)
             }
             _ => None,
@@ -124,7 +124,7 @@ fn loads_binds_and_calls_probe() {
         "{imports:?}"
     );
     assert!(
-        imports.contains(&"winmac-probe-missing.dll".to_owned()),
+        imports.contains(&"silvex-probe-missing.dll".to_owned()),
         "{imports:?}"
     );
     assert!(
@@ -132,21 +132,21 @@ fn loads_binds_and_calls_probe() {
             .info
             .delay_imports
             .iter()
-            .any(|m| m.dll.eq_ignore_ascii_case("winmac-probe-delayed.dll")),
-        "fixture must delay-load winmac-probe-delayed.dll"
+            .any(|m| m.dll.eq_ignore_ascii_case("silvex-probe-delayed.dll")),
+        "fixture must delay-load silvex-probe-delayed.dll"
     );
 
     let dir = tempfile::tempdir().unwrap();
-    let image = winmac_loader::load(&prepared, dir.path()).unwrap();
+    let image = silvex_loader::load(&prepared, dir.path()).unwrap();
 
-    // The "title" ships winmac-probe-title.dll: any real DLL will do.
+    // The "title" ships silvex-probe-title.dll: any real DLL will do.
     let title_dir = tempfile::tempdir().unwrap();
-    std::fs::copy(host_dll(), title_dir.path().join("winmac-probe-title.dll")).unwrap();
+    std::fs::copy(host_dll(), title_dir.path().join("silvex-probe-title.dll")).unwrap();
     let dlls =
-        winmac_loader::load_title_dlls(image.info(), title_dir.path(), dir.path(), &|_| true)
+        silvex_loader::load_title_dlls(image.info(), title_dir.path(), dir.path(), &|_| true)
             .unwrap();
     let names: Vec<_> = dlls.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, ["winmac-probe-title.dll"]);
+    assert_eq!(names, ["silvex-probe-title.dll"]);
     let resolver = WithTitleDlls {
         inner: &TestResolver,
         dlls: &dlls,
@@ -165,7 +165,7 @@ fn loads_binds_and_calls_probe() {
     assert_eq!(report.hle, 3);
     assert!(report.host > 0);
     assert_eq!(report.missing.len(), 1);
-    assert_eq!(report.missing[0].symbol, "WinMacProbeNotImplemented");
+    assert_eq!(report.missing[0].symbol, "SilvexProbeNotImplemented");
 
     let call = |name: &str| -> usize { image.export(name).unwrap_or_else(|| panic!("{name}")) };
     // SAFETY: the exports have the signatures declared in the fixture and
@@ -239,10 +239,10 @@ fn loads_binds_and_calls_probe() {
         );
         // It has static TLS, so Windows would refuse too.
         assert_eq!(
-            winmac_loader::disable_thread_calls(image.base()),
+            silvex_loader::disable_thread_calls(image.base()),
             Some(false)
         );
-        assert_eq!(winmac_loader::disable_thread_calls(1), None);
+        assert_eq!(silvex_loader::disable_thread_calls(1), None);
 
         // `FreeLibrary`'s notice, as a failed late load sends it.
         let f: extern "system" fn() -> u32 = std::mem::transmute(call("probe_detaches"));
@@ -260,7 +260,7 @@ fn maps_a_title_dll_the_title_loads_itself() {
     // Any real DLL will do; it imports only host DLLs, which are not in the folder.
     std::fs::copy(host_dll(), title_dir.path().join("Late.dll")).unwrap();
     let load = |name: &str, wanted: &dyn Fn(&str) -> bool| {
-        winmac_loader::load_title_dll(name, title_dir.path(), cache.path(), wanted).unwrap()
+        silvex_loader::load_title_dll(name, title_dir.path(), cache.path(), wanted).unwrap()
     };
     let dlls = load("LATE.DLL", &|_| true);
     let names: Vec<_> = dlls.iter().map(|(n, _)| n.as_str()).collect();

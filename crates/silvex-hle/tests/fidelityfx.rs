@@ -1,15 +1,15 @@
 //! The host's FidelityFX through our entry points, called as the
 //! title calls the console's: the title's descriptions, console objects,
 //! one upscaling of a flat colour, the output read back. Needs the PC build
-//! (`WINMAC_FIDELITYFX_DIR`) and a host GPU; skipped without them.
+//! (`SVX_FIDELITYFX_DIR`) and a host GPU; skipped without them.
 #![cfg(windows)]
 
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
-use winmac_gpu::object::{Iid, Object};
-use winmac_loader::{ImportResolver, Resolution};
-use winmac_pe::ImportSymbol;
+use silvex_gpu::object::{Iid, Object};
+use silvex_loader::{ImportResolver, Resolution};
+use silvex_pe::ImportSymbol;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::{GUID, Interface};
@@ -157,8 +157,8 @@ fn half(bits: u16) -> f32 {
 
 #[test]
 fn the_titles_upscaler_runs_on_the_host() {
-    let Some(dir) = std::env::var_os("WINMAC_FIDELITYFX_DIR") else {
-        eprintln!("WINMAC_FIDELITYFX_DIR not set; skipped");
+    let Some(dir) = std::env::var_os("SVX_FIDELITYFX_DIR") else {
+        eprintln!("SVX_FIDELITYFX_DIR not set; skipped");
         return;
     };
     // The debug layer, before anything makes the host device: it checks
@@ -170,14 +170,14 @@ fn the_titles_upscaler_runs_on_the_host() {
             debug.iter().for_each(|d| d.EnableDebugLayer());
         }
     }
-    winmac_hle::modules::fidelityfx::use_host_dir(Some(std::path::Path::new(&dir)));
-    let Some(host) = winmac_gpu::external::host_device() else {
+    silvex_hle::modules::fidelityfx::use_host_dir(Some(std::path::Path::new(&dir)));
+    let Some(host) = silvex_gpu::external::host_device() else {
         eprintln!("no host GPU; skipped");
         return;
     };
 
     // The title's import binding.
-    let resolver = winmac_hle::HleResolver::new(winmac_hle::HostPolicy::none());
+    let resolver = silvex_hle::HleResolver::new(silvex_hle::HostPolicy::none());
     let export = |name: &str| {
         let symbol = ImportSymbol::Name {
             hint: 0,
@@ -202,13 +202,13 @@ fn the_titles_upscaler_runs_on_the_host() {
     };
 
     // The console device and objects, through its table.
-    let parameters = [winmac_gpu::device::CHECKED_VERSION, 0, 0, 0];
+    let parameters = [silvex_gpu::device::CHECKED_VERSION, 0, 0, 0];
     let mut device = null();
     assert_eq!(
-        winmac_gpu::device::create(
+        silvex_gpu::device::create(
             null(),
             parameters.as_ptr(),
-            &winmac_gpu::device::IID,
+            &silvex_gpu::device::IID,
             &mut device
         ),
         0
@@ -322,7 +322,7 @@ fn the_titles_upscaler_runs_on_the_host() {
         .enumerate()
     {
         let (texture, state) =
-            winmac_gpu::external::host_texture(list, resource, RENDER_TARGET).unwrap();
+            silvex_gpu::external::host_texture(list, resource, RENDER_TARGET).unwrap();
         assert_eq!(state, RENDER_TARGET);
         let at = D3D12_CPU_DESCRIPTOR_HANDLE {
             ptr: first.ptr + i * step,
@@ -330,7 +330,7 @@ fn the_titles_upscaler_runs_on_the_host() {
         // SAFETY: a live texture and our heap; the list is open.
         unsafe { host.CreateRenderTargetView(&texture, None, at) };
         // SAFETY: an open list and the view just made.
-        winmac_gpu::external::record(list, |l| unsafe {
+        silvex_gpu::external::record(list, |l| unsafe {
             l.ClearRenderTargetView(at, &value, None)
         })
         .unwrap();
@@ -455,7 +455,7 @@ fn the_titles_upscaler_runs_on_the_host() {
 
     // Read the output back in the same list, run it as the title would.
     let (texture, state) =
-        winmac_gpu::external::host_texture(list, upscaled, COPY_SOURCE).unwrap();
+        silvex_gpu::external::host_texture(list, upscaled, COPY_SOURCE).unwrap();
     assert_eq!(state, COPY_SOURCE);
     let (pitch, rows) = (
         u64::from(output[0]).next_multiple_of(32) * 8,
@@ -490,7 +490,7 @@ fn the_titles_upscaler_runs_on_the_host() {
         .unwrap();
         buffer.unwrap()
     };
-    winmac_gpu::external::record(list, |l| {
+    silvex_gpu::external::record(list, |l| {
         let to = D3D12_TEXTURE_COPY_LOCATION {
             // SAFETY: borrowed; the location never releases it.
             pResource: unsafe { std::mem::transmute_copy(&readback) },

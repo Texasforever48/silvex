@@ -9,7 +9,7 @@
 //! range and texel coordinates with explicit gradients;
 //! FORCE_UNNORMALIZED immediate samplers: 0 cases in 19,108 containers.
 //! Usage: CAPTURE_SCAN_DIR=<captures>/containers CAPTURE_SCAN_OUT=<file outside git>
-//!   cargo test -p winmac-shader --lib capture_scan -- --ignored --nocapture
+//!   cargo test -p silvex-shader --lib capture_scan -- --ignored --nocapture
 use crate::gfx10::Fields;
 use crate::native::HwStage;
 use crate::resource::{Role, Source};
@@ -188,8 +188,8 @@ fn scan_one(container: &[u8]) -> Option<One> {
 /// The translation options of a run with `shared/play.sh`'s defaults under
 /// Wine (D3DMetal, 32-lane waves), for [`halves_scan`]; `hash` names the
 /// container (its file name) for the per-program lists, which are the run's
-/// switches as this scan is given them (`WINMAC_HALVES_WHOLE_WAVE_LDS`,
-/// `WINMAC_UAV_SIZE_LEVEL0`: the title profile's `[shaders]`).
+/// switches as this scan is given them (`SVX_HALVES_WHOLE_WAVE_LDS`,
+/// `SVX_UAV_SIZE_LEVEL0`: the title profile's `[shaders]`).
 pub(super) fn run_options(hash: &str) -> crate::emit::Options {
     let listed = |name: &str| std::env::var(name).unwrap_or_default().split(',').any(|h| h.trim().eq_ignore_ascii_case(hash));
     crate::emit::Options {
@@ -205,13 +205,13 @@ pub(super) fn run_options(hash: &str) -> crate::emit::Options {
         atomic_lock_helpers: true,
         atomic_lock_keys: true,
         halves_exchange: true,
-        uav_size_level0: listed("WINMAC_UAV_SIZE_LEVEL0"),
+        uav_size_level0: listed("SVX_UAV_SIZE_LEVEL0"),
         halves_walk: true,
         wide_loads: true,
         lds_rounds: true,
         descriptor_as_data: true,
         halves_whole_wave: true,
-        halves_whole_wave_no_lds: !listed("WINMAC_HALVES_WHOLE_WAVE_LDS"),
+        halves_whole_wave_no_lds: !listed("SVX_HALVES_WHOLE_WAVE_LDS"),
         ..Default::default()
     }
 }
@@ -299,7 +299,7 @@ fn halves_scan() {
         };
         add(format!("translated: {translated}"));
         add(format!("uniform strict: {strict}"));
-        add(format!("uav order WINMAC_HALVES_ORDER=1: {ordered}"));
+        add(format!("uav order SVX_HALVES_ORDER=1: {ordered}"));
         let mut line = Vec::new();
         if strict != "same" {
             line.push(format!("strict={strict}"));
@@ -489,9 +489,9 @@ fn fast_scan() {
     let files: Vec<_> = files.into_iter().step_by(every.max(1)).collect();
     type Switch = (&'static str, fn(crate::emit::Options) -> crate::emit::Options);
     const SWITCHES: [Switch; 4] = [
-        ("WINMAC_FAST_MATH=1", |o| crate::emit::Options { fast_math: true, ..o }),
-        ("WINMAC_FAST_FLUSH=1", |o| crate::emit::Options { fast_flush: true, ..o }),
-        ("WINMAC_HALVES_FAST_FIRST=1", |o| crate::emit::Options { halves_fast_first: true, ..o }),
+        ("SVX_FAST_MATH=1", |o| crate::emit::Options { fast_math: true, ..o }),
+        ("SVX_FAST_FLUSH=1", |o| crate::emit::Options { fast_flush: true, ..o }),
+        ("SVX_HALVES_FAST_FIRST=1", |o| crate::emit::Options { halves_fast_first: true, ..o }),
         ("all three", |o| crate::emit::Options {
             fast_math: true,
             fast_flush: true,

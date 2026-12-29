@@ -38,18 +38,18 @@ impl Drop for PublishingGuard {
 }
 
 /// Whether due texture slots in [`UploadQueue`] alternate retries and fresh
-/// slots 1:1 (`WINMAC_FAIR_DUE=0` restores retries-first ordering).
+/// slots 1:1 (`SVX_FAIR_DUE=0` restores retries-first ordering).
 fn fair_due() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WINMAC_FAIR_DUE").is_none_or(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var_os("SVX_FAIR_DUE").is_none_or(|v| v != "0"))
 }
 
 /// Maximum backoff interval in milliseconds for re-checking unmapped slots
-/// (`WINMAC_RELOOK_MS`, default 20,000 ms).
+/// (`SVX_RELOOK_MS`, default 20,000 ms).
 pub(crate) fn relook_ms() -> u64 {
     static MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *MS.get_or_init(|| {
-        std::env::var("WINMAC_RELOOK_MS")
+        std::env::var("SVX_RELOOK_MS")
             .ok()
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or(20_000)
@@ -256,7 +256,7 @@ pub(crate) struct HostHeap {
     sampler: bool,
     /// The record (view index and generation) each slot was last made from,
     /// and the lock a slot is made under: one for the heap, or (mac:
-    /// `WINMAC_HEAP_LOCKS=1`, `super::slots`) one of many by the slot.
+    /// `SVX_HEAP_LOCKS=1`, `super::slots`) one of many by the slot.
     made: Made,
     /// mac: what heap syncs ahead of a submission left for a later sync
     /// (`super::ahead`): slots found rewritten whose views are left for a
@@ -265,7 +265,7 @@ pub(crate) struct HostHeap {
     /// and did not look at (for the next sync of any kind).
     left: Mutex<Left>,
     /// Per `SYNC_BLOCK_SLOTS` block, the `views_forgot()` epoch last verified
-    /// (the quick look, `WINMAC_HEAP_FAST_SKIP=1`; the
+    /// (the quick look, `SVX_HEAP_FAST_SKIP=1`; the
     /// records themselves are atomics here, so its bit per made slot is
     /// [`Made::peek`]).
     block_forgot: Box<[AtomicU64]>,
@@ -282,10 +282,10 @@ pub(crate) struct HostHeap {
     /// With it the view's own copy of title memory, if it has one. Paged:
     /// The title views through a fraction of the slots, and a dense table
     /// of them all was 37.7 MB, written when the heap was made. Behind one
-    /// lock, or (mac: `WINMAC_HEAP_LOCKS=1`) in pieces with a lock each.
+    /// lock, or (mac: `SVX_HEAP_LOCKS=1`) in pieces with a lock each.
     kept: Pieces<Held>,
     /// Unordered views of textures left null by [`HostHeap::evict`]
-    /// (`WINMAC_EVICT_HEAP_UAV`), made again by
+    /// (`SVX_EVICT_HEAP_UAV`), made again by
     /// [`HostHeap::remake_unordered`] once shaders write through heaps.
     nulled_unordered: Mutex<Vec<u32>>,
     /// Where the search for free dynamic slots starts, and which are taken
@@ -299,18 +299,18 @@ pub(crate) struct HostHeap {
     /// Null raw SRV for explicitly bound root descriptors. Its UAV is one slot below.
     null_root_srv: Option<u32>,
     /// View heaps: the view-stride table translated shaders read
-    /// (`winmac_shader::emit::VIEW_STRIDES`), a dword per title slot: the
+    /// (`silvex_shader::emit::VIEW_STRIDES`), a dword per title slot: the
     /// byte stride of the buffer view there, 0 for none. Mapped at the
     /// address kept beside it.
     strides: Option<(ID3D12Resource, usize)>,
-    /// The native Metal backend's mirror of the view table (`WINMAC_METAL_MIRROR=1`).
+    /// The native Metal backend's mirror of the view table (`SVX_METAL_MIRROR=1`).
     mirror: Option<crate::native_metal::mirror::Mirror>,
     /// Native copies of the view-stride and view-mark tables, for native
-    /// argument buffers (`WINMAC_METAL_ARGS=1`).
+    /// argument buffers (`SVX_METAL_ARGS=1`).
     native_strides: Option<crate::native_metal::args::Table>,
     native_marks: Option<crate::native_metal::args::Table>,
     /// View heaps: the view-mark table translated shaders read
-    /// (`winmac_shader::emit`, "Write marks"), two dwords per slot as the
+    /// (`silvex_shader::emit`, "Write marks"), two dwords per slot as the
     /// stride table has one: the mark bit and phase of the unordered buffer
     /// view there, `VIEW_MARK_NONE` for none. Mapped at the address kept
     /// beside it.
@@ -323,7 +323,7 @@ pub(crate) struct HostHeap {
     /// first use.
     addresses: std::sync::OnceLock<Option<(ID3D12Resource, usize, u64)>>,
     /// The native backend's copy of the view addresses (the same title
-    /// dwords; `WINMAC_METAL_ARGS=1`), made with them.
+    /// dwords; `SVX_METAL_ARGS=1`), made with them.
     native_addresses: std::sync::OnceLock<Option<crate::native_metal::args::Table>>,
     /// What the title slots view that title memory feeds (`crate::bindless`).
     pub(crate) viewed: std::sync::Arc<crate::bindless::Viewed>,
@@ -332,7 +332,7 @@ pub(crate) struct HostHeap {
     widened: Mutex<HashMap<usize, (usize, std::sync::Weak<crate::shadow::Widened>)>>,
     /// Slots queued for background texture upload (`crate::heap_worker`).
     uploads: Mutex<UploadQueue>,
-    /// mac (`WINMAC_HEAP_SYNC_FAST=1`): staged CPU descriptors for buffer
+    /// mac (`SVX_HEAP_SYNC_FAST=1`): staged CPU descriptors for buffer
     /// views and `null_view`, copied via `CopyDescriptorsSimple`.
     staged_fast: Mutex<Option<sync_fast::StagedState>>,
 }
@@ -412,12 +412,12 @@ impl HostHeap {
         // heap, and dynamic ones): shaders read the table as a root view,
         // which has no bounds, at indices clamped below `HEAP_VIEWS`.
         let strides = (!sampler)
-            .then(|| host.upload_buffer(u64::from(count.max(winmac_shader::emit::HEAP_VIEWS)) * 4))
+            .then(|| host.upload_buffer(u64::from(count.max(silvex_shader::emit::HEAP_VIEWS)) * 4))
             .flatten()
             .map(|(buffer, data)| (buffer, data as usize));
         let marks = (!sampler)
             .then(|| {
-                let bytes = u64::from(count.max(winmac_shader::emit::HEAP_VIEWS)) * 8;
+                let bytes = u64::from(count.max(silvex_shader::emit::HEAP_VIEWS)) * 8;
                 let (buffer, data) = host.upload_buffer(bytes)?;
                 crate::host::name(&buffer, || "view marks".into());
                 // Every slot unmarked (all ones) until a view is made there.
@@ -433,7 +433,7 @@ impl HostHeap {
         // every title slot; else the smaller one, and the cap after that.
         // Translated shaders clamp their indices below `HEAP_VIEWS` or
         // `HEAP_SAMPLERS`: slots up to there exist and stay null.
-        let (views, samplers) = (winmac_shader::emit::HEAP_VIEWS, winmac_shader::emit::HEAP_SAMPLERS);
+        let (views, samplers) = (silvex_shader::emit::HEAP_VIEWS, silvex_shader::emit::HEAP_SAMPLERS);
         let (heap, count, extra) = if sampler {
             match make(count.max(samplers)) {
                 Ok(heap) => (heap, count, 0),
@@ -501,7 +501,7 @@ impl HostHeap {
             next: Mutex::new((0, vec![0; (extra as usize).div_ceil(64)])),
             pairs: Mutex::new((count + extra, Vec::new())),
             null_root_srv: None,
-            pairs_end: match winmac_shader::emit::NULL_BUFFER_VIEW {
+            pairs_end: match silvex_shader::emit::NULL_BUFFER_VIEW {
                 null if !sampler && null > count + extra && null < total => null - 1,
                 _ => total,
             },
@@ -509,16 +509,16 @@ impl HostHeap {
             // Sampler heaps are mirrored too (the converter's sampler table),
             // up to the slots translated shaders may index.
             mirror: crate::native_metal::mirror::Mirror::new(if sampler {
-                count.max(winmac_shader::emit::HEAP_SAMPLERS)
+                count.max(silvex_shader::emit::HEAP_SAMPLERS)
             } else {
-                count.max(winmac_shader::emit::HEAP_VIEWS)
+                count.max(silvex_shader::emit::HEAP_VIEWS)
             }),
             native_strides: (!sampler)
-                .then(|| crate::native_metal::args::Table::new(count.max(winmac_shader::emit::HEAP_VIEWS) as usize * 4, 0))
+                .then(|| crate::native_metal::args::Table::new(count.max(silvex_shader::emit::HEAP_VIEWS) as usize * 4, 0))
                 .flatten(),
             // Every slot unmarked (all ones), as the host's table.
             native_marks: (!sampler)
-                .then(|| crate::native_metal::args::Table::new(count.max(winmac_shader::emit::HEAP_VIEWS) as usize * 8, 0xFF))
+                .then(|| crate::native_metal::args::Table::new(count.max(silvex_shader::emit::HEAP_VIEWS) as usize * 8, 0xFF))
                 .flatten(),
             marks,
             addresses: std::sync::OnceLock::new(),
@@ -534,7 +534,7 @@ impl HostHeap {
         // The native backend's own slots, past the host's (title and
         // dynamic) and below the null views shaders fall back to.
         if let Some(m) = &h.mirror {
-            m.native_slots(count + extra, winmac_shader::emit::NULL_BUFFER_VIEW - 2);
+            m.native_slots(count + extra, silvex_shader::emit::NULL_BUFFER_VIEW - 2);
         }
         // A slot never written is undefined: shaders reading one (a slot
         // The title wrote in a way we do not know, or a table entry no
@@ -546,10 +546,10 @@ impl HostHeap {
         }
         tracing::debug!(ms = started.elapsed().as_millis(), "host descriptor heap made null");
         // What shaders read instead of a slot without a buffer view where
-        // they take one at a computed index (`winmac_shader::emit`, "Buffer
+        // they take one at a computed index (`silvex_shader::emit`, "Buffer
         // views at computed heap indices"): a null raw SRV, and UAV below it.
         if !sampler {
-            let fixed = winmac_shader::emit::NULL_BUFFER_VIEW;
+            let fixed = silvex_shader::emit::NULL_BUFFER_VIEW;
             let null = if fixed > count + extra && fixed < total {
                 Some(fixed)
             } else {
@@ -899,15 +899,15 @@ impl HostHeap {
 
     /// Enters `stride` (a [`view_stride`] word) for slot `index`: the
     /// host's table as it is, the native copy with the typed view's `gap`
-    /// ([`winmac_shader::emit::VIEW_GAP_SHIFT`]): the host's views have no
+    /// ([`silvex_shader::emit::VIEW_GAP_SHIFT`]): the host's views have no
     /// gap, the native ones the texture buffer views'.
     fn write_stride(&self, index: u32, stride: u32, gap: u32) {
         let Some((_, data)) = &self.strides else { return };
-        if index >= self.count.max(winmac_shader::emit::HEAP_VIEWS) {
+        if index >= self.count.max(silvex_shader::emit::HEAP_VIEWS) {
             return;
         }
         if let Some(t) = &self.native_strides {
-            t.write(index as usize, stride | gap << winmac_shader::emit::VIEW_GAP_SHIFT);
+            t.write(index as usize, stride | gap << silvex_shader::emit::VIEW_GAP_SHIFT);
         }
         // SAFETY: a dword of the mapped table, which has one per slot below
         // the larger of the title's count and `HEAP_VIEWS`.
@@ -924,10 +924,10 @@ impl HostHeap {
     /// none for anything else.
     pub(crate) fn set_mark(&self, index: u32, entry: Option<(u32, u32)>) {
         let Some((_, data)) = &self.marks else { return };
-        if index >= self.count.max(winmac_shader::emit::HEAP_VIEWS) {
+        if index >= self.count.max(silvex_shader::emit::HEAP_VIEWS) {
             return;
         }
-        let entry = entry.unwrap_or((winmac_shader::emit::VIEW_MARK_NONE, 0));
+        let entry = entry.unwrap_or((silvex_shader::emit::VIEW_MARK_NONE, 0));
         if let Some(t) = &self.native_marks {
             t.write(2 * index as usize, entry.0);
             t.write(2 * index as usize + 1, entry.1);
@@ -941,24 +941,24 @@ impl HostHeap {
         }
     }
 
-    /// mac (`WINMAC_PREP_NULLS`): whether the view slot `index` holds marks
+    /// mac (`SVX_PREP_NULLS`): whether the view slot `index` holds marks
     /// shader writes (an unordered buffer view's mark bit); true where the
     /// heap has no mark table, or the slot lies past it.
     fn marks_writes(&self, index: u32) -> bool {
         let Some((_, data)) = &self.marks else {
             return true;
         };
-        if index >= self.count.max(winmac_shader::emit::HEAP_VIEWS) {
+        if index >= self.count.max(silvex_shader::emit::HEAP_VIEWS) {
             return true;
         }
         // SAFETY: the first of the slot's two dwords in the mapped table
         // (two per slot below the larger of the title's count and
         // `HEAP_VIEWS`, as `set_mark` writes them).
         let word = unsafe { (*data as *const u32).add(2 * index as usize).read_volatile() };
-        word != winmac_shader::emit::VIEW_MARK_NONE
+        word != silvex_shader::emit::VIEW_MARK_NONE
     }
 
-    /// mac (`WINMAC_PREP_NULLS=verify`): whether slot `index`, whose record
+    /// mac (`SVX_PREP_NULLS=verify`): whether slot `index`, whose record
     /// starts with `tag` now, holds a view made from a record that is no
     /// view any more (left so by the heap sync, `crate::prep_cut`).
     pub(crate) fn holds_past_record(&self, index: u32, tag: u32) -> bool {
@@ -972,8 +972,8 @@ impl HostHeap {
 
     /// The native heap to bind for shaders that index this one: its mirror's
     /// buffer and offset (`Mirror::native_buffer`), for
-    /// `winmac_metal_proto::native::Env::heaps` (`HEAP_INDEX`). `None`
-    /// without a mirror (`WINMAC_METAL_MIRROR` off, or a sampler heap).
+    /// `silvex_metal_proto::native::Env::heaps` (`HEAP_INDEX`). `None`
+    /// without a mirror (`SVX_METAL_MIRROR` off, or a sampler heap).
     #[allow(dead_code)] // for the native list encoder
     pub(crate) fn native_heap(&self) -> Option<(u32, u64)> {
         self.mirror.as_ref().map(|m| m.native_buffer())
@@ -996,7 +996,7 @@ impl HostHeap {
     /// The bridge texture slot `index`'s mirror entry names, and whether
     /// shaders write it, for a native pass to declare in use: `None` without
     /// a mirror, `Some(None)` for an entry that names no texture.
-    pub(crate) fn native_texture(&self, index: u32) -> Option<Option<winmac_metal_proto::TextureUse>> {
+    pub(crate) fn native_texture(&self, index: u32) -> Option<Option<silvex_metal_proto::TextureUse>> {
         self.mirror.as_ref().map(|m| m.texture(index))
     }
 
@@ -1021,7 +1021,7 @@ impl HostHeap {
     }
 
     /// The GPU addresses of the native copies of the view-stride and
-    /// view-mark tables (`WINMAC_METAL_ARGS=1`).
+    /// view-mark tables (`SVX_METAL_ARGS=1`).
     pub(crate) fn native_tables(&self) -> (Option<u64>, Option<u64>) {
         (
             self.native_strides.as_ref().map(|t| t.gpu()),
@@ -1290,7 +1290,7 @@ impl HostHeap {
     /// (`[buf_start, buf_start + buf.len())`) are read from it, and empty
     /// and already-verified slots are passed by without the view lock when
     /// no views were forgotten. On this line only with
-    /// `WINMAC_HEAP_FAST_SKIP=1` (`super::fast_skip`).
+    /// `SVX_HEAP_FAST_SKIP=1` (`super::fast_skip`).
     pub(crate) fn sync_slots_bytes(
         &self,
         first: u32,
@@ -1429,7 +1429,7 @@ impl HostHeap {
         let at = |i: u32| start + u64::from(i) * step;
         // mac: the census updates of the slots made here held and entered a
         // batch at a time, all of them before this returns
-        // (`WINMAC_CENSUS_BATCH=1`, `crate::bindless::Pass`).
+        // (`SVX_CENSUS_BATCH=1`, `crate::bindless::Pass`).
         let pass = self.viewed.pass();
         if super::ahead::on() {
             super::ahead::changed(stale.len());
@@ -1459,7 +1459,7 @@ impl HostHeap {
     /// that reads it: a placed texture's view left null is made when a draw
     /// reads the slot through a table (heap syncs revisit it at every
     /// submission), a texture's unordered view left null when the texture was
-    /// given up (`WINMAC_EVICT_HEAP_UAV`) is made again like a shader view (a
+    /// given up (`SVX_EVICT_HEAP_UAV`) is made again like a shader view (a
     /// table copying the null slot loses writes), and a later unordered or
     /// renderable view that upgraded the memory's `HostTexture` leaves the
     /// made view on the old one.
@@ -1508,7 +1508,7 @@ impl HostHeap {
         pool.run(parts.len(), &|k| {
             let _syncing = super::slots::Syncing::enter();
             // mac: each thread's part holds its census updates, entered
-            // before the part ends (`WINMAC_CENSUS_BATCH=1`).
+            // before the part ends (`SVX_CENSUS_BATCH=1`).
             let pass = self.viewed.pass();
             super::ahead::as_round(round, || {
                 crate::host::as_holder(holds, || {
@@ -1552,7 +1552,7 @@ impl HostHeap {
         left.sort_unstable();
         left.dedup();
         super::ahead::changed(left.len());
-        // mac: as a sync pass's (`WINMAC_CENSUS_BATCH=1`).
+        // mac: as a sync pass's (`SVX_CENSUS_BATCH=1`).
         let pass = self.viewed.pass();
         for i in left {
             let at = start + u64::from(i) * step;
@@ -1631,7 +1631,7 @@ impl HostHeap {
         // when a draw reads them through a table: a host texture (and a
         // staging copy) for each of the ~20,000 the title has views of
         // ran the host out of memory (run b2).
-        // mac: with `WINMAC_PLACED_AT_ONCE=1` (or `keep`), not when the
+        // mac: with `SVX_PLACED_AT_ONCE=1` (or `keep`), not when the
         // texture's host texture is made already: then the view makes nothing
         // new; with `=all`, never; with `=read`, not when a shader read the
         // slot through the heap lately (`crate::placed_read`).
@@ -1672,7 +1672,7 @@ impl HostHeap {
             }
         }
         {
-            // mac: with `WINMAC_PLACED_AT_ONCE=keep`, a slot left for later
+            // mac: with `SVX_PLACED_AT_ONCE=keep`, a slot left for later
             // that holds a host view keeps it (and its mark) until a shader
             // reads the slot: `make_read` then makes it, as the held texture
             // is not the view's (`needs_remake`).
@@ -1685,7 +1685,7 @@ impl HostHeap {
             if later {
                 // Made once a shader reads it (`crate::shadow::take_reads`).
                 crate::shadow::forget_read(index);
-                // mac: `WINMAC_FLICKER_WATCH=1`: why it is null when read.
+                // mac: `SVX_FLICKER_WATCH=1`: why it is null when read.
                 if crate::flicker::on() && !keep_old {
                     let shown = self.kept.get(index as usize, |held| held.is_some());
                     crate::flicker::nulled(index, if shown { crate::flicker::Why::Shown } else { crate::flicker::Why::Fresh });
@@ -1945,7 +1945,7 @@ impl HostHeap {
         }
     }
 
-    /// mac (prep115, `WINMAC_READ_MARKS=host`): the title range (address,
+    /// mac (prep115, `SVX_READ_MARKS=host`): the title range (address,
     /// bytes) of the buffer view title slot `index` holds by its record;
     /// None for a slot past the title's or of anything else.
     pub(crate) fn title_range(&self, index: u32) -> Option<(u64, u64)> {
@@ -1957,7 +1957,7 @@ impl HostHeap {
         buffer_range(&view)
     }
 
-    /// mac (prep115, `WINMAC_READ_MARKS=host`): slot `index`'s view-stride
+    /// mac (prep115, `SVX_READ_MARKS=host`): slot `index`'s view-stride
     /// table dword as shaders will read it: for a title slot, of the view
     /// its record names ([`HostHeap::set_stride`] enters it when the slot is
     /// made, even left null); for a dynamic one, the table's.
@@ -1968,7 +1968,7 @@ impl HostHeap {
             return Some(view.map_or(0, |v| view_stride(&v) | view_kind(&v)));
         }
         let (_, data) = self.strides.as_ref()?;
-        if index >= winmac_shader::emit::HEAP_VIEWS {
+        if index >= silvex_shader::emit::HEAP_VIEWS {
             return None;
         }
         // SAFETY: a dword of the mapped table, which has one per slot below
@@ -2066,7 +2066,7 @@ pub(super) fn view_stride(view: &View) -> u32 {
         element_size(&srv_desc(words))
     };
     // Nonzero: shaders taking views at computed indices read the null buffer
-    // view where the table holds 0 (`winmac_shader::emit`).
+    // view where the table holds 0 (`silvex_shader::emit`).
     element.max(1) as u32
 }
 
@@ -2074,9 +2074,9 @@ pub(super) fn view_stride(view: &View) -> u32 {
 /// (no structure stride, not raw) of an integer format gets
 /// `VIEW_INTEGER`, a signed one also `VIEW_SIGNED`; anything else none.
 /// Translated shaders select integer typed-buffer overloads for such views,
-/// and pass their 16-bit typed data as bits (`winmac_shader::emit`, "d16").
+/// and pass their 16-bit typed data as bits (`silvex_shader::emit`, "d16").
 pub(super) fn view_kind(view: &View) -> u32 {
-    use winmac_shader::emit::{VIEW_INTEGER, VIEW_SIGNED};
+    use silvex_shader::emit::{VIEW_INTEGER, VIEW_SIGNED};
     let (unordered, words): (bool, &[u32; 10]) = match view {
         View::Shader(_, Some(desc)) => (false, desc),
         View::Unordered(_, _, Some(desc)) => (true, desc),
@@ -2187,7 +2187,7 @@ fn element_size(desc: &D3D12_SHADER_RESOURCE_VIEW_DESC) -> u64 {
 /// Writes slot `index`'s words into the view addresses at `data` (the
 /// caller keeps `index` below [`HostHeap::address_slots`]), 16 bytes a
 /// slot: a buffer view's title address (dword 0 low, dword 1 bits 0-15
-/// high) and, with `WINMAC_DESCRIPTOR_AS_DATA=1`, its record count (dword
+/// high) and, with `SVX_DESCRIPTOR_AS_DATA=1`, its record count (dword
 /// 2), a texture view's size fields ([`texture_words`]), zeros for
 /// anything else.
 fn write_address(data: usize, index: usize, view: Option<&View>) {
@@ -2199,14 +2199,14 @@ fn write_address(data: usize, index: usize, view: Option<&View>) {
 
 /// The four dwords [`write_address`] leaves for a slot of `view`; `records`:
 /// a buffer view's dword 2 is its record count (for programs that read a descriptor's dwords as data,
-/// `winmac_shader::emit::Options::descriptor_as_data`), else 0 as before.
+/// `silvex_shader::emit::Options::descriptor_as_data`), else 0 as before.
 pub(super) fn address_words(view: Option<&View>, records: bool) -> [u32; 4] {
     address_words_as(view, records, crate::mac_switches::structure_views())
 }
 
 /// [`address_words`] with `structures`: a ray-tracing structure's view
 /// gives its structure's address ([`structure_location`]; Mac,
-/// `WINMAC_STRUCTURE_VIEWS=1`), else 0 as before.
+/// `SVX_STRUCTURE_VIEWS=1`), else 0 as before.
 fn address_words_as(view: Option<&View>, records: bool, structures: bool) -> [u32; 4] {
     if structures
         && let Some(location) = view.and_then(structure_location)
@@ -2252,7 +2252,7 @@ fn buffer_records(view: &View) -> Option<u32> {
 /// view, so without this a shader that reads its descriptor's address as a
 /// number (the structure's root, `emit` "View addresses") reads 0, and
 /// every ray it traces misses. Used under
-/// `WINMAC_STRUCTURE_VIEWS=1` ([`address_words`], `metal::entry`).
+/// `SVX_STRUCTURE_VIEWS=1` ([`address_words`], `metal::entry`).
 pub(crate) fn structure_location(view: &View) -> Option<u64> {
     const STRUCTURE: u32 = 11;
     let View::Shader(_, Some(desc)) = view else {
@@ -2398,7 +2398,7 @@ pub(crate) fn buffer_range(view: &View) -> Option<(u64, u64)> {
 
 /// mac: a buffer view's title range and its element's bytes, as
 /// [`view_copy`] asks [`crate::shadow::for_view`] for them
-/// (`crate::alias_verify`, `WINMAC_ALIAS_PHYSICAL=verify`).
+/// (`crate::alias_verify`, `SVX_ALIAS_PHYSICAL=verify`).
 pub(crate) fn view_layout(view: &View) -> Option<(u64, u64, u64)> {
     let (address, len) = buffer_range(view)?;
     Some((address, len, u64::from(view_stride(view))))
@@ -2622,7 +2622,7 @@ thread_local! {
 }
 
 /// [`make`], and the view-mark entry of the view if it is an unordered
-/// buffer view whose writes shaders mark (`winmac_shader::emit`, "Write
+/// buffer view whose writes shaders mark (`silvex_shader::emit`, "Write
 /// marks").
 fn make_marked(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> (Option<Kept>, Option<(u32, u32)>) {
     crate::native_metal::census::note(view);
@@ -2779,7 +2779,7 @@ fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<Kept> {
         &View::Constant(address, size) => {
             // Constant buffers in the title's slots, through the heap itself
             // or a table, are read as raw buffers by translated shaders
-            // (`winmac_shader::emit`, "Constant buffers in the heap"): the
+            // (`silvex_shader::emit`, "Constant buffers in the heap"): the
             // console needs 16-byte alignment, a host constant buffer view
             // 256, which most of the title's do not have on the host.
             let shadow = crate::shadow::find(address, u64::from(size))?;
@@ -2846,7 +2846,7 @@ fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<Kept> {
             copy.viewed.store(true, std::sync::atomic::Ordering::Relaxed);
             // Shaders indexing the heap write through this view without
             // moving the texture to a write state: kept from now on, unless
-            // `WINMAC_EVICT_HEAP_UAV` lets it go until shaders write
+            // `SVX_EVICT_HEAP_UAV` lets it go until shaders write
             // through heaps (`crate::resource::evictable`).
             if crate::resource::evict_heap_uav() {
                 copy.note_heap_writable();
@@ -2933,7 +2933,7 @@ fn is_placed_texture(view: &View) -> bool {
 }
 
 /// mac: whether a heap sync makes the slot of placed texture view `view` at
-/// once (`WINMAC_PLACED_AT_ONCE=1` or `keep`, `at_once` as the caller read
+/// once (`SVX_PLACED_AT_ONCE=1` or `keep`, `at_once` as the caller read
 /// it): its host texture is made already (`crate::resource::placed_made`),
 /// so making the view makes no texture.
 fn made_at_once(view: &View, at_once: crate::mac_switches::PlacedAtOnce) -> bool {
@@ -3182,10 +3182,10 @@ pub(crate) fn raw_view_most(long: bool) -> u64 {
 }
 
 /// Whether raw views hold up to 2 GiB ([`raw_view_most`]): under Wine, unless
-/// `WINMAC_RAW_VIEWS_512MIB=1` keeps them at 2^27 elements, as before.
+/// `SVX_RAW_VIEWS_512MIB=1` keeps them at 2^27 elements, as before.
 pub(crate) fn raw_views_long() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::under_wine() && !crate::switch::on("WINMAC_RAW_VIEWS_512MIB"))
+    *ON.get_or_init(|| crate::under_wine() && !crate::switch::on("SVX_RAW_VIEWS_512MIB"))
 }
 
 #[cfg(test)]
@@ -3250,7 +3250,7 @@ mod tests {
     /// view-stride table; float, normalized, raw and structured ones none.
     #[test]
     fn integer_typed_buffer_views_are_marked_in_the_stride_table() {
-        use winmac_shader::emit::{VIEW_INTEGER, VIEW_SIGNED};
+        use silvex_shader::emit::{VIEW_INTEGER, VIEW_SIGNED};
         // Format, dimension (buffer), first element, count, stride, counter, flags.
         let uav = |format, stride, flags| View::Unordered(0, 0, Some([format, 1, 0, 0, 64, stride, 0, 0, flags, 0]));
         assert_eq!(view_kind(&uav(12, 0, 0)), VIEW_INTEGER, "R16G16B16A16_UINT");
@@ -3422,7 +3422,7 @@ mod tests {
     #[test]
     fn a_placed_texture_slot_left_null_is_made_once_a_draw_reads_it() {
         // mac: the rule these asserts are about, whatever the suite's
-        // environment (`WINMAC_PLACED_AT_ONCE`).
+        // environment (`SVX_PLACED_AT_ONCE`).
         let _rule = crate::mac_switches::tests::PlacedHere::new(crate::mac_switches::PlacedAtOnce::Off);
         if host().is_none() {
             return; // no host GPU here
@@ -3584,7 +3584,7 @@ mod tests {
     #[test]
     fn a_slot_rewritten_while_its_view_is_prepared_views_the_new_record() {
         // mac: the rule these asserts are about, whatever the suite's
-        // environment (`WINMAC_PLACED_AT_ONCE`).
+        // environment (`SVX_PLACED_AT_ONCE`).
         let _rule = crate::mac_switches::tests::PlacedHere::new(crate::mac_switches::PlacedAtOnce::Off);
         if host().is_none() {
             return; // no host GPU here
@@ -3631,7 +3631,7 @@ mod tests {
     #[test]
     fn views_bound_while_another_slot_gets_its_texture_do_not_wait() {
         // mac: the rule these asserts are about, whatever the suite's
-        // environment (`WINMAC_PLACED_AT_ONCE`).
+        // environment (`SVX_PLACED_AT_ONCE`).
         let _rule = crate::mac_switches::tests::PlacedHere::new(crate::mac_switches::PlacedAtOnce::Off);
         if host().is_none() {
             return; // no host GPU here
@@ -3678,7 +3678,7 @@ mod tests {
     #[test]
     fn views_written_while_read_slots_get_their_textures_do_not_wait() {
         // mac: the rule these asserts are about, whatever the suite's
-        // environment (`WINMAC_PLACED_AT_ONCE`).
+        // environment (`SVX_PLACED_AT_ONCE`).
         let _rule = crate::mac_switches::tests::PlacedHere::new(crate::mac_switches::PlacedAtOnce::Off);
         if host().is_none() {
             return; // no host GPU here
@@ -3759,7 +3759,7 @@ mod tests {
     #[test]
     fn a_sync_ahead_leaves_placed_texture_views_for_the_sync_before_the_submission() {
         // mac: the rule these asserts are about, whatever the suite's
-        // environment (`WINMAC_PLACED_AT_ONCE`).
+        // environment (`SVX_PLACED_AT_ONCE`).
         let _rule = crate::mac_switches::tests::PlacedHere::new(crate::mac_switches::PlacedAtOnce::Off);
         if host().is_none() {
             return; // no host GPU here
@@ -3933,7 +3933,7 @@ mod tests {
 
     /// A buffer view's record count, which the
     /// view addresses carry in a descriptor's dword 2 for shaders that read
-    /// it as data (`WINMAC_DESCRIPTOR_AS_DATA=1`): its elements for a
+    /// it as data (`SVX_DESCRIPTOR_AS_DATA=1`): its elements for a
     /// structured or typed view, its bytes for a raw one; and 0 there, as
     /// before, without the switch.
     #[test]
@@ -3991,9 +3991,9 @@ mod tests {
         // `HEAP_VIEWS`, `HEAP_SAMPLERS`).
         // SAFETY: plain queries of live heaps.
         unsafe {
-            assert!(heap.heap.GetDesc().NumDescriptors >= winmac_shader::emit::HEAP_VIEWS);
+            assert!(heap.heap.GetDesc().NumDescriptors >= silvex_shader::emit::HEAP_VIEWS);
             let samplers = HostHeap::new(true, 128).unwrap();
-            assert!(samplers.heap.GetDesc().NumDescriptors >= winmac_shader::emit::HEAP_SAMPLERS);
+            assert!(samplers.heap.GetDesc().NumDescriptors >= silvex_shader::emit::HEAP_SAMPLERS);
         }
         // A slot that stops viewing a resource leaves it alive until the GPU
         // work in flight has run (a read of a freed host texture otherwise).
@@ -4230,7 +4230,7 @@ mod tests {
     #[test]
     fn placed_uav_textures_create_real_host_uavs() {
         // mac: the rule these asserts are about, whatever the suite's
-        // environment (`WINMAC_PLACED_AT_ONCE`).
+        // environment (`SVX_PLACED_AT_ONCE`).
         let _rule = crate::mac_switches::tests::PlacedHere::new(crate::mac_switches::PlacedAtOnce::Off);
         let Some(host) = host() else {
             return;
@@ -4333,7 +4333,7 @@ mod tests {
         let marks = heap.marks.as_ref().expect("the write-mark table").1;
         // SAFETY: two dwords of the mapped table for this live slot.
         let mark = unsafe { std::slice::from_raw_parts((marks as *const u32).add(slot as usize * 2), 2) };
-        assert_eq!(mark, [winmac_shader::emit::VIEW_MARK_NONE, 0], "a refused UAV has no write mark");
+        assert_eq!(mark, [silvex_shader::emit::VIEW_MARK_NONE, 0], "a refused UAV has no write mark");
         // SAFETY: a plain device query.
         assert!(unsafe { host.device.GetDeviceRemovedReason() }.is_ok(), "the null fallback leaves the device alive");
         crate::shadow::unregister(p, p as u64);
@@ -4586,7 +4586,7 @@ mod tests {
 
     /// Tier-0 read-marked slots preempt retries and fresh slots, `requeue`
     /// restores unqueued slots without disturbing queued ones, and relook
-    /// backoff clamps to `(WINMAC_RELOOK_MS / frame_ms).clamp(16, 1024)`.
+    /// backoff clamps to `(SVX_RELOOK_MS / frame_ms).clamp(16, 1024)`.
     #[test]
     fn upload_queue_prioritizes_tier0_reads_and_respects_relook_cap() {
         assert_eq!(relook_frames(1000, 20_000), 20);
@@ -4630,7 +4630,7 @@ mod tests {
     #[test]
     fn published_slot_stays_out_of_queue_and_rejects_stale_key() {
         // mac: the rule these asserts are about, whatever the suite's
-        // environment (`WINMAC_PLACED_AT_ONCE`).
+        // environment (`SVX_PLACED_AT_ONCE`).
         let _rule = crate::mac_switches::tests::PlacedHere::new(crate::mac_switches::PlacedAtOnce::Off);
         let Some(heap) = HostHeap::new(false, 8) else {
             return; // no host GPU

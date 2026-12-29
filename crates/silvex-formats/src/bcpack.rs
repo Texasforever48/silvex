@@ -3,7 +3,7 @@
 //!
 //! BC2 needs separate tables that the title does not use. The format's
 //! constant tables are kept in `bcpack-tables.bin` beside this file
-//! ([`Tables::builtin`]); `WINMAC_BCPACK_TABLES=<file>` reads another copy
+//! ([`Tables::builtin`]); `SVX_BCPACK_TABLES=<file>` reads another copy
 //! instead ([`Tables::from_user_file`]).
 
 pub use fast_bcpack::{Error, TABLES_SIZE};
@@ -13,7 +13,7 @@ use fast_bcpack::{bc6h, bc7, format::Mode, rans};
 const BUILTIN: &[u8] = include_bytes!("bcpack-tables.bin");
 
 /// The variable naming another table file (see [`Tables::from_user_file`]).
-pub const TABLES_VAR: &str = "WINMAC_BCPACK_TABLES";
+pub const TABLES_VAR: &str = "SVX_BCPACK_TABLES";
 
 #[cfg(test)]
 #[allow(dead_code)]
@@ -21,11 +21,11 @@ pub const TABLES_VAR: &str = "WINMAC_BCPACK_TABLES";
 #[path = "bcpack/reference.rs"]
 mod reference;
 
-/// `WINMAC_BCPACK_OLD_BC7=1`: read the BC7 dictionary's indices as before
+/// `SVX_BCPACK_OLD_BC7=1`: read the BC7 dictionary's indices as before
 /// the fix (skipping the first `i16` after the two widths and zero-filling
 /// the last index).
 pub fn old_bc7_reading() -> bool {
-    std::env::var_os("WINMAC_BCPACK_OLD_BC7").is_some_and(|v| v == "1")
+    std::env::var_os("SVX_BCPACK_OLD_BC7").is_some_and(|v| v == "1")
 }
 
 /// The format's constant tables.
@@ -37,7 +37,7 @@ impl Tables {
         Self::parse(BUILTIN)
     }
 
-    /// Another table file, which `WINMAC_BCPACK_TABLES` names (in the layout
+    /// Another table file, which `SVX_BCPACK_TABLES` names (in the layout
     /// [`Tables::parse`] reads), in place of the built-in tables: `Ok(None)`
     /// when the variable is unset or empty, an error when the file cannot be
     /// read or does not parse.

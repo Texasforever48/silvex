@@ -44,23 +44,23 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 mod striped;
 
-/// `WINMAC_WATCH_STRIPES=1` (off unless set): a
+/// `SVX_WATCH_STRIPES=1` (off unless set): a
 /// block's protection changes under the lock of its 4 MiB stripe and outside
 /// the guard lock, which is held only to read and change the tables
 /// ([`striped`]). Read once: the two ways do not mix in one process.
 fn stripes() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_WATCH_STRIPES");
+        let on = crate::switch::on("SVX_WATCH_STRIPES");
         if on {
-            tracing::info!("WINMAC_WATCH_STRIPES=1: protection calls run under 4 MiB stripe locks, outside the guard lock");
+            tracing::info!("SVX_WATCH_STRIPES=1: protection calls run under 4 MiB stripe locks, outside the guard lock");
         }
         on
     })
 }
 
 /// Whether title writes may fault into a tracker: the guards here and the
-/// write watch of the runtime's pools (`winmac_hle`'s `XMemVirtualAlloc`,
+/// write watch of the runtime's pools (`silvex_hle`'s `XMemVirtualAlloc`,
 /// which Wine emulates with page protection). Every store that hits a
 /// tracked page must be resumed after the fault. Rosetta cannot resume
 /// some: it prints `unexpectedly need to EmulateForward on a synchronous
@@ -71,14 +71,14 @@ fn stripes() -> bool {
 /// ([`stores_need_patching`]). Earlier Rosetta also stops on a plain 32-byte
 /// `vmovups` across pages (macOS 26.6), and a run hung on an M1 with
 /// both switches on, so under Rosetta tracking stays off unless
-/// `WINMAC_FAULT_TRACKING=1` asks for it. Without tracking, copies take
+/// `SVX_FAULT_TRACKING=1` asks for it. Without tracking, copies take
 /// their memory whole every time, as they do for memory that is not the
 /// runtime's (tens of GB per world frame). `0` turns tracking off
 /// anywhere. Tests keep it on: their stores do not cross pages.
 pub fn fault_tracking() -> bool {
     static ON: LazyLock<bool> = LazyLock::new(|| {
         decide(
-            std::env::var("WINMAC_FAULT_TRACKING").ok().as_deref(),
+            std::env::var("SVX_FAULT_TRACKING").ok().as_deref(),
             cfg!(test) || !rosetta(),
         )
     });
@@ -88,7 +88,7 @@ pub fn fault_tracking() -> bool {
 /// Whether tracking runs under Wine on macOS (Rosetta 2 or native ARM64 Wine +
 /// CrossArch/FEX), where unpatched 256-bit AVX masked stores cannot safely resume
 /// after a `PAGE_READONLY` write fault and must be rewritten at load time
-/// (`winmac_loader::masked`).
+/// (`silvex_loader::masked`).
 pub fn stores_need_patching() -> bool {
     fault_tracking() && wine_darwin()
 }
@@ -136,7 +136,7 @@ pub fn native_arm64_wine() -> bool {
         if !wine_darwin() {
             return false;
         }
-        match std::env::var("WINMAC_WINE_ARM64").ok().as_deref() {
+        match std::env::var("SVX_WINE_ARM64").ok().as_deref() {
             Some("1") => return true,
             Some("0") => return false,
             _ => {}
@@ -194,9 +194,9 @@ pub(crate) const PAGE: usize = 64 << 10;
 /// The pages a tracker has not taken since they changed, what it saves of
 /// pages it armed, its bit in [`DIRTY`] (none: always taken as dirty),
 /// whether it is a host buffer copy's (the only trackers [`retake`] marks),
-/// and (mac, `WINMAC_HOT_OPEN`) how many of its takes in a row found each
-/// page changed; and (mac, `WINMAC_NMT_PAGES`) what kind of tracker it is;
-/// and (mac, `WINMAC_WATCH_SUBPAGES`) the bytes it tracks, `[start, end)`.
+/// and (mac, `SVX_HOT_OPEN`) how many of its takes in a row found each
+/// page changed; and (mac, `SVX_NMT_PAGES`) what kind of tracker it is;
+/// and (mac, `SVX_WATCH_SUBPAGES`) the bytes it tracks, `[start, end)`.
 struct Changed(
     Mutex<BTreeSet<usize>>,
     Mutex<Saved>,
@@ -500,17 +500,17 @@ struct Guards {
     /// with no question to the runtime (whose lock its page mappings hold
     /// for long).
     alias_of: BTreeMap<usize, Vec<usize>>,
-    /// `WINMAC_VETTED_PAGES=1`: pages found to be
+    /// `SVX_VETTED_PAGES=1`: pages found to be
     /// the runtime's GPU memory when they were last guarded, with the page
     /// their region was known to end before: guarded again after a write
     /// opened them, they are not asked about again. Forgotten when the
     /// runtime maps or unmaps them and when no tracker holds them any more.
     vetted: BTreeMap<usize, usize>,
-    /// mac (`WINMAC_HOT_OPEN`): pages left unguarded because the title
+    /// mac (`SVX_HOT_OPEN`): pages left unguarded because the title
     /// writes them at every take, with the takes since; every tracker
     /// holding one keeps it changed, so it is copied at each take.
     open: BTreeMap<usize, AtomicU32>,
-    /// mac (`WINMAC_WATCH_SUBPAGES`): guarded blocks with 4 KiB pages given
+    /// mac (`SVX_WATCH_SUBPAGES`): guarded blocks with 4 KiB pages given
     /// write access back because no tracker's bytes lie on them, a bit a
     /// page. A block is here only while it is in `protected`.
     exempt: BTreeMap<usize, u16>,
@@ -575,7 +575,7 @@ impl Guards {
 /// `split_many_views` `GUARDS.read()` pass completely when zero.
 static MANY_VIEW_PAGES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Detailed per-frame breakdown (only formatted when `WINMAC_METAL_STATS` is active):
+/// Detailed per-frame breakdown (only formatted when `SVX_METAL_STATS` is active):
 /// `[0]` stripe-lock wait us, `[1]` GUARDS wait us, `[2]` VP from `on_write`,
 /// `[3]` VP from `protect_ro_runs` (batch), `[4]` VP from `protect_ro_runs` (1-page fallback),
 /// `[5]` VP from `open_ranges`/`open_free`/`open_pages`, `[6]` read-ahead extra pages,
@@ -583,7 +583,7 @@ static MANY_VIEW_PAGES: std::sync::atomic::AtomicUsize = std::sync::atomic::Atom
 /// `[9]` global heap fault delta == -1, `[10]` global heap fault jump.
 static DIAG: [AtomicU64; 11] = [const { AtomicU64::new(0) }; 11];
 
-/// `take_many` sub-phase breakdown (timed only when `WINMAC_METAL_STATS` is on):
+/// `take_many` sub-phase breakdown (timed only when `SVX_METAL_STATS` is on):
 /// `[0..6]` = col/srt/rd/ask/prt/spl us, `[6]` = unknown pages asked, `[7]` = need_write pages,
 /// `[8]` = same-frame repeat heap faults, `[9]` = total heap faults,
 /// `[10]` = streak gap==1, `[11]` = streak gap 2..=4, `[12]` = streak gap>4/first.
@@ -594,7 +594,7 @@ static LAST_HEAP_PAGE: std::sync::atomic::AtomicUsize = std::sync::atomic::Atomi
 /// Lock-free table of pages (and their aliases) that recently suffered a CPU
 /// write fault in `on_write`, encoding `(((frame as u32) + 1) << 32) | (page & 0xFFFF_FFFF)`.
 /// Fixed and never allocated so the fault handler can record faults without
-/// allocating, letting `WINMAC_HOT_OPEN` promote genuinely CPU-faulting pages
+/// allocating, letting `SVX_HOT_OPEN` promote genuinely CPU-faulting pages
 /// (including aliased staging/texture pairs) while leaving DirectStorage-only
 /// streaming pages guarded.
 static FAULTED_PAGES: [AtomicU64; 1 << 15] = [const { AtomicU64::new(0) }; 1 << 15];
@@ -645,7 +645,7 @@ fn forget_faulted(first: usize, last: usize) {
 
 /// A reader-writer
 /// lock, taken shared by lookups that change nothing where
-/// `WINMAC_NMT_COPIES` asks for it ([`guards_read`]); everything else, and
+/// `SVX_NMT_COPIES` asks for it ([`guards_read`]); everything else, and
 /// everything without the switch, takes it for writing ([`guards`]).
 static GUARDS: std::sync::RwLock<Guards> = std::sync::RwLock::new(Guards {
     protected: PageBits::new(),
@@ -668,10 +668,10 @@ static GUARDS: std::sync::RwLock<Guards> = std::sync::RwLock::new(Guards {
 static TIMES: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
 
 /// Whether pages guarded before are guarded again without asking what memory
-/// they are (`WINMAC_VETTED_PAGES=1`; off by default).
+/// they are (`SVX_VETTED_PAGES=1`; off by default).
 fn vetted_pages() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_VETTED_PAGES"))
+    *ON.get_or_init(|| crate::switch::on("SVX_VETTED_PAGES"))
 }
 
 /// mac: since the last frame line, the exceptions the write-fault handler
@@ -702,7 +702,7 @@ fn timed_protect(f: impl FnOnce() -> bool) -> bool {
     done
 }
 
-/// `WINMAC_OPENED_FAULTS=1` (off by default):
+/// `SVX_OPENED_FAULTS=1` (off by default):
 /// blocks a title write fault opened that nothing has guarded since, by a
 /// slot their number picks (0: none). Set under the guard lock by the fault
 /// that opened the block, after every tracker holding it was marked;
@@ -713,10 +713,10 @@ fn timed_protect(f: impl FnOnce() -> bool) -> bool {
 /// the lock, as before. Fixed and never allocated: the handler writes it.
 static OPENED_BLOCKS: [AtomicU64; 1 << 12] = [const { AtomicU64::new(0) }; 1 << 12];
 
-/// Whether faults on blocks found open skip the lock (`WINMAC_OPENED_FAULTS`).
+/// Whether faults on blocks found open skip the lock (`SVX_OPENED_FAULTS`).
 fn opened_faults() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_OPENED_FAULTS"))
+    *ON.get_or_init(|| crate::switch::on("SVX_OPENED_FAULTS"))
 }
 
 fn opened_slot(page: usize) -> &'static AtomicU64 {
@@ -752,7 +752,7 @@ thread_local! {
     static FOUND_OPEN: std::cell::Cell<(usize, u8)> = const { std::cell::Cell::new((0, 0)) };
     /// The block after the last this thread's write
     /// fault opened, and how many faults in a row landed right there: a
-    /// thread writing through memory in order (`WINMAC_WATCH_READ_AHEAD`).
+    /// thread writing through memory in order (`SVX_WATCH_READ_AHEAD`).
     static LAST_FAULT: std::cell::Cell<(usize, u8)> = const { std::cell::Cell::new((0, 0)) };
 }
 
@@ -763,15 +763,15 @@ pub(crate) fn frame_line(frames: f64) -> String {
         TIMES.each_ref().map(|t| t.swap(0, Ordering::Relaxed) as f64 / frames.max(1.0));
     let [opened, writable, foreign, other, found] =
         FAULTS.each_ref().map(|t| t.swap(0, Ordering::Relaxed) as f64 / frames.max(1.0));
-    // The stripes' counts (`WINMAC_WATCH_STRIPES`).
+    // The stripes' counts (`SVX_WATCH_STRIPES`).
     let striped = if stripes() {
         let d = DIAG.each_ref().map(|t| t.swap(0, Ordering::Relaxed) as f64 / frames.max(1.0));
         for t in &TM_DIAG {
             t.store(0, Ordering::Relaxed);
         }
         format!(
-            "; stripes (WINMAC_WATCH_STRIPES): {:.1} ms of the waits for a stripe's lock, protection calls {:.0} in faults, \
-             {:.0} guarding runs and {:.0} single blocks, {:.0} opening; {:.0} blocks opened ahead (WINMAC_WATCH_READ_AHEAD)",
+            "; stripes (SVX_WATCH_STRIPES): {:.1} ms of the waits for a stripe's lock, protection calls {:.0} in faults, \
+             {:.0} guarding runs and {:.0} single blocks, {:.0} opening; {:.0} blocks opened ahead (SVX_WATCH_READ_AHEAD)",
             d[0] / 1e3,
             d[2],
             d[3],
@@ -783,9 +783,9 @@ pub(crate) fn frame_line(frames: f64) -> String {
         String::new()
     };
     format!(
-        "; guard lock waits {:.1} ms ({:.1} ms of it in write faults), protection calls {:.1} ms ({calls:.0}), {vetted:.0} pages guarded again unasked (WINMAC_VETTED_PAGES); \
+        "; guard lock waits {:.1} ms ({:.1} ms of it in write faults), protection calls {:.1} ms ({calls:.0}), {vetted:.0} pages guarded again unasked (SVX_VETTED_PAGES); \
          exceptions {:.0}: write faults {opened:.0} opened a guarded block, {writable:.0} found it writable, \
-         {foreign:.0} not ours, {found:.0} found it open (no lock, WINMAC_OPENED_FAULTS), {other:.0} others{}{striped}",
+         {foreign:.0} not ours, {found:.0} found it open (no lock, SVX_OPENED_FAULTS), {other:.0} others{}{striped}",
         (faults + others) / 1e3,
         faults / 1e3,
         protect / 1e3,
@@ -852,7 +852,7 @@ struct Held {
 
 /// All threads' contended waits for the guard lock since the start, in
 /// microseconds: never reset, for a long frame's line (`crate::metal`,
-/// `WINMAC_METAL_HITCH_MS`) to take the difference of.
+/// `SVX_METAL_HITCH_MS`) to take the difference of.
 static GUARD_WAITED_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// [`GUARD_WAITED_US`].
@@ -932,7 +932,7 @@ impl Drop for Shared {
 }
 
 /// The guard lock held for a lookup: shared, or for writing without
-/// `WINMAC_NMT_COPIES=locks` (as before).
+/// `SVX_NMT_COPIES=locks` (as before).
 enum Look {
     Shared(Shared),
     Sole(Held),
@@ -950,7 +950,7 @@ impl std::ops::Deref for Look {
 
 /// The
 /// guard lock for a lookup that changes nothing in it, shared with other
-/// lookups where `WINMAC_NMT_COPIES` asks for it (`crate::nmt_copies::
+/// lookups where `SVX_NMT_COPIES` asks for it (`crate::nmt_copies::
 /// locks`), else taken for writing as before. The trackers' own sets have
 /// their own locks, which are taken after this one either way.
 ///
@@ -1081,7 +1081,7 @@ pub(crate) fn track_copy(start: usize, len: usize, views: bool) -> Option<Tracke
 }
 
 /// mac: [`track`] for a shader-visible descriptor heap in title memory, the
-/// same but for its kind (counted, `WINMAC_NMT_PAGES`).
+/// same but for its kind (counted, `SVX_NMT_PAGES`).
 pub(crate) fn track_heap(start: usize, len: usize, views: bool) -> Option<Tracked> {
     track_as(start, len, views, crate::nmt_pages::Kind::Heap)
 }
@@ -1164,7 +1164,7 @@ fn track_as_many(reqs: &[(usize, usize, bool)], kind: crate::nmt_pages::Kind) ->
         close(&mut g, a);
     }
     // mac: 4 KiB pages left open in guarded blocks that these trackers'
-    // bytes lie on are guarded again (`WINMAC_WATCH_SUBPAGES`).
+    // bytes lie on are guarded again (`SVX_WATCH_SUBPAGES`).
     let mut subs: Vec<(usize, u16)> = Vec::new();
     if !g.exempt.is_empty() {
         for (start, end, pages, _, _) in prepared.iter().flatten() {
@@ -1231,7 +1231,7 @@ fn track_as(start: usize, len: usize, views: bool, kind: crate::nmt_pages::Kind)
         g.holders.entry(page).or_default().push(changed.clone());
     }
     // mac: 4 KiB pages left open in guarded blocks that this tracker's bytes
-    // lie on are guarded again (`WINMAC_WATCH_SUBPAGES`).
+    // lie on are guarded again (`SVX_WATCH_SUBPAGES`).
     let mut subs: Vec<(usize, u16)> = Vec::new();
     if !g.exempt.is_empty() {
         for &page in &pages {
@@ -1245,7 +1245,7 @@ fn track_as(start: usize, len: usize, views: bool, kind: crate::nmt_pages::Kind)
             }
         }
     }
-    // `WINMAC_HOT_OPEN`: a page left open that
+    // `SVX_HOT_OPEN`: a page left open that
     // shows what this tracker's pages show is guarded again; so
     // is one a descriptor heap's tracker or more than 64 now hold.
     if OPEN_PAGES.load(Ordering::Relaxed) > 0 {
@@ -1279,10 +1279,10 @@ fn track_as(start: usize, len: usize, views: bool, kind: crate::nmt_pages::Kind)
 }
 
 /// Whether `protect_noting` asks about runs of pages at once
-/// (`WINMAC_WATCH_RUNS=1`, off by default).
+/// (`SVX_WATCH_RUNS=1`, off by default).
 fn watch_runs() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_WATCH_RUNS"))
+    *ON.get_or_init(|| crate::switch::on("SVX_WATCH_RUNS"))
 }
 
 /// Whether all of `[at, at + len)` lies in one write-watched pool (one
@@ -1487,7 +1487,7 @@ impl Drop for Tracked {
                 OPEN_PAGES.fetch_sub(1, Ordering::Relaxed);
             }
         }
-        // `WINMAC_WATCH_BATCHES`: neighbours get
+        // `SVX_WATCH_BATCHES`: neighbours get
         // write access back in one protection call.
         if batches() {
             open_free_pages(&mut g, &free);
@@ -1505,7 +1505,7 @@ impl Drop for Tracked {
     }
 }
 
-/// mac: `WINMAC_HOT_OPEN=<k>` (off unless set; `k` from 2 to 64): a page a
+/// mac: `SVX_HOT_OPEN=<k>` (off unless set; `k` from 2 to 64): a page a
 /// tracker found changed at `k` takes in a row (the title writes it every
 /// time) is left unguarded at the take, and every tracker holding it keeps
 /// it changed: copied at each take, with no protection call and no write
@@ -1523,18 +1523,18 @@ fn hot_open() -> Option<u32> {
     }
     static K: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
     *K.get_or_init(|| {
-        let k = hot_open_rule(std::env::var("WINMAC_HOT_OPEN").ok().as_deref());
+        let k = hot_open_rule(std::env::var("SVX_HOT_OPEN").ok().as_deref());
         if let Some(k) = k {
             tracing::info!(
                 k,
-                "WINMAC_HOT_OPEN: pages found changed at k takes in a row are left unguarded and copied at each take"
+                "SVX_HOT_OPEN: pages found changed at k takes in a row are left unguarded and copied at each take"
             );
         }
         k
     })
 }
 
-/// `WINMAC_HOT_OPEN`'s rule: a streak from 2 to 64, else off.
+/// `SVX_HOT_OPEN`'s rule: a streak from 2 to 64, else off.
 fn hot_open_rule(value: Option<&str>) -> Option<u32> {
     value?.trim().parse().ok().filter(|k| (2..=64).contains(k))
 }
@@ -1714,7 +1714,7 @@ fn close(g: &mut Guards, page: usize) {
     }
 }
 
-/// The frame line's part for `WINMAC_HOT_OPEN` (`frames` since the last
+/// The frame line's part for `SVX_HOT_OPEN` (`frames` since the last
 /// one), empty without it.
 fn open_line(frames: f64) -> String {
     if hot_open().is_none() {
@@ -1722,12 +1722,12 @@ fn open_line(frames: f64) -> String {
     }
     let [opened, closed, takes] = OPEN_COUNTS.each_ref().map(|c| c.swap(0, Ordering::Relaxed) as f64 / frames.max(1.0));
     format!(
-        "; hot pages left open (WINMAC_HOT_OPEN): {} now, {opened:.0} opened, {closed:.0} guarded again, {takes:.0} takes of open pages a frame",
+        "; hot pages left open (SVX_HOT_OPEN): {} now, {opened:.0} opened, {closed:.0} guarded again, {takes:.0} takes of open pages a frame",
         OPEN_PAGES.load(Ordering::Relaxed)
     )
 }
 
-/// mac: `WINMAC_WATCH_SUBPAGES=1` (off by default). A tracker's bytes
+/// mac: `SVX_WATCH_SUBPAGES=1` (off by default). A tracker's bytes
 /// seldom fill the 64 KiB blocks they lie in, and the title keeps objects
 /// of its own beside them (flags, reference counts): in the game some 250
 /// writes a frame stopped on blocks guarded for a texture's bytes at
@@ -1748,10 +1748,10 @@ fn subpages() -> bool {
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_WATCH_SUBPAGES");
+        let on = crate::switch::on("SVX_WATCH_SUBPAGES");
         if on {
             tracing::info!(
-                "WINMAC_WATCH_SUBPAGES=1: a write to a 4 KiB page of a guarded block that no tracker's bytes lie on opens that page alone"
+                "SVX_WATCH_SUBPAGES=1: a write to a 4 KiB page of a guarded block that no tracker's bytes lie on opens that page alone"
             );
         }
         on
@@ -1848,7 +1848,7 @@ fn guard_subs(g: &mut Guards, block: usize, mask: u16) {
     }
 }
 
-/// mac: the line of `WINMAC_WATCH_SUBPAGES` for the last `frames` frames;
+/// mac: the line of `SVX_WATCH_SUBPAGES` for the last `frames` frames;
 /// `None` without the switch.
 pub(crate) fn subpages_line(frames: f64) -> Option<String> {
     if !subpages() {
@@ -1857,7 +1857,7 @@ pub(crate) fn subpages_line(frames: f64) -> Option<String> {
     let [opened, again] = SUB_COUNTS.each_ref().map(|c| c.swap(0, Ordering::Relaxed) as f64 / frames.max(1.0));
     let now = guards_read().exempt.len();
     Some(format!(
-        "guarded blocks' pages (WINMAC_WATCH_SUBPAGES): {opened:.1} write faults a frame opened one 4 KiB page no tracker's bytes lie on, \
+        "guarded blocks' pages (SVX_WATCH_SUBPAGES): {opened:.1} write faults a frame opened one 4 KiB page no tracker's bytes lie on, \
          {again:.1} such pages a frame guarded again for a new tracker or address; {now} guarded blocks have such pages now"
     ))
 }
@@ -1900,44 +1900,44 @@ fn open_run(g: &mut Guards, first: usize, last: usize) {
     crate::copystat::add(crate::copystat::C::OpenPages, (last - first) as u64);
 }
 
-/// `WINMAC_WATCH_TAKE_MANY=1` (off unless set). The
+/// `SVX_WATCH_TAKE_MANY=1` (off unless set). The
 /// textures a frame looks at are taken together ([`Tracked::take_many`]): the
 /// pages all of them changed are guarded in holds of the guard lock of 128
 /// pages at most, a page several textures lie on once and neighbours in one
 /// protection call, where each texture took the lock for itself
-/// (`metal::texture::refresh_viewed`). With `WINMAC_NMT_COPIES=locks` what
+/// (`metal::texture::refresh_viewed`). With `SVX_NMT_COPIES=locks` what
 /// Windows says of the pages not guarded yet is asked before the lock is
 /// taken for writing, and a hold whose pages are all guarded takes it shared.
 pub(crate) fn takes_together() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_WATCH_TAKE_MANY");
+        let on = crate::switch::on("SVX_WATCH_TAKE_MANY");
         if on {
-            tracing::info!("WINMAC_WATCH_TAKE_MANY=1: the textures a frame looks at are taken in shared holds of the guard lock");
+            tracing::info!("SVX_WATCH_TAKE_MANY=1: the textures a frame looks at are taken in shared holds of the guard lock");
         }
         on
     })
 }
 
-/// `WINMAC_WATCH_STRIPES`: whether the trackers of
+/// `SVX_WATCH_STRIPES`: whether the trackers of
 /// textures seen for the first time are made together ([`track_many`]).
 pub(crate) fn tracks_together() -> bool {
     stripes()
 }
 
-/// `WINMAC_WATCH_BATCHES=1` (off unless set). More
+/// `SVX_WATCH_BATCHES=1` (off unless set). More
 /// of the guard lock's work in batches: the textures bound in the middle of
 /// a frame are taken together too (`metal::texture::refresh_untried`, as
-/// `WINMAC_WATCH_TAKE_MANY` does for a frame's), with holds of 32 pages at
+/// `SVX_WATCH_TAKE_MANY` does for a frame's), with holds of 32 pages at
 /// most; the trackers of textures no longer looked at are let go in one hold
 /// ([`Tracked::drop_many`]); and the pages a tracker's end frees get write
 /// access back in runs, one protection call for neighbours.
 pub(crate) fn batches() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_WATCH_BATCHES");
+        let on = crate::switch::on("SVX_WATCH_BATCHES");
         if on {
-            tracing::info!("WINMAC_WATCH_BATCHES=1: trackers are let go in one hold of the guard lock and freed pages opened in runs");
+            tracing::info!("SVX_WATCH_BATCHES=1: trackers are let go in one hold of the guard lock and freed pages opened in runs");
         }
         on
     })
@@ -1976,7 +1976,7 @@ fn split_runs(pages: &[usize], from: usize, to: usize, unmapped: &[usize]) -> (R
     (copy, zero)
 }
 
-/// mac (`WINMAC_NMT_COPIES=count`): of the pages a take guarded (page
+/// mac (`SVX_NMT_COPIES=count`): of the pages a take guarded (page
 /// numbers, in order), those in aliased memory, counted by runs of
 /// consecutive pages (asked outside the guard lock: the aliased copies'
 /// registry has a lock of its own).
@@ -1998,13 +1998,13 @@ fn count_aliased(taken: &[usize]) {
     }
 }
 
-/// mac (`WINMAC_NMT_PAGES`): of `pages` (page numbers, in order), how many
+/// mac (`SVX_NMT_PAGES`): of `pages` (page numbers, in order), how many
 /// are in zero-copy memory ([`zero_copy_pages`]).
 fn aliased_pages(pages: &[usize]) -> u64 {
     zero_copy_pages(pages).len() as u64
 }
 
-/// mac (`WINMAC_NMT_PAGES`): those of `pages` (page numbers, in order) in
+/// mac (`SVX_NMT_PAGES`): those of `pages` (page numbers, in order) in
 /// zero-copy memory, in order, asked by runs of consecutive pages outside
 /// the guard lock (the aliased copies' registry has a lock of its own).
 fn zero_copy_pages(pages: &[usize]) -> Vec<usize> {
@@ -2026,7 +2026,7 @@ fn zero_copy_pages(pages: &[usize]) -> Vec<usize> {
     out
 }
 
-/// mac (`WINMAC_NMT_PAGES`): a write fault opened the guarded page `page`
+/// mac (`SVX_NMT_PAGES`): a write fault opened the guarded page `page`
 /// (under the guard lock): counted by the kinds of tracker holding it at
 /// that address, whether it is zero-copy memory (asked without waiting: the
 /// handler never waits for another lock) and whether it is shown at more
@@ -2041,7 +2041,7 @@ fn count_fault(g: &Guards, page: usize) {
     crate::nmt_pages::faulted(kinds, aliased, many);
 }
 
-/// mac (`WINMAC_NMT_PAGES`'s line): pages guarded now and pages held by a
+/// mac (`SVX_NMT_PAGES`'s line): pages guarded now and pages held by a
 /// tracker, if the guard lock is free (never waited for).
 pub(crate) fn guarded_now() -> crate::nmt_pages::Now {
     let g = GUARDS.try_read().ok()?;
@@ -2096,9 +2096,9 @@ impl Tracked {
             drop(waited);
             changed.range(from / PAGE..to.div_ceil(PAGE)).copied().collect()
         };
-        // mac: `WINMAC_HOT_PAGES` (one load without it).
+        // mac: `SVX_HOT_PAGES` (one load without it).
         crate::hot_pages::taken(from / PAGE, to.div_ceil(PAGE), &pages);
-        // mac: `WINMAC_HOT_OPEN`: the pages this tracker found changed at
+        // mac: `SVX_HOT_OPEN`: the pages this tracker found changed at
         // its last `k` takes and this one.
         // (never a descriptor heap's).
         let hot = if self.changed.5 == crate::nmt_pages::Kind::Heap {
@@ -2114,13 +2114,13 @@ impl Tracked {
             .copied()
             .filter(|&p| (p * PAGE).max(self.start) >= from && ((p + 1) * PAGE).min(self.end) <= to)
             .collect();
-        // `WINMAC_NMT_PAGES=copies`: a host copy's pages
+        // `SVX_NMT_PAGES=copies`: a host copy's pages
         // in zero-copy memory that shaders may not write stay changed,
         // unguarded, and are copied at every take.
         if self.changed.3 && crate::nmt_pages::copies() {
             self.keep_zero_copy_open(&mut whole);
         }
-        // `WINMAC_NMT_COPIES=locks`: taken with the guard
+        // `SVX_NMT_COPIES=locks`: taken with the guard
         // lock shared if nothing is to be guarded (all pages already guarded
         // or hot-open), else what Windows says of the pages to guard, asked
         // before the lock is taken for writing.
@@ -2137,7 +2137,7 @@ impl Tracked {
         // between marks them changed again; the copy, made after, has it.
         #[cfg(feature = "diagnostics")]
         let waited = Timed(std::time::Instant::now(), crate::copystat::C::GuardWaitUs);
-        // mac: counted, and with `WINMAC_NMT_COPIES` timed (`crate::nmt_copies`).
+        // mac: counted, and with `SVX_NMT_COPIES` timed (`crate::nmt_copies`).
         let counting = crate::nmt_copies::counting();
         crate::nmt_copies::add(crate::nmt_copies::C::WriteTakes, 1);
         let asked_at = counting.then(std::time::Instant::now);
@@ -2147,14 +2147,14 @@ impl Tracked {
             std::time::Instant::now()
         });
         // (Before this tracker's own lock: the armed check takes its
-        // saved bytes' lock.) `WINMAC_NMT_PAGES=views`: pages shown at many
+        // saved bytes' lock.) `SVX_NMT_PAGES=views`: pages shown at many
         // addresses stay changed, unguarded, and so do their other mappings.
         if crate::nmt_pages::views() {
             let (rest, kept) = self.split_many_views(&g, &whole);
             whole = rest;
             crate::nmt_pages::add(crate::nmt_pages::C::KeptViews, kept);
         }
-        // mac: `WINMAC_HOT_OPEN`: pages kept open stay changed, unguarded
+        // mac: `SVX_HOT_OPEN`: pages kept open stay changed, unguarded
         // (run before `aliases` / `guard_aliases` so open pages and their
         // aliases are never guarded and immediately faulted again).
         let opening = if hot_k.is_some() { keep_open(&mut g, &mut whole, &hot) } else { Vec::new() };
@@ -2170,7 +2170,7 @@ impl Tracked {
         whole.retain(|p| !unguarded.contains(p));
         let mut unmapped = Vec::new();
         // mac: the pages not guarded yet, for the count of those this take
-        // guards (`WINMAC_NMT_PAGES`).
+        // guards (`SVX_NMT_PAGES`).
         let pages_counting = crate::nmt_pages::counting();
         let open_before: Vec<usize> =
             if pages_counting { whole.iter().copied().filter(|p| !g.protected.contains(p)).collect() } else { Vec::new() };
@@ -2199,7 +2199,7 @@ impl Tracked {
         split_runs(&pages, from, to, &unmapped)
     }
 
-    /// mac (`WINMAC_PREP_FLUSH`, `crate::prep_cut`): [`Tracked::take_split`]
+    /// mac (`SVX_PREP_FLUSH`, `crate::prep_cut`): [`Tracked::take_split`]
     /// of many ranges of many trackers at once (`reqs`: tracker, from, to),
     /// in that order: the whole pages all of them take are guarded in one
     /// hold of the guard lock (every `HOLD_PAGES` pages at most), joined
@@ -2210,7 +2210,7 @@ impl Tracked {
     /// the lock: a write in between faults and marks them again, as one
     /// between a take and its copy always did.
     ///
-    /// `WINMAC_NMT_PAGES=copies|views` leave pages
+    /// `SVX_NMT_PAGES=copies|views` leave pages
     /// unguarded per request as in [`Tracked::take_split`] (the takes were
     /// not made together while either was set); its `count` line does not
     /// count the pages guarded here.
@@ -2220,8 +2220,8 @@ impl Tracked {
         }
         // Pages guarded in one hold at most: a title thread's write fault
         // waits for the hold (128 with the takes it
-        // sends here, `WINMAC_WATCH_TAKE_MANY`; 32 with
-        // `WINMAC_WATCH_BATCHES`).
+        // sends here, `SVX_WATCH_TAKE_MANY`; 32 with
+        // `SVX_WATCH_BATCHES`).
         let hold_pages: usize = if batches() {
             32
         } else if takes_together() {
@@ -2257,14 +2257,14 @@ impl Tracked {
                 .copied()
                 .filter(|&p| (p * PAGE).max(t.start) >= from && ((p + 1) * PAGE).min(t.end) <= to)
                 .collect();
-            // `WINMAC_NMT_PAGES`, as in `take_split`: pages left unguarded
+            // `SVX_NMT_PAGES`, as in `take_split`: pages left unguarded
             // for this tracker stay in its changed set and are copied again.
             if t.changed.3 && crate::nmt_pages::copies() {
                 t.keep_zero_copy_open(&mut whole);
             }
             asked.push((from, to, pages, whole, hot));
         }
-        // `WINMAC_NMT_PAGES=views` is looked up
+        // `SVX_NMT_PAGES=views` is looked up
         // under one shared hold of the guard lock for all the requests.
         if crate::nmt_pages::views() && asked.iter().any(|a| !a.3.is_empty()) {
             let g = guards_read();
@@ -2417,7 +2417,7 @@ impl Tracked {
     }
 
     /// Untracked or in-place blocks stay dirty
-    /// (`WINMAC_NMT_PAGES=copies`): of the whole pages `whole` (sorted) a
+    /// (`SVX_NMT_PAGES=copies`): of the whole pages `whole` (sorted) a
     /// host copy's take is about to guard, those in zero-copy memory are
     /// taken out: they stay in the changed set, so this take and every one
     /// after copies them, and no guard is set for this copy's sake (another
@@ -2433,7 +2433,7 @@ impl Tracked {
     /// title's bytes of a page found changed with nothing saved, so a page
     /// left open there would lose the shaders' writes; armed before the
     /// submission's take, such a page is guarded at it, as before
-    /// (`WINMAC_HOT_OPEN` keeps the same rule).
+    /// (`SVX_HOT_OPEN` keeps the same rule).
     fn keep_zero_copy_open(&self, whole: &mut Vec<usize>) {
         let zero_copy = zero_copy_pages(whole);
         if zero_copy.is_empty() {
@@ -2454,7 +2454,7 @@ impl Tracked {
     }
 
     /// A block shown at more than 64 addresses is not guarded
-    /// (`WINMAC_NMT_PAGES=views`): of the whole pages `whole` (sorted) a
+    /// (`SVX_NMT_PAGES=views`): of the whole pages `whole` (sorted) a
     /// take is about to guard, those shown at more than `MANY_VIEWS`
     /// addresses (the runtime's links, under the guard lock `g`) are taken
     /// out, with how many: they stay changed, so this take and every one
@@ -2499,7 +2499,7 @@ impl Tracked {
     /// held: under it every fault and every other take waited for those
     /// questions. Their answers change only when the runtime maps or unmaps
     /// the memory, which marks the pages changed again (as for
-    /// `WINMAC_VETTED_PAGES`).
+    /// `SVX_VETTED_PAGES`).
     ///
     /// Ours: no blocks opened by a fault under the lock may wait to be
     /// marked ([`OPENED`]): the next writer marks them, and until then a
@@ -2514,7 +2514,7 @@ impl Tracked {
         let vetted = vetted_pages();
         let mut unknown: Vec<usize> = {
             let g = guards_read();
-            // `WINMAC_NMT_PAGES=views`: pages shown at
+            // `SVX_NMT_PAGES=views`: pages shown at
             // many addresses stay changed, unguarded.
             let kept;
             let whole_owned;
@@ -2617,7 +2617,7 @@ impl Tracked {
 
     /// Whether no page of `[from, to)` is in the
     /// changed set, so that [`Tracked::take`] of the range would find
-    /// nothing (`WINMAC_SYNC_EPOCH`, `crate::shadow::Shadow::synced`). A
+    /// nothing (`SVX_SYNC_EPOCH`, `crate::shadow::Shadow::synced`). A
     /// page leaves the set only as a take guards it (or finds nothing
     /// mapped) or [`Tracked::taken`] guards it after a copy-back, and comes
     /// back at a fault, a [`writing`] (at its start and its end), a remap, a
@@ -2653,7 +2653,7 @@ impl Tracked {
     /// first ([`Tracked::saved`]).
     pub(crate) fn arm(&self, from: usize, to: usize) {
         let (from, to) = (from.max(self.start), to.min(self.end));
-        // mac: pages shaders may write are guarded again (`WINMAC_HOT_OPEN`).
+        // mac: pages shaders may write are guarded again (`SVX_HOT_OPEN`).
         if from < to && OPEN_PAGES.load(Ordering::Relaxed) > 0 {
             let mut g = guards();
             let (p0, p1) = (from / PAGE, to.div_ceil(PAGE));
@@ -2685,7 +2685,7 @@ impl Tracked {
         }
     }
 
-    /// mac (`WINMAC_RELAY_DECLARE_ALL`): whether page `page` (a page
+    /// mac (`SVX_RELAY_DECLARE_ALL`): whether page `page` (a page
     /// number) has bytes saved ([`Tracked::saved`] without taking them).
     pub(crate) fn has_saved(&self, page: usize) -> bool {
         self.changed.1.lock().unwrap_or_else(|e| e.into_inner()).bytes.contains_key(&page)
@@ -2744,7 +2744,7 @@ fn protect_noting(g: &mut Guards, pages: &[usize], unmapped_pages: &mut Vec<usiz
 
 /// [`protect_noting`], with `asked` (sorted by page): what Windows said of
 /// some of the pages before the lock was taken
-/// (`WINMAC_NMT_COPIES=locks`, [`Tracked::take_guarded`]), not asked again.
+/// (`SVX_NMT_COPIES=locks`, [`Tracked::take_guarded`]), not asked again.
 fn protect_asked(
     g: &mut Guards,
     pages: &[usize],
@@ -2798,10 +2798,10 @@ fn protect_asked(
     // Asking costs up to three calls into Wine per
     // page of a physical-page view (one view a page) under this lock, which
     // The title's write faults wait for; what the answer depends on changes
-    // only when the runtime maps or unmaps the memory (`WINMAC_VETTED_PAGES`).
+    // only when the runtime maps or unmaps the memory (`SVX_VETTED_PAGES`).
     let vetted = vetted_pages();
     // Where the run of consecutive pages each page starts ends: a pool is
-    // asked about once for the run (`WINMAC_WATCH_RUNS`).
+    // asked about once for the run (`SVX_WATCH_RUNS`).
     let mut run_ends = vec![0; pages.len()];
     for i in (0..pages.len()).rev() {
         run_ends[i] = match pages.get(i + 1) {
@@ -2902,7 +2902,7 @@ impl RuntimeRegions {
             return Some(b);
         }
         // mac: one lookup for the whole run when one pool holds all of it
-        // (`WINMAC_WATCH_RUNS=1`): the profile of 27 November counted 9.7 ms
+        // (`SVX_WATCH_RUNS=1`): the profile of 27 November counted 9.7 ms
         // a frame of `NtGetWriteWatch`, 94 % of it here, page by page, under
         // the guard lock. The range question answers as the page ones do
         // (`runtime_pages` asks it so).
@@ -2992,7 +2992,7 @@ fn mark_changed(g: &mut Guards, first: usize, last: usize, save: bool) {
                 set_dirty(c.2, true);
                 set.insert(page)
             };
-            // mac: by what and the kind of memory (`WINMAC_MEMORY_KINDS`).
+            // mac: by what and the kind of memory (`SVX_MEMORY_KINDS`).
             if first_write {
                 crate::memory_kinds::marked(page * PAGE);
             }
@@ -3015,7 +3015,7 @@ fn mark_changed(g: &mut Guards, first: usize, last: usize, save: bool) {
 /// writes we make, a landing's copy-back and tells, remaps).
 static TEXTURE_MARKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// mac (E2c of flights, `WINMAC_FLIGHTS_WITH=alias,uploads2`):
+/// mac (E2c of flights, `SVX_FLIGHTS_WITH=alias,uploads2`):
 /// [`TEXTURE_MARKS`] now. Read at an upload check and again once the
 /// submission left is finished: the same count means no texture's tracker
 /// was marked in between, so none of the check's textures was told of a
@@ -3083,9 +3083,9 @@ pub fn writing(at: usize, len: usize) -> Writing {
     Writing { first, last }
 }
 
-/// mac (`WINMAC_LANDER=verify`'s detail lines, `crate::host::lander`): what
+/// mac (`SVX_LANDER=verify`'s detail lines, `crate::host::lander`): what
 /// the guards hold of page `page` (a page number): read-only, a write the
-/// guards do not see under way, left open (`WINMAC_HOT_OPEN`), the trackers
+/// guards do not see under way, left open (`SVX_HOT_OPEN`), the trackers
 /// holding it, the pages known to show the same memory.
 pub(crate) fn page_state(page: usize) -> (bool, bool, bool, usize, usize) {
     let g = guards_read();
@@ -3141,7 +3141,7 @@ pub fn title_memory_remapped(at: usize, len: usize) {
     }
     // What it showed is not what it shows now: its links go, both ways.
     let stale: Vec<usize> = g.alias_of.range(first..last).map(|(&p, _)| p).collect();
-    // mac: under the guard lock, as [`LINKS_MADE`] (`WINMAC_FLIGHTS_FOOTPRINT`).
+    // mac: under the guard lock, as [`LINKS_MADE`] (`SVX_FLIGHTS_FOOTPRINT`).
     if !stale.is_empty() {
         LINKS_GONE.fetch_add(1, std::sync::atomic::Ordering::Release);
     }
@@ -3297,7 +3297,7 @@ pub(crate) fn notify_written(at: usize, len: usize) -> usize {
     // mac: what is final there stops being so (`crate::finals`).
     crate::finals::written(at, len, crate::finals::Ended::GpuWrote);
     let (first, last) = (at / PAGE, at.saturating_add(len).div_ceil(PAGE));
-    // `WINMAC_NMT_COPIES=locks`: nothing held there is
+    // `SVX_NMT_COPIES=locks`: nothing held there is
     // found with the lock shared; held is marked with it held for writing.
     let held = |g: &Guards| {
         g.holders.range(first..last).next().is_some() || g.alias_of.range(first..last).next().is_some()
@@ -3364,14 +3364,14 @@ pub fn title_memory_aliased(at: usize, others: &[usize]) {
     }
     let mut g = guards();
     let page = at / PAGE;
-    // mac: a page shown twice is guarded again (`WINMAC_HOT_OPEN`).
+    // mac: a page shown twice is guarded again (`SVX_HOT_OPEN`).
     for p in std::iter::once(page).chain(others.iter().map(|&o| o / PAGE)) {
         if g.open.contains_key(&p) {
             close(&mut g, p);
         }
     }
     // mac: what a block's 4 KiB pages hold is asked again once another
-    // address shows it (`WINMAC_WATCH_SUBPAGES`).
+    // address shows it (`SVX_WATCH_SUBPAGES`).
     if !g.exempt.is_empty() {
         for p in std::iter::once(page).chain(others.iter().map(|&o| o / PAGE)) {
             guard_subs(&mut g, p, u16::MAX);
@@ -3399,7 +3399,7 @@ pub fn title_memory_aliased(at: usize, others: &[usize]) {
 
 /// [`title_memory_aliased`] for every page of a
 /// view the runtime mapped (`items`: an address and the addresses that show
-/// its page already). With `WINMAC_WATCH_STRIPES` all are linked in one
+/// its page already). With `SVX_WATCH_STRIPES` all are linked in one
 /// hold of the guard lock and the new addresses guarded by stripe; without
 /// it, one after the other as before.
 pub fn title_memory_aliased_many(items: &[(usize, Vec<usize>)]) {
@@ -3418,7 +3418,7 @@ pub fn title_memory_aliased_many(items: &[(usize, Vec<usize>)]) {
 
 /// Writes the guards do not see were made to the
 /// 64 KiB blocks at `addresses` (DirectStorage's, through views of its own).
-/// With `WINMAC_WATCH_STRIPES` the blocks are joined into runs, marked in
+/// With `SVX_WATCH_STRIPES` the blocks are joined into runs, marked in
 /// one hold of the guard lock and opened by stripe; without it each is a
 /// [`writing`] that ends at once, as before.
 pub fn title_memory_written_pages(addresses: &[usize]) {
@@ -3457,7 +3457,7 @@ pub(crate) fn links_made() -> u64 {
 
 /// mac: remappings that took links away so far ([`title_memory_remapped`]):
 /// with [`LINKS_MADE`], what [`shown_elsewhere`] finds is the same while
-/// neither has moved (`WINMAC_FLIGHTS_FOOTPRINT=fast` keeps it).
+/// neither has moved (`SVX_FLIGHTS_FOOTPRINT=fast` keeps it).
 static LINKS_GONE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// mac: [`LINKS_GONE`] now (read as [`links_made`]).
@@ -3492,13 +3492,13 @@ fn install() {
     };
     unsafe extern "system" fn on_write(info: *mut EXCEPTION_POINTERS) -> i32 {
         // mac: the sampler leaves a thread alone while it takes exceptions
-        // (`crate::profile::excepted`; one load without `WINMAC_PROFILE`).
+        // (`crate::profile::excepted`; one load without `SVX_PROFILE`).
         crate::profile::excepted();
         // SAFETY: the system passes the exception being dispatched.
         let r = unsafe { &*(*info).ExceptionRecord };
         const WRITE: usize = 1;
         // mac: by kind and by the instruction that took it
-        // (`WINMAC_METAL_EXCEPTIONS`; one load without it).
+        // (`SVX_METAL_EXCEPTIONS`; one load without it).
         if crate::exception_sites::on() {
             use crate::exception_sites::Kind;
             let violation = r.ExceptionCode == EXCEPTION_ACCESS_VIOLATION as NTSTATUS && r.NumberParameters >= 2;
@@ -3522,7 +3522,7 @@ fn install() {
         // Another thread's fault opened the block
         // while this one was on its way here; every tracker is marked and
         // write access is back, so there is nothing to do and no lock to
-        // wait for (`WINMAC_OPENED_FAULTS`).
+        // wait for (`SVX_OPENED_FAULTS`).
         if opened(at / PAGE) {
             let again = FOUND_OPEN.with(|f| {
                 let (last, n) = f.get();
@@ -3556,7 +3556,7 @@ fn install() {
             fault(2);
             return EXCEPTION_CONTINUE_SEARCH;
         }
-        // `WINMAC_WATCH_STRIPES`: under the
+        // `SVX_WATCH_STRIPES`: under the
         // block's stripe, the guard lock only for the look at the tables.
         if stripes() {
             return striped::fault_striped(at, r.ExceptionAddress as usize);
@@ -3565,7 +3565,7 @@ fn install() {
         let mut g = guards();
         IN_FAULT.with(|f| f.set(false));
         // mac: a write to a part of a guarded block no tracker's bytes lie
-        // on opens that 4 KiB page alone (`WINMAC_WATCH_SUBPAGES`).
+        // on opens that 4 KiB page alone (`SVX_WATCH_SUBPAGES`).
         if subpages() && open_sub(&mut g, at) {
             return EXCEPTION_CONTINUE_EXECUTION;
         }
@@ -3575,9 +3575,9 @@ fn install() {
         if opened {
             fault(0);
             crate::hot_pages::faulted(at / PAGE);
-            // mac: by the kind of memory (`WINMAC_MEMORY_KINDS`; one load without it).
+            // mac: by the kind of memory (`SVX_MEMORY_KINDS`; one load without it).
             crate::memory_kinds::faulted(at);
-            // mac: by what holds the page (`WINMAC_NMT_PAGES`; one load without it).
+            // mac: by what holds the page (`SVX_NMT_PAGES`; one load without it).
             count_fault(&g, at / PAGE);
             fault_sites(&g, at);
             // Every tracker holding it is marked: other threads' faults on
@@ -3586,7 +3586,7 @@ fn install() {
             #[cfg(feature = "diagnostics")]
             crate::copystat::add(crate::copystat::C::GuardFaults, 1);
             // mac: who wrote a block of the title's view heap last
-            // (`WINMAC_HEAP_REPORTS`; one load without it).
+            // (`SVX_HEAP_REPORTS`; one load without it).
             crate::descriptor::reports::faulted(at, r.ExceptionAddress as usize);
             return EXCEPTION_CONTINUE_EXECUTION;
         }
@@ -3612,7 +3612,7 @@ fn install() {
     });
 }
 
-/// mac (`WINMAC_METAL_EXCEPTIONS`; one load without it): a write fault at
+/// mac (`SVX_METAL_EXCEPTIONS`; one load without it): a write fault at
 /// `at` that opened its block, counted by the trackers on the 4 KiB page
 /// written. No allocation (the write-fault handler calls it).
 fn fault_sites(g: &Guards, at: usize) {
@@ -3685,7 +3685,7 @@ impl Drop for Timed {
     }
 }
 
-/// One marked page prepared for `WINMAC_COPY_BACK_SPANS`: its base address,
+/// One marked page prepared for `SVX_COPY_BACK_SPANS`: its base address,
 /// clamped byte range `[from, to)`, and any pre-fault bytes saved while armed.
 pub(crate) struct MarkedPage {
     pub(crate) page: usize,
@@ -3817,7 +3817,7 @@ pub(crate) fn writing_runs(runs: &[(usize, usize)]) -> WritingRuns {
 impl WritingRuns {
     /// Ends the busy intervals and re-guards `taken` (page numbers) in one
     /// hold of the guard lock, using [`protect`] so default region and view
-    /// boundary checks stay active when `WINMAC_VETTED_PAGES` is off.
+    /// boundary checks stay active when `SVX_VETTED_PAGES` is off.
     pub(crate) fn finish_and_take(mut self, tracked: &Tracked, taken: &[usize]) {
         if stripes() {
             return self.finish_and_take_striped(tracked, taken);
@@ -3910,7 +3910,7 @@ pub(crate) mod tests {
         assert!(!decide(None, false));
         assert!(!decide(Some("yes"), false));
         // Tests keep tracking on, under Rosetta too.
-        assert!(fault_tracking() || std::env::var("WINMAC_FAULT_TRACKING").as_deref() == Ok("0"));
+        assert!(fault_tracking() || std::env::var("SVX_FAULT_TRACKING").as_deref() == Ok("0"));
     }
 
     #[test]
@@ -4030,14 +4030,14 @@ pub(crate) mod tests {
     }
 
     thread_local! {
-        /// `WINMAC_HOT_OPEN` for this test thread's takes (0: as the variable).
+        /// `SVX_HOT_OPEN` for this test thread's takes (0: as the variable).
         pub(super) static HOT_OPEN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-        /// `WINMAC_WATCH_SUBPAGES` for this test thread's faults (`None`: as the variable).
+        /// `SVX_WATCH_SUBPAGES` for this test thread's faults (`None`: as the variable).
         pub(super) static SUBPAGES: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
         /// This test thread's write faults that opened a guarded block (the
         /// process's count has every other test's too).
         pub(super) static OPENING_FAULTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-        /// `WINMAC_WATCH_READ_AHEAD` for this test thread's faults (`None`: as the variable).
+        /// `SVX_WATCH_READ_AHEAD` for this test thread's faults (`None`: as the variable).
         pub(super) static READ_AHEAD: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
     }
 
@@ -4163,7 +4163,7 @@ pub(crate) mod tests {
         assert_eq!(sub_mask(b, b * PAGE + 5, b * PAGE + 5), 0, "empty");
     }
 
-    /// `WINMAC_WATCH_SUBPAGES`: a write beside a tracker's bytes opens its
+    /// `SVX_WATCH_SUBPAGES`: a write beside a tracker's bytes opens its
     /// 4 KiB page alone and marks nothing; a write to the bytes opens the
     /// block as before, and the next take guards all of it again.
     #[test]
@@ -4304,7 +4304,7 @@ pub(crate) mod tests {
         SUBPAGES.with(|s| s.set(None));
     }
 
-    /// `WINMAC_NMT_PAGES=views`: a page shown at more
+    /// `SVX_NMT_PAGES=views`: a page shown at more
     /// than 64 addresses is left unguarded and copied at every take; armed,
     /// it is guarded at its take as before.
     #[test]
@@ -4368,7 +4368,7 @@ pub(crate) mod tests {
         free(p);
     }
 
-    /// mac (`WINMAC_PREP_FLUSH`): takes made together take what each take
+    /// mac (`SVX_PREP_FLUSH`): takes made together take what each take
     /// would on its own: the same runs, the pages guarded (a write faults and
     /// marks every tracker again), a page two trackers hold guarded once.
     #[test]
@@ -4408,7 +4408,7 @@ pub(crate) mod tests {
         // This test tracks a mostly free address range. In the parallel suite,
         // other tests can map their views in its holes even after both of our
         // allocations succeed. Keep those views out of this address space.
-        const CHILD: &str = "WINMAC_TEST_FOREIGN_WINDOW_CHILD";
+        const CHILD: &str = "SVX_TEST_FOREIGN_WINDOW_CHILD";
         if std::env::var_os(CHILD).is_none() {
             let name = "watch::tests::a_range_over_foreign_memory_guards_only_the_runtimes";
             let result = std::process::Command::new(std::env::current_exe().unwrap())
@@ -4769,7 +4769,7 @@ pub(crate) mod tests {
     #[test]
     fn takes_guard_one_view_per_call() {
         let calls = || PROTECTS.with(std::cell::Cell::get);
-        // With the stripes (`WINMAC_WATCH_STRIPES`) a view that lies on two
+        // With the stripes (`SVX_WATCH_STRIPES`) a view that lies on two
         // of them is guarded by a call in each.
         let in_calls = |at: usize| {
             let stripes_of: BTreeSet<usize> = (0..4).map(|k| striped::page_stripe(at / PAGE + k)).collect();
@@ -4905,7 +4905,7 @@ pub(crate) mod tests {
         free(p);
     }
 
-    /// `WINMAC_WATCH_SUBPAGES`: of a block with a 4 KiB page left open, a wrap
+    /// `SVX_WATCH_SUBPAGES`: of a block with a 4 KiB page left open, a wrap
     /// guards the others again and leaves that one as it was; the guards
     /// still take the next write to the tracked bytes.
     #[test]
@@ -4972,7 +4972,7 @@ pub(crate) mod tests {
         assert!(t.clean());
     }
 
-    /// `WINMAC_NMT_COPIES=locks`: a take of pages that
+    /// `SVX_NMT_COPIES=locks`: a take of pages that
     /// are still guarded, with every other mapping of them (a retake marked
     /// them), is made with the lock shared and no protection call; a title
     /// write after it still faults and is seen through both mappings, and
@@ -5070,7 +5070,7 @@ pub(crate) mod tests {
         title_memory_remapped(top, usize::MAX);
     }
 
-    // The tests of the stripes (they hold without `WINMAC_WATCH_STRIPES` too).
+    // The tests of the stripes (they hold without `SVX_WATCH_STRIPES` too).
 
     #[test]
     fn heap_and_heavily_shared_pages_never_hot_open() {
@@ -5282,7 +5282,7 @@ pub(crate) mod tests {
             // Batched external write notification marks all 4 trackers
             // dirty while keeping pages guarded (`PAGE_READONLY`) so the follow-up `take_many`
             // takes them without any `VirtualProtect` syscalls and never promotes
-            // external-write-only pages to `WINMAC_HOT_OPEN`.
+            // external-write-only pages to `SVX_HOT_OPEN`.
             let _frames = crate::frame::timing_tests();
             HOT_OPEN.with(|k| k.set(2));
             for _ in 0..3 {
@@ -5342,7 +5342,7 @@ pub(crate) mod tests {
         unsafe { VirtualFree(p as *mut _, 0, MEM_RELEASE) };
     }
 
-    /// `WINMAC_NMT_PAGES=views` holds in the batched take as in a single one.
+    /// `SVX_NMT_PAGES=views` holds in the batched take as in a single one.
     #[test]
     fn take_many_leaves_pages_shown_at_many_addresses_open_with_views() {
         let _many = many_links();
@@ -5367,9 +5367,9 @@ pub(crate) mod tests {
     #[test]
     fn aliased_write_faults_promote_to_hot_open_and_sequential_heap_faults_read_ahead() {
         // 1. Aliased CPU write faults on staging VA `b` (aliased to tracked texture VA `a`)
-        //    must record `a` as faulted so `a` and `b` promote to `WINMAC_HOT_OPEN` across
+        //    must record `a` as faulted so `a` and `b` promote to `SVX_HOT_OPEN` across
         //    consecutive frames instead of faulting forever.
-        // Both parts are the stripes' paths' (`WINMAC_WATCH_STRIPES`): only there
+        // Both parts are the stripes' paths' (`SVX_WATCH_STRIPES`): only there
         // does a streak count the frames a block faulted in, and only there is the read-ahead.
         if !stripes() {
             return;
@@ -5408,7 +5408,7 @@ pub(crate) mod tests {
 
         // 2. Sequential descriptor-heap writes trigger adaptive same-stripe read-ahead
         //    (1 -> 2 -> 4 -> 8 pages), opening 16 consecutive pages with far fewer than 16 faults.
-        //    Ours: with its switch (`WINMAC_WATCH_READ_AHEAD`).
+        //    Ours: with its switch (`SVX_WATCH_READ_AHEAD`).
         READ_AHEAD.with(|r| r.set(Some(true)));
         let h = pool(16);
         let heap = track_heap(h, 16 * PAGE, true).expect("heap tracked");

@@ -1,7 +1,7 @@
 //! mac: the maps behind a view heap's census (`crate::bindless::Viewed`: what
 //! each title slot views, and how many slots view each range of a host
 //! copy), in two forms chosen when a heap is made
-//! (`crate::mac_switches::quick_sync`, `WINMAC_QUICK_SYNC`).
+//! (`crate::mac_switches::quick_sync`, `SVX_QUICK_SYNC`).
 //!
 //! The census is entered for every slot a heap sync makes again: the old
 //! entry out, the new one in, 25,000 to 40,000 times a world frame on the
@@ -308,7 +308,7 @@ mod tests {
     /// What one slot made again costs the census in each form, at the
     /// world's sizes (640,000 slots viewing 153,000 ranges of 8,600 copies;
     /// 35,000 slots a frame get another range).
-    /// `cargo test --release -p winmac-gpu --lib census_cost -- --ignored --nocapture`
+    /// `cargo test --release -p silvex-gpu --lib census_cost -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn census_cost() {

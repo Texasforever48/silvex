@@ -1,7 +1,7 @@
-//! `WINMAC_SHADER_SOURCE_HASH`: what the translator is built from (this
+//! `SVX_SHADER_SOURCE_HASH`: what the translator is built from (this
 //! crate's sources, manifest and build script, the workspace's lock file
 //! and the compiler's version), for caches of translations
-//! (`winmac_shader::SOURCE_HASH`).
+//! (`silvex_shader::SOURCE_HASH`).
 //!
 //! The lock file is hashed without the version lines of the workspace's
 //! own crates: a release that only raises the version number changes
@@ -10,6 +10,10 @@
 //! translated again, with the stutter of a first start). Their sources
 //! are hashed themselves where they matter; the versions of the crates
 //! from outside stay in.
+//!
+//! `same-translation.txt` (not hashed) holds pairs of hashes, new and
+//! earlier, of sources that differ in names only and translate the same:
+//! the earlier one is given out, so shaders saved under it stay good.
 
 use std::hash::{DefaultHasher, Hasher};
 use std::path::{Path, PathBuf};
@@ -46,9 +50,14 @@ fn main() {
     for watched in ["src", "Cargo.toml", "build.rs", "../../Cargo.lock"] {
         println!("cargo:rerun-if-changed={watched}");
     }
+    println!("cargo:rerun-if-changed=same-translation.txt");
+    let hash = format!("{:016x}", h.finish());
+    let same = std::fs::read_to_string(dir.join("same-translation.txt")).unwrap_or_default();
+    let earlier = same.lines().find_map(|l| l.strip_prefix(hash.as_str())).map(str::trim);
+    println!("cargo:warning=translator {hash}, saved shaders of {}", earlier.unwrap_or("itself"));
     println!(
-        "cargo:rustc-env=WINMAC_SHADER_SOURCE_HASH={:016x}",
-        h.finish()
+        "cargo:rustc-env=SVX_SHADER_SOURCE_HASH={}",
+        earlier.unwrap_or(&hash)
     );
 }
 

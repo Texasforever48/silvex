@@ -36,7 +36,7 @@
 //!   round by itself ([`meet`]).
 //!
 //! Which passes run is `emit::Options::shader_clean`
-//! (`WINMAC_SHADER_CLEAN=1`, `WINMAC_SHADER_CLEAN_PASSES`), part of the
+//! (`SVX_SHADER_CLEAN=1`, `SVX_SHADER_CLEAN_PASSES`), part of the
 //! translation and so of the shader cache's key; off by default, and then
 //! [`Module::optimise`] is never called.
 //!
@@ -86,7 +86,7 @@ pub const MEET: u32 = 128;
 /// The passes over the module.
 pub const MODULE: u32 = DEAD | FOLD | REUSE | FACTS | LOADS | TABLES | NEED | MEET;
 /// The passes a program gets when none are named: every pass but [`TABLES`], which measured no gain (Apple
-/// family 10, one pair) and so stays one to ask for (`WINMAC_SHADER_CLEAN_PASSES=63`).
+/// family 10, one pair) and so stays one to ask for (`SVX_SHADER_CLEAN_PASSES=63`).
 pub const ALL: u32 = MODULE & !TABLES;
 
 /// What makes two instructions without an effect the same value.

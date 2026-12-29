@@ -1,7 +1,7 @@
 //! Pipeline descriptions from the shader pack, as the engine hands them to
 //! the device when it creates a pipeline at run time: its compact state
 //! descriptions turned into D3D12 descriptions, in the creation stream the
-//! engine builds (`winmac-gpu` reads that stream, from the title or from
+//! engine builds (`silvex-gpu` reads that stream, from the title or from
 //! here, by the same code).
 //!
 //! The pack names each record's depth-stencil, rasteriser and blend state

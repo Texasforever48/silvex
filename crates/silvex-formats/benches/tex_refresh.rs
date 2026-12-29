@@ -15,23 +15,23 @@
 //! for the kernel's read of the title's memory, which costs more under
 //! Wine than this copy, so the whole-refresh numbers understate the
 //! read and overstate the compare's share of it. The compare is the
-//! production function (`winmac_formats::texture::changed_runs`), so
+//! production function (`silvex_formats::texture::changed_runs`), so
 //! the bench and the refresh it measures cannot drift. Streamed
 //! textures change mip by mip, so each submission changes one 64 KiB
 //! page, cycling across the subresources. Run with
-//! `cargo bench -p winmac-formats --bench tex_refresh`.
+//! `cargo bench -p silvex-formats --bench tex_refresh`.
 
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
-use winmac_formats::texture::{changed_runs, walk_changed, Desc, Dimension, Layout, Swizzle};
+use silvex_formats::texture::{changed_runs, walk_changed, Desc, Dimension, Layout, Swizzle};
 
 /// One page a submission changes.
 const PAGE: usize = 64 * 1024;
 /// Two rounds over a 13-mip texture's subresources; the median is over all.
 const SUBMISSIONS: usize = 26;
 /// The size the untracked refresh reads and compares at a time, as
-/// winmac-gpu's texture.rs (`COMPARE_CHUNK`).
+/// silvex-gpu's texture.rs (`COMPARE_CHUNK`).
 const COMPARE_CHUNK: usize = 1 << 20;
 
 /// The bytes of the texture's memory subresource `i` lies in, as the GPU's

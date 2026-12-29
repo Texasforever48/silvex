@@ -1,5 +1,5 @@
 //! macOS port: the layer's allocator of streamed memory, in place of the
-//! title's pager (`WINMAC_PAGER_ARENA=1`, with `WINMAC_MIPS_ON_CARD`; off
+//! title's pager (`SVX_PAGER_ARENA=1`, with `SVX_MIPS_ON_CARD`; off
 //! unless set).
 //!
 //! **What it replaces.** The title's pager hands streamed resources
@@ -58,7 +58,7 @@
 //! pieces of the layer's own). On Metal the GPU reads title memory in
 //! place, through a Metal buffer over its pages, and a buffer per hand-out
 //! would be ten thousand and more. So the arena is cut in steps of 32 MiB,
-//! as `WINMAC_METAL_LAZY_RESIDENCY` cuts a large commit of the title's: a
+//! as `SVX_METAL_LAZY_RESIDENCY` cuts a large commit of the title's: a
 //! step is made memory whole when the first page in it is handed out, and
 //! when its last page has gone back and it has stood empty for [`IDLE`] it
 //! goes back to the system, on a thread of the allocator's ([`reaper`]),
@@ -125,7 +125,7 @@ static TITLE: OnceLock<Title> = OnceLock::new();
 /// ([`install`], [`lower_budget`]).
 static ASKED: AtomicU64 = AtomicU64::new(0);
 /// The address destinations in the arena of the storage reads enqueued and
-/// not finished (`winmac_hle` dstorage tells: [`read_enqueued`],
+/// not finished (`silvex_hle` dstorage tells: [`read_enqueued`],
 /// [`read_finished`]), and how many: with none nothing is locked.
 // shortcut: a read dropped unrun (its queue closed) stays here, and a block
 // it named rests for the run; the title closes no queue with reads waiting.
@@ -197,7 +197,7 @@ const BUDGET_TITLES: u8 = 0;
 const BUDGET_ASKED: u8 = 1;
 const BUDGET_ELASTIC: u8 = 2;
 
-/// The baseline pool budget (after `WINMAC_STREAM_BUDGET` if any) and category
+/// The baseline pool budget (after `SVX_STREAM_BUDGET` if any) and category
 /// budgets captured at [`lower_budget`], used by elastic headroom scaling.
 static BUDGET_BASE: AtomicU64 = AtomicU64::new(0);
 static BASE_CATEGORIES: Mutex<[u64; CATEGORIES]> = Mutex::new([0; CATEGORIES]);
@@ -238,7 +238,7 @@ const ELASTIC_GROW_HEADROOM: u64 = 256 << 20;
 const ELASTIC_MIN_FLOOR: u64 = 512 << 20;
 #[cfg(any(windows, test))]
 const ELASTIC_LIVE_CUSHION: u64 = 128 << 20;
-/// The most the elastic budget takes off the baseline (`WINMAC_ELASTIC_CUT_MB`).
+/// The most the elastic budget takes off the baseline (`SVX_ELASTIC_CUT_MB`).
 #[cfg(any(windows, test))]
 const ELASTIC_CUT: u64 = 512 << 20;
 /// This much cut is judged: did the device's use fall with it?
@@ -254,14 +254,14 @@ const ELASTIC_HOLD: u64 = 1800;
 #[cfg(windows)]
 fn elastic_budget_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("WINMAC_ELASTIC_STREAM_BUDGET").as_deref() != Ok("0"))
+    *ON.get_or_init(|| std::env::var("SVX_ELASTIC_STREAM_BUDGET").as_deref() != Ok("0"))
 }
 
 #[cfg(windows)]
 fn elastic_cut() -> u64 {
     static CUT: OnceLock<u64> = OnceLock::new();
     *CUT.get_or_init(|| {
-        let asked = std::env::var("WINMAC_ELASTIC_CUT_MB").ok();
+        let asked = std::env::var("SVX_ELASTIC_CUT_MB").ok();
         asked.and_then(|v| v.trim().parse::<u64>().ok()).map_or(ELASTIC_CUT, |mb| mb.min(1 << 20) << 20)
     })
 }
@@ -351,8 +351,8 @@ fn next_elastic_budget(base: u64, current: u64, title_used: u64, dev_used: u64, 
 /// Adjusts the title's stream pool budget elastically based on Metal governor
 /// headroom so the title throttles streaming before hitting macOS working-set
 /// limits, and steps back up smoothly once headroom recovers.
-/// Set `WINMAC_ELASTIC_STREAM_BUDGET=0` to disable elastic shrinking while
-/// keeping `WINMAC_METAL_GOVERNOR=1` texture/RT eviction active.
+/// Set `SVX_ELASTIC_STREAM_BUDGET=0` to disable elastic shrinking while
+/// keeping `SVX_METAL_GOVERNOR=1` texture/RT eviction active.
 #[cfg(windows)]
 pub(crate) fn adjust_budget_for_headroom(frame: u64, used: u64, target: u64) {
     const GROW_EVERY_FRAMES: u64 = 30;
@@ -422,9 +422,9 @@ pub(crate) fn adjust_budget_for_headroom(frame: u64, used: u64, target: u64) {
     }
 }
 
-/// The budget the launch asked for (`WINMAC_STREAM_BUDGET`) takes the place
+/// The budget the launch asked for (`SVX_STREAM_BUDGET`) takes the place
 /// of the title's, with the category budgets lowered in its ratio (as
-/// `winmac_loader::stream_budget` does at the title's own pager init, which
+/// `silvex_loader::stream_budget` does at the title's own pager init, which
 /// is not run here). Called from [`open`]: the title's init calls the
 /// pager's init right after it has set the budgets, and no hand-out comes
 /// before it. Only lower: one at or above the title's leaves the title's.
@@ -441,7 +441,7 @@ fn lower_budget() {
         tracing::warn!(
             asked_mb = asked >> 20,
             title_mb = own >> 20,
-            "streamed memory: the budget asked for (WINMAC_STREAM_BUDGET) is not below the title's, which stays"
+            "streamed memory: the budget asked for (SVX_STREAM_BUDGET) is not below the title's, which stays"
         );
         record_base_budgets(t, own);
         return;
@@ -458,7 +458,7 @@ fn lower_budget() {
     BUDGET_FROM.store(BUDGET_ASKED, Relaxed);
     record_base_budgets(t, asked);
     tracing::info!(
-        "streamed memory: the title's pool budget lowered from {} MB to {} MB (WINMAC_STREAM_BUDGET), its category \
+        "streamed memory: the title's pool budget lowered from {} MB to {} MB (SVX_STREAM_BUDGET), its category \
          budgets in the same ratio",
         own >> 20,
         asked >> 20
@@ -490,7 +490,7 @@ pub fn open(base: usize, len: usize, direct: bool, window_b: usize) {
     ARENA[1].store(pages as usize * PAGE, Relaxed);
     *state() = Some(State::new(base, pages));
     lower_budget();
-    if let Err(e) = std::thread::Builder::new().name("winmac pager steps".into()).spawn(reaper) {
+    if let Err(e) = std::thread::Builder::new().name("silvex pager steps".into()).spawn(reaper) {
         tracing::error!(%e, "streamed memory: no thread to give the arena's empty steps back; they stay committed");
     }
     tracing::info!(
@@ -498,7 +498,7 @@ pub fn open(base: usize, len: usize, direct: bool, window_b: usize) {
         len = format_args!("{:#x}", pages as usize * PAGE),
         direct,
         "streamed memory: the layer's allocator serves the pager's hand-outs from this arena (both of the pager's \
-         windows; WINMAC_PAGER_ARENA), the CPU's chunks from its lower half, the GPU's from its upper; no pool is made"
+         windows; SVX_PAGER_ARENA), the CPU's chunks from its lower half, the GPU's from its upper; no pool is made"
     );
 }
 
@@ -690,15 +690,15 @@ const STEP_PAGES: u32 = (STEP / PAGE) as u32;
 const IDLE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// mac: how many empty steps stay committed instead of going back to the system after [`IDLE`]
-/// (`WINMAC_ARENA_KEEP` in MB; unset or `0` none). For a drive that gives steps back and commits them again within
+/// (`SVX_ARENA_KEEP` in MB; unset or `0` none). For a drive that gives steps back and commits them again within
 /// seconds: a commit can hold the allocating thread for tens of milliseconds. It costs that much memory.
 fn keep_steps() -> usize {
     static STEPS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *STEPS.get_or_init(|| {
-        let mb: usize = std::env::var("WINMAC_ARENA_KEEP").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+        let mb: usize = std::env::var("SVX_ARENA_KEEP").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
         let steps = mb.min(1 << 20).saturating_mul(1 << 20) / STEP;
         if steps > 0 {
-            tracing::info!("streamed memory: up to {steps} empty steps ({mb} MB) stay committed (WINMAC_ARENA_KEEP)");
+            tracing::info!("streamed memory: up to {steps} empty steps ({mb} MB) stay committed (SVX_ARENA_KEEP)");
         }
         steps
     })
@@ -1027,7 +1027,7 @@ impl State {
         self.blocks.remove(&page);
         self.give(page, b.order as usize, b.committed);
         self.counted = self.counted.saturating_sub(round64k(bytes));
-        // The Metal ray-tracing structures named in the block end (`WINMAC_METAL_RT_FREE`).
+        // The Metal ray-tracing structures named in the block end (`SVX_METAL_RT_FREE`).
         crate::metal::rt::released(address, PAGE << b.order);
         Some(b)
     }
@@ -1134,7 +1134,7 @@ impl State {
             return (false, None);
         }
         s.used &= !mask;
-        // The Metal ray-tracing structures named in the slots end (`WINMAC_METAL_RT_FREE`).
+        // The Metal ray-tracing structures named in the slots end (`SVX_METAL_RT_FREE`).
         crate::metal::rt::released(address, (n as usize) << 12);
         if s.used != 0 {
             let run = longest_free(s.used).1;
@@ -1816,7 +1816,7 @@ pub(crate) fn line(frames: f64) {
     drop(g);
     let (used, budget) = title_use();
     tracing::info!(
-        "streamed memory per frame (the layer's allocator, WINMAC_PAGER_ARENA): handed out {:.1} CPU blocks, {:.1} GPU \
+        "streamed memory per frame (the layer's allocator, SVX_PAGER_ARENA): handed out {:.1} CPU blocks, {:.1} GPU \
          blocks, {:.1} CPU slot runs, {:.1} GPU slot runs ({:.1} new small pages); given back {:.1} CPU blocks, {:.1} GPU \
          blocks, {:.1} CPU slot runs, {:.1} GPU slot runs ({:.1} small pages emptied, {:.2} trims, {:.2} blocks made \
          small pages); refused {:.2} for the budget, {:.2} maps undone, {:.2} for room in the arena; blocks given back \
@@ -1987,7 +1987,7 @@ fn reaper() {
 }
 
 /// mac: whether the arena is a reservation the runtime committed whole for
-/// Metal buffers' pages to be shown in (`winmac_hle` xmem's direct
+/// Metal buffers' pages to be shown in (`silvex_hle` xmem's direct
 /// reservation, as the title's own windows are; [`open`]).
 static DIRECT: AtomicBool = AtomicBool::new(false);
 /// mac: the title's GPU window where it is a reservation of its own

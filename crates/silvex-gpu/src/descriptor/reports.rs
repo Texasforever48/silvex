@@ -1,7 +1,7 @@
 //! mac: the title's own descriptor stores report the slots they write
-//! (`WINMAC_HEAP_REPORTS`, off by default).
+//! (`SVX_HEAP_REPORTS`, off by default).
 //!
-//! What the title does (the measured title; `winmac-loader`'s
+//! What the title does (the measured title; `silvex-loader`'s
 //! `descriptor_sites` has the code): its placed shader-visible view heap is
 //! the memory of its frame allocator, and the descriptor tables of draws
 //! and dispatches are filled there one 32-byte record at a time by six
@@ -29,7 +29,7 @@
 //!
 //! Two forms:
 //!
-//! - `WINMAC_HEAP_REPORTS=check`: nothing changes in what the sync does
+//! - `SVX_HEAP_REPORTS=check`: nothing changes in what the sync does
 //!   (the watch is asked, every slot of the written pages looked at, as
 //!   before). For each slot the look finds changed, the marks say whether
 //!   a store or a copy told of it. The frame line "heap reports" gives
@@ -37,9 +37,9 @@
 //!   patches miss, logged with the place in the title's code that last
 //!   faulted on its 64 KiB block. A run with this form says whether the
 //!   next one is safe on this build.
-//! - `WINMAC_HEAP_REPORTS=1`: the sync takes the told slots ([`take`]) in
+//! - `SVX_HEAP_REPORTS=1`: the sync takes the told slots ([`take`]) in
 //!   place of the written pages and looks at those alone. The watch is the
-//!   fallback: every [`every`] frames (8; `WINMAC_HEAP_REPORTS_EVERY`) the
+//!   fallback: every [`every`] frames (8; `SVX_HEAP_REPORTS_EVERY`) the
 //!   sync before a submission asks it and looks at the written pages
 //!   whole, as before, and what it finds that nothing told of is made
 //!   then, counted and logged. Only with all six stores patched; else the
@@ -78,12 +78,12 @@ pub enum Mode {
     Use,
 }
 
-/// `WINMAC_HEAP_REPORTS`, read once. Defaults on under `WINMAC_GPU=metal`
-/// unless explicitly set (e.g. `WINMAC_HEAP_REPORTS=0`).
+/// `SVX_HEAP_REPORTS`, read once. Defaults on under `SVX_GPU=metal`
+/// unless explicitly set (e.g. `SVX_HEAP_REPORTS=0`).
 pub fn mode() -> Mode {
     static MODE: OnceLock<Mode> = OnceLock::new();
     *MODE.get_or_init(|| {
-        let var = std::env::var("WINMAC_HEAP_REPORTS").ok();
+        let var = std::env::var("SVX_HEAP_REPORTS").ok();
         #[cfg(windows)]
         if var.is_none() && crate::metal::on() {
             return Mode::Use;
@@ -107,11 +107,11 @@ pub fn wanted() -> bool {
 }
 
 /// Frames between the fallback's askings of the write watch
-/// (`WINMAC_HEAP_REPORTS_EVERY=<frames>`, 8 if not given, 30 on Metal, 1 at least).
+/// (`SVX_HEAP_REPORTS_EVERY=<frames>`, 8 if not given, 30 on Metal, 1 at least).
 fn every() -> u64 {
     static N: OnceLock<u64> = OnceLock::new();
     *N.get_or_init(|| {
-        let var = std::env::var("WINMAC_HEAP_REPORTS_EVERY").ok();
+        let var = std::env::var("SVX_HEAP_REPORTS_EVERY").ok();
         #[cfg(windows)]
         if var.is_none() && crate::metal::on() {
             return 30;
@@ -125,14 +125,14 @@ fn every_of(value: Option<&str>) -> u64 {
 }
 
 /// Whether the title's `memcpy` and `memmove` report too
-/// (`WINMAC_HEAP_REPORTS_COPIES=0`: not, to see in the `check` form what
+/// (`SVX_HEAP_REPORTS_COPIES=0`: not, to see in the `check` form what
 /// they are needed for).
 fn copies() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("WINMAC_HEAP_REPORTS_COPIES").as_deref() != Ok("0"))
+    *ON.get_or_init(|| std::env::var("SVX_HEAP_REPORTS_COPIES").as_deref() != Ok("0"))
 }
 
-/// What the patched stores read (`winmac_loader::descriptor_sites`,
+/// What the patched stores read (`silvex_loader::descriptor_sites`,
 /// [`MARKS_LEN`] bytes): the heap's first byte, its length in bytes (0:
 /// none, nothing is marked), the map of slots (a byte each), the map of
 /// chunks (a byte for [`CHUNK`] slots).
@@ -276,20 +276,20 @@ fn adopt_as(start: u64, count: u32, mode: Mode, all_patched: bool) -> bool {
             start = format_args!("{start:#x}"),
             count,
             every = every(),
-            "WINMAC_HEAP_REPORTS=1: the title's view heap's slots are told by its {patched} patched record stores \
+            "SVX_HEAP_REPORTS=1: the title's view heap's slots are told by its {patched} patched record stores \
              and its memcpy/memmove; heap syncs look at the told slots, and at the written pages every `every` \
              frames (the frame line's \"heap reports\")"
         ),
         (Mode::Use, _) => tracing::warn!(
             start = format_args!("{start:#x}"),
             count,
-            "WINMAC_HEAP_REPORTS=1: only {patched} of the title's {sites} record stores are patched, so the \
+            "SVX_HEAP_REPORTS=1: only {patched} of the title's {sites} record stores are patched, so the \
              reports are compared, not used: heap syncs look at the written pages as before"
         ),
         _ => tracing::info!(
             start = format_args!("{start:#x}"),
             count,
-            "WINMAC_HEAP_REPORTS=check: heap syncs look at the written pages as before, and what they find is \
+            "SVX_HEAP_REPORTS=check: heap syncs look at the written pages as before, and what they find is \
              compared with what the title's {patched} patched record stores (of {sites}) and its memcpy/memmove \
              told (the frame line's \"heap reports\")"
         ),
@@ -659,9 +659,9 @@ pub(crate) fn log(frames: f64) {
         c[COPIES],
     );
     match told {
-        None => tracing::info!("heap reports (WINMAC_HEAP_REPORTS): no placed view heap is marked yet; {since}"),
+        None => tracing::info!("heap reports (SVX_HEAP_REPORTS): no placed view heap is marked yet; {since}"),
         Some(Told::Use) => tracing::info!(
-            "heap reports (WINMAC_HEAP_REPORTS=1, the reports decide): {:.0} slots/frame told ({:.0} by patched \
+            "heap reports (SVX_HEAP_REPORTS=1, the reports decide): {:.0} slots/frame told ({:.0} by patched \
              stores, {:.0} by copies) in {:.1} takings/frame, {:.0} of them changed and made, {:.0} put back by \
              rounds cut short; the fallback, every {} frames: {found}; {since}",
             c[TOLD_BY_STORE] + c[TOLD_BY_COPY],
@@ -673,7 +673,7 @@ pub(crate) fn log(frames: f64) {
             every(),
         ),
         Some(_) => tracing::info!(
-            "heap reports (WINMAC_HEAP_REPORTS={}, the look at written pages decides, as before): {found}; \
+            "heap reports (SVX_HEAP_REPORTS={}, the look at written pages decides, as before): {found}; \
              {:.0} slots/frame told on pages the watch did not give; {since}",
             if mode == Mode::Check { "check" } else { "1, but not every store is patched" },
             c[TOLD_ELSEWHERE],

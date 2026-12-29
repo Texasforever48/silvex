@@ -1,4 +1,4 @@
-//! mac: a title pipeline as a Metal pipeline (`WINMAC_GPU=metal`).
+//! mac: a title pipeline as a Metal pipeline (`SVX_GPU=metal`).
 //!
 //! The same stages and root signature as the D3D12 path (`super::layout`);
 //! each stage's part of the root signature goes into that stage's DXIL
@@ -8,7 +8,7 @@
 //! their own, and the rasterizer state the recorder sets with each draw.
 //!
 //! Rectangle lists take the geometry shader the D3D12 path gives them
-//! (`winmac_shader::emit::rectangle_gs`), run through the converter's
+//! (`silvex_shader::emit::rectangle_gs`), run through the converter's
 //! geometry emulation: the vertex shader as an object program, the geometry
 //! shader as a mesh program. Quads are drawn as triangle lists, as on the
 //! D3D12 path.
@@ -21,7 +21,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use winmac_shader::emit::root::{Visibility, with_root_signature};
+use silvex_shader::emit::root::{Visibility, with_root_signature};
 #[cfg(windows)]
 use windows::Win32::Graphics::Direct3D12::*;
 #[cfg(target_os = "macos")]
@@ -48,7 +48,7 @@ pub(crate) struct Raster {
     pub(crate) clip: u64,
     /// Opaque scene geometry the title draws with conservative rasterization (three or more colour targets
     /// and depth, no blending, stencil off or only keep, zero or replace): overhead wires and rails, which
-    /// `WINMAC_WIRE_OVERLAY` draws again at output resolution ([`scene_wire`]).
+    /// `SVX_WIRE_OVERLAY` draws again at output resolution ([`scene_wire`]).
     pub(crate) scene_wire: bool,
 }
 
@@ -69,7 +69,7 @@ pub(crate) struct MetalPipeline {
     /// A pipeline with a geometry program: its draw sizes. Its vertex
     /// program's arguments go to the object stage.
     pub(crate) geometry: Option<GeometrySizes>,
-    /// `WINMAC_CONSERVATIVE_GRID`: the geometry program stands in for conservative rasterization
+    /// `SVX_CONSERVATIVE_GRID`: the geometry program stands in for conservative rasterization
     /// ([`conservative_grid`]). The same pipeline without it, for draws that are no triangle lists.
     pub(crate) grid_plain: Option<Handle>,
     /// The title's vertex buffer slots its input layout reads (bit per slot).
@@ -87,19 +87,19 @@ pub(crate) struct MetalPipeline {
     /// Pipelines made for target formats other than the ones the title's pipeline names ([`MetalPipeline::handle_for`]).
     variants: std::sync::Mutex<std::collections::HashMap<[u64; 8], Handle>>,
     /// Emit a compute memory barrier immediately after dispatching this pipeline
-    /// (`WINMAC_METAL_BARRIER_AFTER_PIPES=<hash,...>`, default off).
+    /// (`SVX_METAL_BARRIER_AFTER_PIPES=<hash,...>`, default off).
     pub(crate) barrier_after: bool,
     /// Its programs may write title memory or unordered access views.
     pub(crate) writes: bool,
     /// What binding each stage takes (in `stages`' order), worked out at its first draw or dispatch.
     #[cfg(windows)]
     pub(crate) plans: Vec<std::sync::OnceLock<Option<crate::list::metal::plan::StagePlan>>>,
-    /// `WINMAC_WIRE_OVERLAY`: a wire pipeline's first program, for its overlay variant
+    /// `SVX_WIRE_OVERLAY`: a wire pipeline's first program, for its overlay variant
     /// ([`MetalPipeline::wire_overlay`]); taken when that is made.
     #[cfg_attr(not(windows), allow(dead_code))]
     overlay_src: std::sync::Mutex<Option<Box<OverlaySrc>>>,
     overlay: std::sync::OnceLock<Option<Handle>>,
-    /// `WINMAC_RAIN_LAYER` ([`MetalPipeline::drops`]).
+    /// `SVX_RAIN_LAYER` ([`MetalPipeline::drops`]).
     #[cfg_attr(not(windows), allow(dead_code))]
     drops: std::sync::OnceLock<Option<Handle>>,
     /// Compute shader reads the resource heap and uses inline ray queries.
@@ -135,7 +135,7 @@ fn scene_wire(g: &GraphicsState, blend: &D3D12_BLEND_DESC, stencil_on: bool) -> 
             .all(|i| !blend.RenderTarget[if independent { i } else { 0 }].BlendEnable.as_bool())
 }
 
-/// `WINMAC_CONSERVATIVE_GRID=1`: programs that bin volumes into a grid get every cell a volume touches.
+/// `SVX_CONSERVATIVE_GRID=1`: programs that bin volumes into a grid get every cell a volume touches.
 ///
 /// The title draws a box for each light and fog volume into its view-space grids, one pixel a cell (35x20
 /// at 1120x624), with conservative rasterization and no target: the pixel program tests its cell against the
@@ -145,18 +145,18 @@ fn scene_wire(g: &GraphicsState, blend: &D3D12_BLEND_DESC, stencil_on: bool) -> 
 ///
 /// Such pipelines (conservative, a triangle vertex program without an input layout, no colour, depth or
 /// stencil target, a pixel program whose inputs are all flat) draw through
-/// [`winmac_shader::emit::conservative_gs`]. Read once.
+/// [`silvex_shader::emit::conservative_gs`]. Read once.
 fn conservative_grid_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_CONSERVATIVE_GRID"))
+    *ON.get_or_init(|| crate::switch::on("SVX_CONSERVATIVE_GRID"))
 }
 
-/// The layers a grid is drawn in (`WINMAC_CONSERVATIVE_GRID_LAYERS`, a power of two up to 64; 8 unless set, 1: one as the
+/// The layers a grid is drawn in (`SVX_CONSERVATIVE_GRID_LAYERS`, a power of two up to 64; 8 unless set, 1: one as the
 /// title has it). A grid is as large as a tile or two of the chip's, so in one layer one or two cores do all of it.
 pub(crate) fn grid_layers() -> u32 {
     static LAYERS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *LAYERS.get_or_init(|| {
-        let asked = std::env::var("WINMAC_CONSERVATIVE_GRID_LAYERS").ok().and_then(|v| v.trim().parse::<u32>().ok());
+        let asked = std::env::var("SVX_CONSERVATIVE_GRID_LAYERS").ok().and_then(|v| v.trim().parse::<u32>().ok());
         if conservative_grid_on() { asked.filter(|n| n.is_power_of_two() && *n <= 64).unwrap_or(8) } else { 1 }
     })
 }
@@ -176,7 +176,7 @@ fn volume_draw(r: &D3D12_RASTERIZER_DESC, t: &RenderTargets, vertex: bool, input
 
 /// [`volume_draw`] with a pixel program that runs the same over the grid's rectangles ([`conservative_grid_on`]).
 fn conservative_grid(r: &D3D12_RASTERIZER_DESC, t: &RenderTargets, vertex: bool, inputs: usize, pixel: Option<&[u8]>) -> bool {
-    volume_draw(r, t, vertex, inputs) && pixel.is_some_and(winmac_shader::emit::only_flat_inputs)
+    volume_draw(r, t, vertex, inputs) && pixel.is_some_and(silvex_shader::emit::only_flat_inputs)
 }
 
 /// Each stage's program as the converter takes it: the translation's container with the root signature `layout`
@@ -193,7 +193,7 @@ fn stage_containers(stages: &[(Arc<Shader>, Visibility)], layout: &Layout) -> Op
 /// The parts of a render pipeline that is made again for other target formats, beside its programs
 /// ([`stage_containers`]).
 struct VariantSource {
-    /// The pixel program `WINMAC_GLASS_LIMIT` swapped in, tried first, as when the title's pipeline was made.
+    /// The pixel program `SVX_GLASS_LIMIT` swapped in, tried first, as when the title's pipeline was made.
     glass: Option<Vec<u8>>,
     geometry: Option<Vec<u8>>,
     mesh: bool,
@@ -409,15 +409,15 @@ fn graphics(g: &GraphicsState) -> Result<(RenderTargets, DepthArgs, bool, Raster
     Ok((t, depth, depth_on || stencil_on, raster))
 }
 
-/// `WINMAC_METAL_DUMP_COMPUTE=<folder>[:<hash>,<hash>...]`: the translated container of each compute program
+/// `SVX_METAL_DUMP_COMPUTE=<folder>[:<hash>,<hash>...]`: the translated container of each compute program
 /// a pipeline is made of (all, or those named by the 16 hex digits the log gives), with its root signature,
 /// written as `<folder>/<hash>.compute.dxil`, and what the host binds for it as `<hash>.compute.txt`. For
 /// reading a translation: `DXC_LIB=<D3DMetal's libdxcompiler.dylib> target/dxc-d3dmetal -dumpbin <file>`
 /// disassembles it.
-fn dump_compute(hash: &str, container: &[u8], host: &winmac_shader::emit::HostShader) {
+fn dump_compute(hash: &str, container: &[u8], host: &silvex_shader::emit::HostShader) {
     static WHAT: std::sync::OnceLock<Option<(std::path::PathBuf, Vec<String>)>> = std::sync::OnceLock::new();
     let Some((dir, hashes)) = WHAT.get_or_init(|| {
-        let spec = std::env::var("WINMAC_METAL_DUMP_COMPUTE").ok()?;
+        let spec = std::env::var("SVX_METAL_DUMP_COMPUTE").ok()?;
         // A drive letter's colon is part of the folder.
         let (dir, hashes) = match spec.rfind(':') {
             Some(at) if at > 1 => (&spec[..at], spec[at + 1..].split(',').map(str::to_owned).collect()),
@@ -448,7 +448,7 @@ fn parse_glass_limit(value: &str) -> Option<f32> {
 
 fn glass_limit() -> Option<f32> {
     static LIMIT: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
-    *LIMIT.get_or_init(|| parse_glass_limit(&std::env::var("WINMAC_GLASS_LIMIT").ok()?))
+    *LIMIT.get_or_init(|| parse_glass_limit(&std::env::var("SVX_GLASS_LIMIT").ok()?))
 }
 
 pub(super) fn keep_glass_source(shader: &Shader) -> bool {
@@ -459,7 +459,7 @@ fn static_glass(mesh: &str, pixel: &str, color: u64, blend: u64) -> bool {
     mesh == STATIC_GLASS_MESH && pixel == STATIC_GLASS_PIXEL && color == 115 && blend == 0x788843c3
 }
 
-/// `WINMAC_WIRE_OVERLAY` (Windows side: the module that draws the overlay).
+/// `SVX_WIRE_OVERLAY` (Windows side: the module that draws the overlay).
 fn wire_overlay_on() -> bool {
     #[cfg(windows)]
     {
@@ -472,7 +472,7 @@ fn wire_overlay_on() -> bool {
 }
 
 impl MetalPipeline {
-    /// `WINMAC_WIRE_OVERLAY`: this wire pipeline's first program with the bridge's coverage fragment program,
+    /// `SVX_WIRE_OVERLAY`: this wire pipeline's first program with the bridge's coverage fragment program,
     /// drawing into the coverage and wire depth targets; made at its first use.
     #[cfg(windows)]
     pub(crate) fn wire_overlay(&self) -> Option<Handle> {
@@ -494,12 +494,12 @@ impl MetalPipeline {
                     first = %self.stages.first().map_or("", |(s, _)| s.hash.as_str()),
                     mesh = src.mesh,
                     build_ms = started.elapsed().as_millis() as u64,
-                    "WINMAC_WIRE_OVERLAY: overlay pipeline made"
+                    "SVX_WIRE_OVERLAY: overlay pipeline made"
                 );
                 Some(h)
             }
             Some(Err(e)) => {
-                tracing::warn!(error = %e, mesh = src.mesh, "WINMAC_WIRE_OVERLAY: overlay pipeline refused");
+                tracing::warn!(error = %e, mesh = src.mesh, "SVX_WIRE_OVERLAY: overlay pipeline refused");
                 None
             }
             None => None,
@@ -508,37 +508,37 @@ impl MetalPipeline {
         h
     }
 
-    /// `WINMAC_RAIN_LAYER`: it draws the refraction or the colour of raindrops, and has a pipeline into the layer.
+    /// `SVX_RAIN_LAYER`: it draws the refraction or the colour of raindrops, and has a pipeline into the layer.
     #[cfg(windows)]
     pub(crate) fn rain_layer(&self) -> bool {
         !self.compute && self.stages.iter().any(|(s, _)| crate::metal::rain_layer::drops(&s.hash)) && self.drops().is_some()
     }
 
-    /// The pipeline `WINMAC_RAIN_LAYER` draws this one's drops with: its two programs into the layer, with its depth.
+    /// The pipeline `SVX_RAIN_LAYER` draws this one's drops with: its two programs into the layer, with its depth.
     #[cfg(windows)]
     pub(crate) fn drops(&self) -> Option<Handle> {
         *self.drops.get_or_init(|| {
             let src = self.variant_src.as_ref().filter(|s| s.geometry.is_none() && !s.mesh && s.inputs.is_empty() && self.stages.len() > 1)?;
             let started = std::time::Instant::now();
             let Some(targets) = crate::metal::rain_layer::targets(&src.targets) else {
-                tracing::warn!(blend = format_args!("{:#x}", src.targets.blend[0]), "WINMAC_RAIN_LAYER: drops that blend another way stay in the scene");
+                tracing::warn!(blend = format_args!("{:#x}", src.targets.blend[0]), "SVX_RAIN_LAYER: drops that blend another way stay in the scene");
                 return None;
             };
             let containers = stage_containers(&self.stages, &self.layout)?;
             match crate::metal::metal()?.render_pipeline(Program::Vertex(&containers[0]), Some(&containers[1]), &targets, &[]) {
                 Ok(p) => {
-                    tracing::info!(ms = started.elapsed().as_millis() as u64, "WINMAC_RAIN_LAYER: the drops' pipeline into the layer made");
+                    tracing::info!(ms = started.elapsed().as_millis() as u64, "SVX_RAIN_LAYER: the drops' pipeline into the layer made");
                     Some(p.handle)
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "WINMAC_RAIN_LAYER: the drops' pipeline into the layer refused");
+                    tracing::warn!(%error, "SVX_RAIN_LAYER: the drops' pipeline into the layer refused");
                     None
                 }
             }
         })
     }
 
-    /// Whether this pipeline's draws are kept for `WINMAC_WIRE_OVERLAY` (it has, or may still get, an overlay
+    /// Whether this pipeline's draws are kept for `SVX_WIRE_OVERLAY` (it has, or may still get, an overlay
     /// variant).
     #[cfg(windows)]
     pub(crate) fn has_wire_overlay(&self) -> bool {
@@ -552,12 +552,12 @@ impl MetalPipeline {
     /// own, or, where an attachment's format is not the one the title's pipeline names for it, one made with the
     /// attachment's. A pipeline made for R10G10B10A2 that draws into an R11G11B10 target stores its output in
     /// the wrong encoding for the target, so what the target is read back as is noise. Made once for each set
-    /// of formats. `WINMAC_METAL_RT_VARIANTS=0` keeps the title's pipeline.
+    /// of formats. `SVX_METAL_RT_VARIANTS=0` keeps the title's pipeline.
     #[cfg(windows)]
     pub(crate) fn handle_for(&self, attached: &[u64; 8]) -> Handle {
         let Some(src) = &self.variant_src else { return self.handle };
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if !*ON.get_or_init(|| std::env::var("WINMAC_METAL_RT_VARIANTS").map_or(true, |v| v != "0")) {
+        if !*ON.get_or_init(|| std::env::var("SVX_METAL_RT_VARIANTS").map_or(true, |v| v != "0")) {
             return self.handle;
         }
         let Some(want) = retargeted(&src.targets.colors, attached) else { return self.handle };
@@ -612,7 +612,7 @@ impl MetalPipeline {
     }
 
     /// Stage-2 Metal IR pre-warming for a standalone vertex, mesh, or pixel
-    /// shader: applies `WINMAC_SHADER_REPLACE`, serializes its per-stage root
+    /// shader: applies `SVX_SHADER_REPLACE`, serializes its per-stage root
     /// signature, and invokes the bridge's `WARM_IR_ONLY` entry so the `.ir`
     /// cache is populated ahead of play.
     pub(crate) fn warm_shader_ir(shader: &Arc<Shader>) -> Result<(), String> {
@@ -630,7 +630,7 @@ impl MetalPipeline {
             .ok_or_else(|| "shader did not translate".to_owned())?;
         if vis == Visibility::Mesh
             && super::link_mesh_outputs()
-            && winmac_shader::emit::mesh_outputs(&translated.host.dxil)
+            && silvex_shader::emit::mesh_outputs(&translated.host.dxil)
                 .is_some_and(|o| o.bytes() > super::link_mesh_over())
         {
             return Ok(());
@@ -674,14 +674,14 @@ impl MetalPipeline {
         // Mesh outputs over Metal's 32 KiB: translated again together with
         // the pixel shader, as the D3D12 path does.
         if let Some(ms) = mesh.filter(|_| super::link_mesh_outputs())
-            && let Some(bytes) = winmac_shader::emit::mesh_outputs(&ms.translated()?.host.dxil).map(|o| o.bytes())
+            && let Some(bytes) = silvex_shader::emit::mesh_outputs(&ms.translated()?.host.dxil).map(|o| o.bytes())
             && bytes > super::link_mesh_over()
             && let Some((ms, ps)) = super::translate_linked(ms, find("pixel").map(Arc::as_ref))
         {
             stages = vec![(ms, Visibility::Mesh)];
             stages.extend(ps.map(|ps| (ps, Visibility::Pixel)));
         }
-        // `WINMAC_SHADER_REPLACE`: a named program's stage takes its replacement's
+        // `SVX_SHADER_REPLACE`: a named program's stage takes its replacement's
         // code, and the interface it binds through, in the translation's place: the layout, the
         // container below and the list's binds are all made from the stage as it is here.
         for (s, _) in &mut stages {
@@ -689,7 +689,7 @@ impl MetalPipeline {
                 *s = with;
             }
         }
-        let host: Vec<(&winmac_shader::emit::HostShader, Visibility)> =
+        let host: Vec<(&silvex_shader::emit::HostShader, Visibility)> =
             stages.iter().map(|(s, v)| Some((&s.translated()?.host, *v))).collect::<Option<_>>()?;
         let layout = layout(&host, compute.is_some(), true);
         let stage_samplers = |v: Visibility| {
@@ -707,7 +707,7 @@ impl MetalPipeline {
                 0
             }
         };
-        let container = |shader: &winmac_shader::emit::HostShader, v: Visibility| {
+        let container = |shader: &silvex_shader::emit::HostShader, v: Visibility| {
             with_root_signature(&shader.dxil, &layout.root.for_stage(v).serialize())
         };
         if compute.is_some() {
@@ -728,8 +728,8 @@ impl MetalPipeline {
                     }
                     let barrier_after = barrier_after_pipes().contains(&shaders[0].hash.to_ascii_lowercase());
                     let heap_ray_queries = host[0].0.heap && host[0].0.uses_ray_queries();
-                    let structure_slots = winmac_shader::emit::queries::SLOT_STRUCTURE
-                        ..winmac_shader::emit::queries::SLOT_STRUCTURE + winmac_shader::emit::queries::STRUCTURES;
+                    let structure_slots = silvex_shader::emit::queries::SLOT_STRUCTURE
+                        ..silvex_shader::emit::queries::SLOT_STRUCTURE + silvex_shader::emit::queries::STRUCTURES;
                     let heap_only_rtas =
                         heap_ray_queries && !host[0].0.root_srvs.iter().any(|s| structure_slots.contains(s));
                     Some(count_made(0, MetalPipeline {
@@ -782,10 +782,10 @@ impl MetalPipeline {
             if stages[0].1 != Visibility::Vertex {
                 return refuse(1, "a rectangle list without a vertex shader", shaders);
             }
-            if host.get(1).is_some_and(|(ps, _)| winmac_shader::emit::needs_vertex_deltas(&ps.dxil)) {
+            if host.get(1).is_some_and(|(ps, _)| silvex_shader::emit::needs_vertex_deltas(&ps.dxil)) {
                 return refuse(1, "non-provoking vertex values in a rectangle list", shaders);
             }
-            match winmac_shader::emit::rectangle_gs(&host[0].0.dxil) {
+            match silvex_shader::emit::rectangle_gs(&host[0].0.dxil) {
                 Ok(gs) => Some(gs),
                 Err(e) => {
                     tracing::warn!(error = %e, ?shaders, "metal: no rectangle geometry shader");
@@ -799,18 +799,18 @@ impl MetalPipeline {
             Ok(t) => t,
             Err(why) => return refuse(2, why, shaders),
         };
-        // `WINMAC_CONSERVATIVE_GRID`: the geometry shader that covers every cell a volume touches.
+        // `SVX_CONSERVATIVE_GRID`: the geometry shader that covers every cell a volume touches.
         let grid = geometry.is_none()
             && conservative_grid_on()
             && conservative_grid(&g.rasterizer, &targets, stages[0].1 == Visibility::Vertex, inputs.len(), host.get(1).map(|(ps, _)| ps.dxil.as_slice()));
         let geometry = if grid {
             let culled = match raster.cull {
-                1 => winmac_shader::emit::Culled::Front,
-                2 => winmac_shader::emit::Culled::Back,
-                _ => winmac_shader::emit::Culled::None,
+                1 => silvex_shader::emit::Culled::Front,
+                2 => silvex_shader::emit::Culled::Back,
+                _ => silvex_shader::emit::Culled::None,
             };
-            winmac_shader::emit::conservative_gs(&host[0].0.dxil, culled, raster.winding == 1, grid_layers())
-                .inspect_err(|e| tracing::warn!(error = %e, ?shaders, "WINMAC_CONSERVATIVE_GRID: no geometry shader; drawn as before"))
+            silvex_shader::emit::conservative_gs(&host[0].0.dxil, culled, raster.winding == 1, grid_layers())
+                .inspect_err(|e| tracing::warn!(error = %e, ?shaders, "SVX_CONSERVATIVE_GRID: no geometry shader; drawn as before"))
                 .ok()
         } else {
             geometry
@@ -837,7 +837,7 @@ impl MetalPipeline {
             let variant = super::translate("pixel", &bytes, Some(options)).0.ok()
                 .filter(|changed| changed.host.dxil != host[1].0.dxil)
                 .and_then(|changed| container(&changed.host, Visibility::Pixel).ok());
-            tracing::info!(limit, ready = variant.is_some(), "WINMAC_GLASS_LIMIT: static glass pixel shader");
+            tracing::info!(limit, ready = variant.is_some(), "SVX_GLASS_LIMIT: static glass pixel shader");
             variant
         } else {
             None
@@ -850,7 +850,7 @@ impl MetalPipeline {
                 if crate::metal::not_cached() {
                     return Err(error);
                 }
-                tracing::warn!(%error, "WINMAC_GLASS_LIMIT: retrying the original pipeline");
+                tracing::warn!(%error, "SVX_GLASS_LIMIT: retrying the original pipeline");
                 m.render_pipeline(first, fragment, &targets, &inputs)
             }),
             None => m.render_pipeline(first, fragment, &targets, &inputs),
@@ -864,14 +864,14 @@ impl MetalPipeline {
             match (result, m.render_pipeline(Program::Vertex(&containers[0]), fragment, &targets, &inputs)) {
                 (Ok(p), Ok(plain)) => {
                     grid_plain = Some(plain.handle);
-                    tracing::info!(?shaders, cull = raster.cull, "WINMAC_CONSERVATIVE_GRID: draws into every cell its volumes touch");
+                    tracing::info!(?shaders, cull = raster.cull, "SVX_CONSERVATIVE_GRID: draws into every cell its volumes touch");
                     Ok(p)
                 }
                 (Err(e), Ok(plain)) => {
                     if crate::metal::not_cached() {
                         return None;
                     }
-                    tracing::warn!(error = %e, ?shaders, "WINMAC_CONSERVATIVE_GRID: refused; drawn as before");
+                    tracing::warn!(error = %e, ?shaders, "SVX_CONSERVATIVE_GRID: refused; drawn as before");
                     geometry = None;
                     geometry_bytes = None;
                     Ok(plain)
@@ -906,7 +906,7 @@ impl MetalPipeline {
             0
         };
         let static_samplers = stages.iter().map(|&(_, v)| stage_samplers(v)).collect();
-        // `WINMAC_WIRE_OVERLAY`: wires with no input layout and no geometry program, that write no UAV or
+        // `SVX_WIRE_OVERLAY`: wires with no input layout and no geometry program, that write no UAV or
         // title memory (atomics, counters are not scene geometry), keep their first program for the overlay.
         let writes = stages.iter().any(|(s, _)| {
             s.translated().is_none_or(|t| t.host.memory_writes || t.host.heap_writes || !t.host.root_uavs.is_empty())
@@ -946,7 +946,7 @@ impl MetalPipeline {
             heap_ray_queries: false,
             heap_only_rtas: false,
         });
-        // `WINMAC_RAIN_LAYER`: the drops' pipeline into the layer with the title's own, not at the first rain.
+        // `SVX_RAIN_LAYER`: the drops' pipeline into the layer with the title's own, not at the first rain.
         #[cfg(windows)]
         if crate::metal::rain_layer::on() {
             made.rain_layer();
@@ -956,7 +956,7 @@ impl MetalPipeline {
 }
 
 /// Parses a comma-separated list of compute shader hashes for
-/// `WINMAC_METAL_BARRIER_AFTER_PIPES` (case-insensitive, trimmed).
+/// `SVX_METAL_BARRIER_AFTER_PIPES` (case-insensitive, trimmed).
 fn parse_barrier_after_pipes(raw: &str) -> std::collections::HashSet<String> {
     raw.split(',')
         .map(|s| s.trim().to_ascii_lowercase())
@@ -964,19 +964,19 @@ fn parse_barrier_after_pipes(raw: &str) -> std::collections::HashSet<String> {
         .collect()
 }
 
-/// Opt-in compute shader hashes (`WINMAC_METAL_BARRIER_AFTER_PIPES=<hash,...>`,
+/// Opt-in compute shader hashes (`SVX_METAL_BARRIER_AFTER_PIPES=<hash,...>`,
 /// default empty/off) after which Metal emits a targeted compute memory barrier.
 fn barrier_after_pipes() -> &'static std::collections::HashSet<String> {
     static PIPES: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
     PIPES.get_or_init(|| {
-        let set = std::env::var("WINMAC_METAL_BARRIER_AFTER_PIPES")
+        let set = std::env::var("SVX_METAL_BARRIER_AFTER_PIPES")
             .ok()
             .map(|v| parse_barrier_after_pipes(&v))
             .unwrap_or_default();
         if !set.is_empty() {
             tracing::info!(
                 count = set.len(),
-                "WINMAC_METAL_BARRIER_AFTER_PIPES: emitting targeted compute barrier after {} pipeline(s)",
+                "SVX_METAL_BARRIER_AFTER_PIPES: emitting targeted compute barrier after {} pipeline(s)",
                 set.len()
             );
         }
@@ -985,13 +985,13 @@ fn barrier_after_pipes() -> &'static std::collections::HashSet<String> {
 }
 
 /// Whether pipelines are logged with the handle the bridge names them by: with
-/// `WINMAC_METAL_GPU_TIMES` (its per-pipeline times) or `WINMAC_METAL_FRAME_LEVELS=2`
+/// `SVX_METAL_GPU_TIMES` (its per-pipeline times) or `SVX_METAL_FRAME_LEVELS=2`
 /// (its per-frame pipeline counts).
 fn names_handles() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        std::env::var_os("WINMAC_METAL_GPU_TIMES").is_some()
-            || std::env::var("WINMAC_METAL_FRAME_LEVELS").as_deref() == Ok("2")
+        std::env::var_os("SVX_METAL_GPU_TIMES").is_some()
+            || std::env::var("SVX_METAL_FRAME_LEVELS").as_deref() == Ok("2")
     })
 }
 
@@ -1023,7 +1023,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_pipelines_programs_are_made_again_byte_for_byte() {
-        use winmac_shader::native::{HwStage, RootType};
+        use silvex_shader::native::{HwStage, RootType};
         let stage = |name, stage, v, fill: u8, root_cbvs, dwords: u32| {
             // A container of one part.
             let part: Vec<u8> = [b"DXIL".as_slice(), &4096u32.to_le_bytes(), &[fill; 4096]].concat();
@@ -1033,11 +1033,11 @@ mod tests {
             dxil[28..32].copy_from_slice(&1u32.to_le_bytes());
             dxil[32..36].copy_from_slice(&36u32.to_le_bytes());
             dxil.extend(part);
-            let host = winmac_shader::emit::HostShader {
+            let host = silvex_shader::emit::HostShader {
                 stage,
                 dxil,
                 user_data: (0..dwords)
-                    .map(|dword| winmac_shader::emit::UserData { index: dword, slot: 0, root: RootType::Constants, dword })
+                    .map(|dword| silvex_shader::emit::UserData { index: dword, slot: 0, root: RootType::Constants, dword })
                     .collect(),
                 samplers: Vec::new(),
                 static_samplers: Vec::new(),

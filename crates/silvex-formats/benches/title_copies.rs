@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::hint::black_box;
 use std::time::Instant;
 
-use winmac_formats::extents::Extents;
+use silvex_formats::extents::Extents;
 
 /// A world's copies, ~9,000 over 40 regions, every list asking for each.
 const COPIES: usize = 9_000;
@@ -75,7 +75,7 @@ fn windows(lcg: &mut Lcg) -> Vec<(usize, usize)> {
         .collect()
 }
 
-/// winmac-gpu's `Ranges` (private there): byte ranges `[from, to)`, in
+/// silvex-gpu's `Ranges` (private there): byte ranges `[from, to)`, in
 /// order and apart, the same shape per entry. What a title copy does to
 /// each is `Ranges::remove`, so it is here with the same searches.
 #[derive(Clone, Default, Debug, PartialEq, Eq)]

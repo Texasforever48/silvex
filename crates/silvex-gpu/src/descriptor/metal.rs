@@ -1,4 +1,4 @@
-//! mac: a shader-visible title heap's Metal twin (`WINMAC_GPU=metal`): an
+//! mac: a shader-visible title heap's Metal twin (`SVX_GPU=metal`): an
 //! array of Apple's shader-converter descriptor entries (24 bytes: GPU
 //! address, texture view id, metadata) in the title's slot order, in memory
 //! of ours wrapped for the GPU. Translated shaders index it at the title's
@@ -13,11 +13,11 @@
 //! A view heap's twin also serves shaders that read title memory at
 //! addresses they compute: after the title's slots, a pair of entries per
 //! wrap and a page table naming them (`crate::metal::pages`), and the view
-//! addresses (`winmac_shader::emit`, "View addresses"), four dwords per
+//! addresses (`silvex_shader::emit`, "View addresses"), four dwords per
 //! slot as the D3D12 path's host heap keeps them. Draws and dispatches with
 //! no view heap bound use a twin of our own with no title slots ([`own`]).
 //!
-//! As translated shaders expect of the host's heaps (`winmac_shader::emit`,
+//! As translated shaders expect of the host's heaps (`silvex_shader::emit`,
 //! "Heap indices" and "Buffer views at computed heap indices"): a view
 //! heap's twin has at least `HEAP_VIEWS` entries and a sampler heap's
 //! `HEAP_SAMPLERS`, those past the title's slots and the pairs null (the
@@ -89,7 +89,7 @@ struct SlotMeta {
     texture: Option<Arc<crate::metal::texture::MetalTexture>>,
     /// The first level of `texture`'s view, 3 for that or coarser.
     level: u8,
-    /// `WINMAC_METAL_TEX_VIEW_LEVELS`: `texture` lacks a level its view names
+    /// `SVX_METAL_TEX_VIEW_LEVELS`: `texture` lacks a level its view names
     /// for now (`crate::metal::texture::take_deferred`): the slot is looked
     /// at again.
     revisit: bool,
@@ -100,7 +100,7 @@ struct SlotMeta {
     cache_owner: Option<Arc<crate::metal::texture::MetalTexture>>,
     /// A sampler's or a null view's entry: kept with no texture to check.
     cache_sampler: bool,
-    /// `WINMAC_MIPS_ON_CARD`: the mip handle the entry is a
+    /// `SVX_MIPS_ON_CARD`: the mip handle the entry is a
     /// view of (0: none). Such an entry is never kept: the handle's texture
     /// changes under it.
     mip: u64,
@@ -123,7 +123,7 @@ struct SlotMeta {
     typed_view: Option<Arc<TypedView>>,
 }
 
-/// `WINMAC_METAL_VIEW_CACHE=1`: the entries made
+/// `SVX_METAL_VIEW_CACHE=1`: the entries made
 /// of the title's table views of textures and of its samplers, kept by the
 /// view's index and generation, so that a slot given a view made before is
 /// written without `VIEWS`, the resources' references, the texture lookup,
@@ -136,9 +136,9 @@ struct SlotMeta {
 fn view_cache_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_VIEW_CACHE");
+        let on = crate::switch::on("SVX_METAL_VIEW_CACHE");
         if on {
-            tracing::info!("WINMAC_METAL_VIEW_CACHE=1: entries of texture and sampler views are kept by view index");
+            tracing::info!("SVX_METAL_VIEW_CACHE=1: entries of texture and sampler views are kept by view index");
         }
         on
     })
@@ -188,7 +188,7 @@ struct ResolvedCachedView {
     typed_view: Option<Arc<TypedView>>,
 }
 
-/// mac: `WINMAC_METAL_BUFFER_CACHE=1` (off unless set): entries of buffer views (constant, table and placed) are
+/// mac: `SVX_METAL_BUFFER_CACHE=1` (off unless set): entries of buffer views (constant, table and placed) are
 /// kept by record while the wraps' move epoch (`crate::metal::memory::move_epoch`) stays where it was when they
 /// were made: a heap sync made the same buffer view record ~25,000 times a frame in the city, for slots the title
 /// copies it to (76 % of buffer entries made had been made that frame, 12 % 1-3 frames before). A slot written
@@ -200,9 +200,9 @@ struct ResolvedCachedView {
 fn buffer_cache_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_BUFFER_CACHE");
+        let on = crate::switch::on("SVX_METAL_BUFFER_CACHE");
         if on {
-            tracing::info!("WINMAC_METAL_BUFFER_CACHE=1: buffer view entries are kept by record while no wrap moves");
+            tracing::info!("SVX_METAL_BUFFER_CACHE=1: buffer view entries are kept by record while no wrap moves");
         }
         on
     })
@@ -410,7 +410,7 @@ fn with_kept_view<R>(i: u32, generation: u32, f: impl FnOnce(&CachedMetalView) -
 /// Keep only empty allocations. Take the vectors out of TLS while working:
 /// a release can re-enter the recorder and must see its own scratch space.
 fn scratch_on() -> bool {
-    const NAME: &str = "WINMAC_METAL_SYNC_SCRATCH";
+    const NAME: &str = "SVX_METAL_SYNC_SCRATCH";
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     crate::ab::flag(NAME, *ON.get_or_init(|| crate::switch::on(NAME)), |v| v != "0")
 }
@@ -511,8 +511,8 @@ fn insert_view_cache_batch(entries: &mut Vec<(u32, CachedMetalView)>, forgot_bef
     }
 }
 
-/// `WINMAC_METAL_PLACED_CACHE=1` (with
-/// `WINMAC_METAL_VIEW_CACHE=1`): the entries of texture views named whole
+/// `SVX_METAL_PLACED_CACHE=1` (with
+/// `SVX_METAL_VIEW_CACHE=1`): the entries of texture views named whole
 /// in their records (`super::inline::PLACED`: a view shape and an address),
 /// kept by the record's 64 bits, which say all of the view. A shard that
 /// grows past [`PLACED_CACHE_CAP`] drops the entries of evicted textures,
@@ -520,9 +520,9 @@ fn insert_view_cache_batch(entries: &mut Vec<(u32, CachedMetalView)>, forgot_bef
 fn placed_cache_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = view_cache_on() && crate::switch::on("WINMAC_METAL_PLACED_CACHE");
+        let on = view_cache_on() && crate::switch::on("SVX_METAL_PLACED_CACHE");
         if on {
-            tracing::info!("WINMAC_METAL_PLACED_CACHE=1: entries of placed texture views are kept by record");
+            tracing::info!("SVX_METAL_PLACED_CACHE=1: entries of placed texture views are kept by record");
         }
         on
     })
@@ -567,14 +567,14 @@ impl PlacedShard {
     }
 }
 
-/// `WINMAC_METAL_AMORTIZE_VIEW_PRUNE=1`: a placed
+/// `SVX_METAL_AMORTIZE_VIEW_PRUNE=1`: a placed
 /// cache shard past its cap is swept again only after it grows.
 fn amortize_placed_sweeps() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_AMORTIZE_VIEW_PRUNE");
+        let on = crate::switch::on("SVX_METAL_AMORTIZE_VIEW_PRUNE");
         if on {
-            tracing::info!("WINMAC_METAL_AMORTIZE_VIEW_PRUNE=1: a placed view cache shard is swept again only after it grows");
+            tracing::info!("SVX_METAL_AMORTIZE_VIEW_PRUNE=1: a placed view cache shard is swept again only after it grows");
         }
         on
     })
@@ -582,7 +582,7 @@ fn amortize_placed_sweeps() -> bool {
 
 /// Kept entries of placed texture views, by record key.
 static PLACED_CACHE: [RwLock<Option<PlacedShard>>; VIEW_CACHE_SHARDS] = [const { RwLock::new(None) }; VIEW_CACHE_SHARDS];
-/// Sweeps of [`PLACED_CACHE`] shards, and their CPU time (ns, with `WINMAC_METAL_STATS`).
+/// Sweeps of [`PLACED_CACHE`] shards, and their CPU time (ns, with `SVX_METAL_STATS`).
 static PLACED_SWEEPS: AtomicU64 = AtomicU64::new(0);
 static PLACED_SWEEP_NS: AtomicU64 = AtomicU64::new(0);
 
@@ -796,12 +796,12 @@ impl MetalHeap {
         let m = crate::metal::metal()?;
         // A view heap's pairs after its slots (`crate::metal::pages`), below
         // the null views; at least as many entries as shaders may index.
-        let (views, samplers) = (winmac_shader::emit::HEAP_VIEWS as usize, winmac_shader::emit::HEAP_SAMPLERS as usize);
+        let (views, samplers) = (silvex_shader::emit::HEAP_VIEWS as usize, silvex_shader::emit::HEAP_SAMPLERS as usize);
         let entries_count = if sampler {
             (count as usize).max(samplers)
         } else {
             let pairs_end = count as usize + pages::PAIR_ENTRIES as usize;
-            if pairs_end > winmac_shader::emit::NULL_STRUCTURE_VIEW as usize {
+            if pairs_end > silvex_shader::emit::NULL_STRUCTURE_VIEW as usize {
                 tracing::warn!(count, "metal: a view heap too large for its pairs below the null views");
             }
             pairs_end.max(views)
@@ -878,7 +878,7 @@ impl MetalHeap {
             // null raw views with a stand-in for typed accesses (a texture
             // buffer id 0 faults the GPU).
             let null = Entry { gpu: 0, view: stand_in(0).unwrap_or(0), metadata: 0 };
-            for i in [winmac_shader::emit::NULL_BUFFER_VIEW - 1, winmac_shader::emit::NULL_BUFFER_VIEW] {
+            for i in [silvex_shader::emit::NULL_BUFFER_VIEW - 1, silvex_shader::emit::NULL_BUFFER_VIEW] {
                 if (i as usize) < entries_count {
                     // SAFETY: inside the entries.
                     unsafe { entries.add(i as usize).write(null) };
@@ -957,7 +957,7 @@ impl MetalHeap {
     }
 
     /// Entry `index` as a test sets it, in place of a view of the title's.
-    #[cfg(all(test, winmac_dxc_metal))]
+    #[cfg(all(test, silvex_dxc_metal))]
     pub(crate) fn set_for_test(&self, index: usize, entry: Entry) {
         assert!(index * size_of::<Entry>() < self.bytes);
         // SAFETY: inside the entries (checked); no GPU work reads them while a test writes.
@@ -1010,7 +1010,7 @@ impl MetalHeap {
     /// empty TLAS build.
     pub(crate) fn refresh_structures(&self, kept: &mut Vec<crate::metal::rt::Kept>) {
         let Some(empty_gpu) = crate::metal::rt::empty_header() else { return };
-        let null_slot = winmac_shader::emit::NULL_STRUCTURE_VIEW;
+        let null_slot = silvex_shader::emit::NULL_STRUCTURE_VIEW;
         if self.null_structure_gpu.load(Ordering::Acquire) != empty_gpu {
             let cap = self.bytes / size_of::<Entry>();
             if (null_slot as usize) < cap {
@@ -1518,11 +1518,11 @@ impl MetalHeap {
         let move_before = crate::metal::memory::move_epoch();
         // The slot stops showing its texture before the new entry is made, so
         // that a texture this slot alone showed from a finer level can be
-        // made smaller for it (`WINMAC_METAL_TEX_VIEW_LEVELS`).
+        // made smaller for it (`SVX_METAL_TEX_VIEW_LEVELS`).
         if had_tex && let Some(old) = self.slot_textures.get(index) {
             crate::metal::texture::note_slot_level(&old, self.slot_levels[idx_u].load(Ordering::Relaxed), false);
         }
-        // `WINMAC_MIPS_ON_CARD`: a view of a mip handle is
+        // `SVX_MIPS_ON_CARD`: a view of a mip handle is
         // noted before its entry is made, under the stripe's lock: an
         // exchange of the handle's texture that runs meanwhile finds the
         // slot and writes it again when this is done ([`remake_mip`]).
@@ -1542,7 +1542,7 @@ impl MetalHeap {
             note_make_kind(view.as_deref(), &meta, at.elapsed().as_nanos() as u64);
             note_make_recurrence(view.as_deref(), &meta, key);
         }
-        // mac (`WINMAC_METAL_MIP_KEEP`, on): a view of a mip handle that shows no texture yet, in a slot showing
+        // mac (`SVX_METAL_MIP_KEEP`, on): a view of a mip handle that shows no texture yet, in a slot showing
         // another level set of the same texture, keeps that one until the handle's exchange writes the slot again
         // ([`remake_mip`]) instead of reading zeros meanwhile (black, and see-through where alpha is tested).
         let keep = mip_keep_on()
@@ -1606,7 +1606,7 @@ impl MetalHeap {
                 wrap: None,
                 typed_view: None,
             });
-        // mac (`WINMAC_METAL_BUFFER_CACHE`): a buffer entry of a wrap, whole, no texture, not a shadow's.
+        // mac (`SVX_METAL_BUFFER_CACHE`): a buffer entry of a wrap, whole, no texture, not a shadow's.
         let cached = cached.or_else(|| {
             (cache
                 && buffer_cache_on()
@@ -1739,7 +1739,7 @@ impl MetalHeap {
     }
 
     /// Whether entries of views of record generation `generation` are kept:
-    /// table views, and with `WINMAC_METAL_PLACED_CACHE` placed views in a
+    /// table views, and with `SVX_METAL_PLACED_CACHE` placed views in a
     /// view heap.
     fn cacheable(&self, generation: u32) -> bool {
         match super::inline::kind(generation) {
@@ -1931,7 +1931,7 @@ impl MetalHeap {
         self.set_slot(index, entry, None, late, old);
     }
 
-    /// `WINMAC_MIPS_ON_CARD`, [`remake_mip_batch`]: applies a slice of slot
+    /// `SVX_MIPS_ON_CARD`, [`remake_mip_batch`]: applies a slice of slot
     /// remakes belonging to one stripe of this heap under a single stripe lock,
     /// reusing computed [`Entry`] results for identical `(resource, desc)`
     /// descriptors within the batch. Appends displaced textures to `displaced`
@@ -2435,7 +2435,7 @@ fn forget_missed_heap(heap: usize) {
     }
 }
 
-/// `WINMAC_METAL_LATE_ENTRIES=1`: a slot that
+/// `SVX_METAL_LATE_ENTRIES=1`: a slot that
 /// newly views a copy waiting for its upload, or one bound again whose
 /// memory may have changed since it was uploaded (uploaded again before the
 /// next submission, `crate::metal::texture::queue_upload`), takes its entry
@@ -2446,9 +2446,9 @@ fn forget_missed_heap(heap: usize) {
 pub(crate) fn late_entries() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_METAL_LATE_ENTRIES");
+        let on = crate::switch::on("SVX_METAL_LATE_ENTRIES");
         if on {
-            tracing::info!("WINMAC_METAL_LATE_ENTRIES=1: entries of slots that wait for an upload are written by the GPU after it");
+            tracing::info!("SVX_METAL_LATE_ENTRIES=1: entries of slots that wait for an upload are written by the GPU after it");
         }
         on
     })
@@ -2482,7 +2482,7 @@ pub(crate) fn has_late() -> bool {
     HAS_LATE.load(Ordering::Acquire)
 }
 
-/// `WINMAC_MIPS_ON_CARD`: batched remake of mip-handle slots across heaps.
+/// `SVX_MIPS_ON_CARD`: batched remake of mip-handle slots across heaps.
 /// Resolves live heaps once, groups slot updates by `(heap, stripe)` so
 /// `BUILDING.read()` and each stripe lock are acquired once per batch/group,
 /// deduplicates identical `(resource, desc)` views, and drops displaced
@@ -2792,7 +2792,7 @@ fn entry(view: &View, sampler: bool, meta: &mut SlotMeta) -> Entry {
         }
         View::Shader(resource, desc) | View::Unordered(resource, _, desc) => {
             let unordered = matches!(view, View::Unordered(..));
-            // A ray-tracing structure's view (`WINMAC_STRUCTURE_VIEWS=1`):
+            // A ray-tracing structure's view (`SVX_STRUCTURE_VIEWS=1`):
             // shaders walk it by address.
             if crate::mac_switches::structure_views()
                 && let Some(location) = super::host::structure_location(view)
@@ -2835,7 +2835,7 @@ fn entry(view: &View, sampler: bool, meta: &mut SlotMeta) -> Entry {
                 meta.cache_sampler = true;
                 null_view(desc[..10].try_into().ok(), *unordered)
             } else if crate::mips::is_handle(address) {
-                // `WINMAC_MIPS_ON_CARD`: a view of a mip
+                // `SVX_MIPS_ON_CARD`: a view of a mip
                 // handle is a view of the texture the handle shows now
                 // (`crate::metal::mipcard`), the view's levels the title's
                 // ([`MetalTexture::view`] takes the texture's first level
@@ -2851,7 +2851,7 @@ fn entry(view: &View, sampler: bool, meta: &mut SlotMeta) -> Entry {
                 let made = shown.and_then(|(t, first)| {
                     let held = t.drop.max(first);
                     let mut e = texture_entry_of(t, std::ptr::null(), words, *unordered, meta, first)?;
-                    // Diagnostics (`WINMAC_MIPS_VIEW_FLOOR=<n>`, unset: 0): the view shows no level
+                    // Diagnostics (`SVX_MIPS_VIEW_FLOOR=<n>`, unset: 0): the view shows no level
                     // finer than `n`, by its LOD clamp, to tell what a finer level adds to the picture
                     // from a fault (the levels are on the card all the same).
                     let floor = crate::metal::mipcard::view_floor();
@@ -3016,25 +3016,25 @@ static PLACED_MISSES: AtomicU64 = AtomicU64::new(0);
 static MIP_NULLS: AtomicU64 = AtomicU64::new(0);
 
 /// mac: of [`MIP_NULLS`], slots that kept the other level set of the same texture they showed instead
-/// (`WINMAC_METAL_MIP_KEEP`).
+/// (`SVX_METAL_MIP_KEEP`).
 static MIP_KEPT: AtomicU64 = AtomicU64::new(0);
 
 /// mac: views of a mip handle showing no texture yet that took the texture another handle of the same texture
-/// shows (another level set of it) instead of a null (`WINMAC_METAL_MIP_KEEP`).
+/// shows (another level set of it) instead of a null (`SVX_METAL_MIP_KEEP`).
 static MIP_STOOD_IN: AtomicU64 = AtomicU64::new(0);
 
-/// mac: whether a slot keeps the texture it shows for a view of a mip handle (`WINMAC_METAL_MIP_KEEP`): the view's
+/// mac: whether a slot keeps the texture it shows for a view of a mip handle (`SVX_METAL_MIP_KEEP`): the view's
 /// handle shows none yet (`null`), its texture is known (`ident`, 0: not), the slot shows a texture, the texture of
 /// the same `ident` (`slot_ident`), and has no late entry still to write (whose order a kept entry would break).
 fn keeps_level_set(null: bool, ident: u64, had_tex: bool, slot_ident: u64, late: bool) -> bool {
     null && ident != 0 && had_tex && slot_ident == ident && !late
 }
 
-/// mac: `WINMAC_METAL_MAKE_KINDS=1` (off; diagnostics): the entries heap syncs make (not from a kept entry), by
+/// mac: `SVX_METAL_MAKE_KINDS=1` (off; diagnostics): the entries heap syncs make (not from a kept entry), by
 /// kind, with the time their making took, in a line with the frame summary.
 fn make_kinds_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_METAL_MAKE_KINDS"))
+    *ON.get_or_init(|| crate::switch::on("SVX_METAL_MAKE_KINDS"))
 }
 
 /// The kinds of [`note_make_kind`].
@@ -3082,7 +3082,7 @@ fn note_make_kind(view: Option<&View>, meta: &SlotMeta, ns: u64) {
     MAKE_NS[k].fetch_add(ns, Ordering::Relaxed);
 }
 
-/// With [`make_kinds_on`] and `WINMAC_METAL_MAKE_RECUR=1` (a lock per making and a map of every record: for
+/// With [`make_kinds_on`] and `SVX_METAL_MAKE_RECUR=1` (a lock per making and a map of every record: for
 /// measuring only): buffer entries made (constant, table and placed buffer views, of no missed wrap), by
 /// when their record was last made: this frame, 1-3 frames before, 4-60, longer, never.
 static RECUR: Mutex<Option<HashMap<u64, u64>>> = Mutex::new(None);
@@ -3090,7 +3090,7 @@ static RECUR_N: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
 
 fn note_make_recurrence(view: Option<&View>, meta: &SlotMeta, key: u64) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| crate::switch::on("WINMAC_METAL_MAKE_RECUR")) {
+    if !*ON.get_or_init(|| crate::switch::on("SVX_METAL_MAKE_RECUR")) {
         return;
     }
     let buffer = match view {
@@ -3181,12 +3181,12 @@ pub(crate) fn make_kinds_log(frames: f64) {
     );
 }
 
-/// mac: `WINMAC_METAL_MIP_KEEP` (on; `0` off): see `write_view_in_stripe`.
+/// mac: `SVX_METAL_MIP_KEEP` (on; `0` off): see `write_view_in_stripe`.
 fn mip_keep_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_METAL_MIP_KEEP").map_or(true, |v| v.trim() != "0");
-        tracing::info!(on, "WINMAC_METAL_MIP_KEEP: a slot made at a mip handle with no texture yet shows another level set of the same texture, the one another handle shows or the one the slot showed");
+        let on = std::env::var("SVX_METAL_MIP_KEEP").map_or(true, |v| v.trim() != "0");
+        tracing::info!(on, "SVX_METAL_MIP_KEEP: a slot made at a mip handle with no texture yet shows another level set of the same texture, the one another handle shows or the one the slot showed");
         on
     })
 }
@@ -3281,7 +3281,7 @@ fn srv_swizzle(format: u64, mapping: u32, opaque: bool) -> u64 {
 fn texture_entry(resource: This, desc: Option<&[u32; 10]>, unordered: bool, meta: &mut SlotMeta) -> Option<Entry> {
     // In the view's format where Metal views the texture's so, else the
     // memory's texture in that format.
-    // The first level a 2D shader view names (`WINMAC_METAL_TEX_VIEW_LEVELS`:
+    // The first level a 2D shader view names (`SVX_METAL_TEX_VIEW_LEVELS`:
     // the texture has that level and the coarser ones); other views name 0.
     let first = match desc {
         Some(d) if !unordered && d[1] == 4 => d[4],
@@ -3634,14 +3634,14 @@ struct ShadowTyped {
     /// Bytes of its buffer (a 64 KiB multiple) and of the data it holds.
     alloc_bytes: usize,
     data_bytes: usize,
-    /// What it copies, for `WINMAC_METAL_SHADOW_REFRESH`: the title's bytes (address and length), where they go
+    /// What it copies, for `SVX_METAL_SHADOW_REFRESH`: the title's bytes (address and length), where they go
     /// (the CPU address of its piece of the buffer) and the fourth word of a widened RGB32 element.
     source: (u64, usize, usize, Option<u32>),
     /// The heap slots that show it ([`ShadowHold`]); nothing counts in it unless [`shadow_uses_on`].
     uses: Arc<ShadowUse>,
 }
 
-/// mac: how the shadow typed views are copied again from title memory (`WINMAC_METAL_SHADOW_REFRESH`, see
+/// mac: how the shadow typed views are copied again from title memory (`SVX_METAL_SHADOW_REFRESH`, see
 /// [`refresh_shadow_typed`]).
 #[derive(Clone, Copy, PartialEq)]
 enum ShadowRefresh {
@@ -3653,20 +3653,20 @@ enum ShadowRefresh {
 
 fn shadow_refresh_mode() -> ShadowRefresh {
     static MODE: std::sync::OnceLock<ShadowRefresh> = std::sync::OnceLock::new();
-    *MODE.get_or_init(|| match std::env::var("WINMAC_METAL_SHADOW_REFRESH").as_deref() {
+    *MODE.get_or_init(|| match std::env::var("SVX_METAL_SHADOW_REFRESH").as_deref() {
         Ok("1") => {
-            tracing::info!("WINMAC_METAL_SHADOW_REFRESH=1: shadow typed views are copied again from title memory before each submission");
+            tracing::info!("SVX_METAL_SHADOW_REFRESH=1: shadow typed views are copied again from title memory before each submission");
             ShadowRefresh::All
         }
         Ok("spans") => {
             tracing::info!(
-                "WINMAC_METAL_SHADOW_REFRESH=spans: shadow typed views are copied again from title memory before each submission, one read for each run of shadows within {SPAN_GAP} bytes"
+                "SVX_METAL_SHADOW_REFRESH=spans: shadow typed views are copied again from title memory before each submission, one read for each run of shadows within {SPAN_GAP} bytes"
             );
             ShadowRefresh::Spans
         }
         Ok("shown") => {
             tracing::info!(
-                "WINMAC_METAL_SHADOW_REFRESH=shown: the shadow typed views a heap slot shows are copied again from title memory before each submission, one read for each run of them within {SPAN_GAP} bytes; one no slot has shown for {SHADOW_IDLE_FRAMES} frames is let go"
+                "SVX_METAL_SHADOW_REFRESH=shown: the shadow typed views a heap slot shows are copied again from title memory before each submission, one read for each run of them within {SPAN_GAP} bytes; one no slot has shown for {SHADOW_IDLE_FRAMES} frames is let go"
             );
             ShadowRefresh::Shown
         }
@@ -3674,16 +3674,16 @@ fn shadow_refresh_mode() -> ShadowRefresh {
     })
 }
 
-/// mac: whether heap slots count the shadows they show: with `WINMAC_METAL_SHADOW_REFRESH=shown`, which needs the
-/// counts, and with `WINMAC_METAL_SHADOW_USES=1` (off unless set, to measure: the counts are kept and told with the
+/// mac: whether heap slots count the shadows they show: with `SVX_METAL_SHADOW_REFRESH=shown`, which needs the
+/// counts, and with `SVX_METAL_SHADOW_USES=1` (off unless set, to measure: the counts are kept and told with the
 /// frame summary while the refresh is whatever it is set to; `scan` also reads every live heap's entries at each
 /// summary to check the counts, and tells of every sixteenth shadow made).
 fn shadow_uses_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let set = std::env::var("WINMAC_METAL_SHADOW_USES").is_ok_and(|v| v == "1" || v == "scan");
+        let set = std::env::var("SVX_METAL_SHADOW_USES").is_ok_and(|v| v == "1" || v == "scan");
         if set {
-            tracing::info!("WINMAC_METAL_SHADOW_USES: the shadow typed views heap slots show are counted and told with the frame summary");
+            tracing::info!("SVX_METAL_SHADOW_USES: the shadow typed views heap slots show are counted and told with the frame summary");
         }
         set || shadow_refresh_mode() == ShadowRefresh::Shown
     })
@@ -3691,10 +3691,10 @@ fn shadow_uses_on() -> bool {
 
 fn shadow_scan_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("WINMAC_METAL_SHADOW_USES").is_ok_and(|v| v == "scan"))
+    *ON.get_or_init(|| std::env::var("SVX_METAL_SHADOW_USES").is_ok_and(|v| v == "scan"))
 }
 
-/// mac: with `WINMAC_METAL_SHADOW_REFRESH=shown`, a shadow no heap slot has shown for this many frames is let go
+/// mac: with `SVX_METAL_SHADOW_REFRESH=shown`, a shadow no heap slot has shown for this many frames is let go
 /// ([`sweep_idle_shadows`]): its view and its buffer (or its piece of a slab) are buried as a gone wrap's are. A view
 /// of the same memory made later makes a new one, filled then. Long enough that a shadow shown again within a few
 /// seconds is the one kept (it is filled again from title memory when it is: [`shadow_hold`]).
@@ -3760,7 +3760,7 @@ impl Drop for ShadowHold {
 }
 
 /// One more slot shows shadow `s`. Called with `SHADOW_TYPED` locked. A shadow no slot showed is filled from title
-/// memory here, before the slot's entry names it: with `WINMAC_METAL_SHADOW_REFRESH=shown` it was left out of the
+/// memory here, before the slot's entry names it: with `SVX_METAL_SHADOW_REFRESH=shown` it was left out of the
 /// refreshes meanwhile, and is as fresh from here as one just made.
 fn shadow_hold(s: &ShadowTyped) -> ShadowHold {
     SHADOW_HOLDS.fetch_add(1, Ordering::Relaxed);
@@ -3783,7 +3783,7 @@ fn shadow_hold(s: &ShadowTyped) -> ShadowHold {
     ShadowHold(s.uses.clone())
 }
 
-/// mac (`WINMAC_METAL_SHADOW_REFRESH=shown`): lets go the shadows no heap slot has shown for
+/// mac (`SVX_METAL_SHADOW_REFRESH=shown`): lets go the shadows no heap slot has shown for
 /// [`SHADOW_IDLE_FRAMES`], once in [`SHADOW_SWEEP_FRAMES`] frames. A shadow otherwise leaves only with its wrap, and
 /// the title makes about one a frame at an address it does not view again, in wraps that live as long as the
 /// session.
@@ -3838,7 +3838,7 @@ fn let_go_idle_shadows(frame: u64) -> usize {
 }
 
 /// mac: with the frame summary (`frames` since the last one), where shadows are refreshed or their uses counted: the
-/// shadows, how many of them a slot shows, what the refresh read; with `WINMAC_METAL_SHADOW_USES=scan` also what a
+/// shadows, how many of them a slot shows, what the refresh read; with `SVX_METAL_SHADOW_USES=scan` also what a
 /// pass over every live heap's entries finds, to check the counts against.
 pub(crate) fn shadow_log(frames: f64) {
     let live = SHADOW_TYPED_COUNT.load(Ordering::Relaxed);
@@ -3941,7 +3941,7 @@ enum ShadowBuf {
     Slab(u64),
 }
 
-/// mac: small shadows packed into shared slabs (`WINMAC_METAL_SHADOW_SLABS=1`,
+/// mac: small shadows packed into shared slabs (`SVX_METAL_SHADOW_SLABS=1`,
 /// off by default). A shadow buffer of its own is a 64 KiB multiple (so the
 /// bridge suballocates it from `buf_heaps`), while the shadows the city makes
 /// hold about 1.3 KB each: on a 24 GB M5 Pro 6,639 of them held 8 MiB of data
@@ -3975,9 +3975,9 @@ static SLABS: Mutex<Option<Slabs>> = Mutex::new(None);
 fn slabs_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_METAL_SHADOW_SLABS").is_ok_and(|v| v == "1");
+        let on = std::env::var("SVX_METAL_SHADOW_SLABS").is_ok_and(|v| v == "1");
         if on {
-            tracing::info!("WINMAC_METAL_SHADOW_SLABS=1: shadow typed views of up to 256 KiB packed into 4 MiB slabs");
+            tracing::info!("SVX_METAL_SHADOW_SLABS=1: shadow typed views of up to 256 KiB packed into 4 MiB slabs");
         }
         on
     })
@@ -4187,7 +4187,7 @@ fn shadow_typed_view(
     Ok(id)
 }
 
-/// mac: `WINMAC_METAL_SHADOW_REFRESH=1` (off until measured): every live shadow typed view is copied again from
+/// mac: `SVX_METAL_SHADOW_REFRESH=1` (off until measured): every live shadow typed view is copied again from
 /// title memory before each submission. A shadow is otherwise filled once, when its view is first made, and each later
 /// view of the same address, size and format is given that copy: a typed view the title rewrites every frame (a ring
 /// of per-frame slots, read through an RGB32 or an unaligned view) kept the bytes of the frame it was first made in.
@@ -4195,7 +4195,7 @@ fn shadow_typed_view(
 ///
 /// mac: `1` reads each shadow with a `ReadProcessMemory` call of its own (a system call through Wine and Rosetta);
 /// the shadows leave only with their wrap, and the title submits 7 to 18 times a frame. In scenes with many shadows
-/// (10-15k) the refresh took 65 of an 85 ms frame on the title's render thread. `WINMAC_METAL_SHADOW_REFRESH=spans`
+/// (10-15k) the refresh took 65 of an 85 ms frame on the title's render thread. `SVX_METAL_SHADOW_REFRESH=spans`
 /// copies the same, every
 /// shadow before every submission, with one call for each run of shadows lying within [`SPAN_GAP`] bytes of one
 /// another ([`plan_spans`]; a run whose read fails is read shadow by shadow), and writes a shadow's buffer only where
@@ -4204,7 +4204,7 @@ fn shadow_typed_view(
 /// tried and dropped: nearly every shadow changes within seconds, and the few left out showed stale bytes, textures
 /// flashing.)
 ///
-/// mac: `WINMAC_METAL_SHADOW_REFRESH=shown` copies as `spans` does, the shadows a heap slot shows and no others. The
+/// mac: `SVX_METAL_SHADOW_REFRESH=shown` copies as `spans` does, the shadows a heap slot shows and no others. The
 /// title views about one new address a frame through a shadow and does not view it again, in wraps that live as long
 /// as the session, so the shadows only grew (13,000 to 16,000 in a long session, 13 to 16 ms a frame of
 /// reads on the submitting thread, 11 Dec 2026) while the slots, written again every frame, show a few hundred of
@@ -4291,7 +4291,7 @@ fn refresh_shadows(mode: ShadowRefresh) {
     shadow_refresh_note(note);
 }
 
-/// mac: shadows lying closer than this to the run before them are read with it (`WINMAC_METAL_SHADOW_REFRESH=spans`).
+/// mac: shadows lying closer than this to the run before them are read with it (`SVX_METAL_SHADOW_REFRESH=spans`).
 const SPAN_GAP: u64 = 4096;
 /// A run is not made longer than this (bytes), unless one shadow alone is.
 const SPAN_MAX: u64 = 1 << 20;
@@ -4357,7 +4357,7 @@ fn copy_if_changed(src: &[u8], dst: &mut [u8], widen: Option<u32>) -> bool {
     }
 }
 
-/// `WINMAC_METAL_SHADOW_REFRESH=spans`: a line every 4096 refreshes, of the last one's shadows and runs and the
+/// `SVX_METAL_SHADOW_REFRESH=spans`: a line every 4096 refreshes, of the last one's shadows and runs and the
 /// average reads, bytes and changed shadows a refresh since the line before.
 fn shadow_refresh_note((shadows, spans, calls, bytes, changed): (usize, usize, u64, u64, u64)) {
     static SUMS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
@@ -4583,7 +4583,7 @@ pub(crate) fn wrap_gone(wrap_id: u64) -> Vec<Handle> {
     wrap_gone_batch(&[wrap_id], ForgetMode::KeepLive).0
 }
 
-/// `WINMAC_METAL_CUT_WAITS=0` turns it off. A
+/// `SVX_METAL_CUT_WAITS=0` turns it off. A
 /// view whose range wraps hold only the start of is cut at the end of its
 /// first wrap, and its slot kept that cut for good though the rest was
 /// wrapped a moment later: a shader that read past the cut read nothing
@@ -4593,7 +4593,7 @@ pub(crate) fn wrap_gone(wrap_id: u64) -> Vec<Handle> {
 /// as a typed view's is ([`wraps_arrived`]). 0 where wraps hold all of it.
 fn cut_waits_on(address: u64, size: u64) -> u64 {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if address == 0 || !*ON.get_or_init(|| std::env::var_os("WINMAC_METAL_CUT_WAITS").is_none_or(|v| v != "0")) {
+    if address == 0 || !*ON.get_or_init(|| std::env::var_os("SVX_METAL_CUT_WAITS").is_none_or(|v| v != "0")) {
         return 0;
     }
     let gap = crate::metal::memory::first_gap(address, size).unwrap_or(0);
@@ -4721,7 +4721,7 @@ fn sampler_entry(mut words: SamplerKey) -> Entry {
 /// they read a pointer from past the arguments (shader validation: a load
 /// at offset 32 of a 32-byte argument buffer). Tables are shared by every
 /// pipeline with the same samplers; their GPU address.
-pub(crate) fn static_sampler_table(samplers: &[winmac_shader::emit::root::RootSampler]) -> Option<u64> {
+pub(crate) fn static_sampler_table(samplers: &[silvex_shader::emit::root::RootSampler]) -> Option<u64> {
     if samplers.is_empty() {
         return None;
     }
@@ -5283,7 +5283,7 @@ mod tests {
         unsafe { VirtualFree(at as *mut _, 0, MEM_RELEASE) };
     }
 
-    /// `WINMAC_METAL_SHADOW_REFRESH=changed`: a shadow's bytes are put in only when they differ, widened RGB32
+    /// `SVX_METAL_SHADOW_REFRESH=changed`: a shadow's bytes are put in only when they differ, widened RGB32
     /// elements get their fourth word, and a change is reported.
     #[test]
     fn shadow_copy_if_changed_copies_only_changes() {
@@ -5306,7 +5306,7 @@ mod tests {
         assert_eq!(wide[17], 99);
     }
 
-    /// `WINMAC_METAL_SHADOW_REFRESH=spans`: shadows are sorted by address; close ones (overlapping, touching or
+    /// `SVX_METAL_SHADOW_REFRESH=spans`: shadows are sorted by address; close ones (overlapping, touching or
     /// within `SPAN_GAP`) share a run, far ones and those past `SPAN_MAX` start their own.
     #[test]
     fn plan_spans_joins_close_shadows() {
@@ -5332,7 +5332,7 @@ mod tests {
         }
     }
 
-    /// `WINMAC_METAL_SHADOW_SLABS=1`: two small RGB32 shadows land in one
+    /// `SVX_METAL_SHADOW_SLABS=1`: two small RGB32 shadows land in one
     /// slab, 256 bytes apart, Metal makes a texture buffer at the second
     /// offset, each holds its texels widened to RGBA32, and their wrap going
     /// returns only the views (the slab is still being filled).
@@ -5344,7 +5344,7 @@ mod tests {
             return;
         }
         // SAFETY: before any shadow asks for the switch in this process.
-        unsafe { std::env::set_var("WINMAC_METAL_SHADOW_SLABS", "1") };
+        unsafe { std::env::set_var("SVX_METAL_SHADOW_SLABS", "1") };
         if !slabs_on() {
             println!("SKIPPED {name}: the switch was read before this test set it");
             return;
@@ -5411,7 +5411,7 @@ mod tests {
         Some(unsafe { std::slice::from_raw_parts(s.source.2 as *const u32, texels * 4) }.to_vec())
     }
 
-    /// `WINMAC_METAL_SHADOW_REFRESH=shown`: a shadow a slot shows is copied again by the refresh, one no slot shows
+    /// `SVX_METAL_SHADOW_REFRESH=shown`: a shadow a slot shows is copied again by the refresh, one no slot shows
     /// is left out, shown again it is filled at once, and idle for [`SHADOW_IDLE_FRAMES`] it is let go while one
     /// still shown and one whose uses are not counted stay.
     #[test]
@@ -5534,17 +5534,17 @@ mod tests {
         assert_eq!((Arc::strong_count(&x), Arc::strong_count(&y)), (1, 1));
     }
 
-    #[cfg(winmac_dxc_metal)]
+    #[cfg(silvex_dxc_metal)]
     const TYPED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-typed.dxil"));
 
     /// Typed buffer views as texture buffers (`typed_view`): typed-test.hlsl
     /// reads 16 RGBA8 unorm texels through a typed SRV made from a view
     /// description and writes 3i + 1 through an R32 uint typed UAV, every
     /// value checked.
-    #[cfg(winmac_dxc_metal)]
+    #[cfg(silvex_dxc_metal)]
     #[test]
     fn typed_buffer_views_read_and_write_in_their_format() {
-        use winmac_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
+        use silvex_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
         let name = "typed_buffer_views_read_and_write_in_their_format";
         let Some(m) = crate::metal::metal() else {
             println!("SKIPPED {name}: no Metal bridge");
@@ -5558,7 +5558,7 @@ mod tests {
         let container = with_root_signature(TYPED, &layout.serialize()).expect("container");
         let pipeline = match m.compute_pipeline(&container) {
             Ok(p) => p,
-            Err(e) if e.contains("WINMAC_MSC_LIB") => {
+            Err(e) if e.contains("SVX_MSC_LIB") => {
                 println!("SKIPPED {name}: {e}");
                 return;
             }
@@ -5649,17 +5649,17 @@ mod tests {
         unsafe { VirtualFree(at as *mut _, 0, MEM_RELEASE) };
     }
 
-    #[cfg(winmac_dxc_metal)]
+    #[cfg(silvex_dxc_metal)]
     const BOUNDS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-bounds.dxil"));
 
     /// D3D12 reads 0 past a view's end and drops writes there, and titles
     /// count on it; through Metal, where the entry's length is all that
     /// bounds a raw view, such accesses must not fault the GPU either:
     /// bounds-test.hlsl, reading and writing 16 MiB past 256-byte views.
-    #[cfg(winmac_dxc_metal)]
+    #[cfg(silvex_dxc_metal)]
     #[test]
     fn accesses_past_a_views_end_read_zero_and_do_not_fault() {
-        use winmac_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
+        use silvex_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
         let name = "accesses_past_a_views_end_read_zero_and_do_not_fault";
         let Some(m) = crate::metal::metal() else {
             println!("SKIPPED {name}: no Metal bridge");
@@ -5673,7 +5673,7 @@ mod tests {
         let container = with_root_signature(BOUNDS, &layout.serialize()).expect("container");
         let pipeline = match m.compute_pipeline(&container) {
             Ok(p) => p,
-            Err(e) if e.contains("WINMAC_MSC_LIB") => {
+            Err(e) if e.contains("SVX_MSC_LIB") => {
                 println!("SKIPPED {name}: {e}");
                 return;
             }
@@ -5752,16 +5752,16 @@ mod tests {
         assert_ne!(b.view, 0);
     }
 
-    #[cfg(winmac_dxc_metal)]
+    #[cfg(silvex_dxc_metal)]
     const OOB_WRITE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-oob-write.dxil"));
 
     /// D3D12 drops writes past a view's end; through Metal they must not
     /// fault or hang the GPU either: oob-write-test.hlsl stores 64K
     /// elements past a typed buffer view of 64 and a null 3D texture.
-    #[cfg(winmac_dxc_metal)]
+    #[cfg(silvex_dxc_metal)]
     #[test]
     fn writes_past_a_views_end_do_not_fault() {
-        use winmac_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
+        use silvex_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
         let name = "writes_past_a_views_end_do_not_fault";
         let Some(m) = crate::metal::metal() else {
             println!("SKIPPED {name}: no Metal bridge");
@@ -5775,7 +5775,7 @@ mod tests {
         let container = with_root_signature(OOB_WRITE, &layout.serialize()).expect("container");
         let pipeline = match m.compute_pipeline(&container) {
             Ok(p) => p,
-            Err(e) if e.contains("WINMAC_MSC_LIB") => {
+            Err(e) if e.contains("SVX_MSC_LIB") => {
                 println!("SKIPPED {name}: {e}");
                 return;
             }
@@ -5826,16 +5826,16 @@ mod tests {
         assert!(done.iter().all(|&w| w == 1), "the shader ran to its end: {done:?}");
     }
 
-    #[cfg(winmac_dxc_metal)]
+    #[cfg(silvex_dxc_metal)]
     const KIND: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metal-kind.dxil"));
 
     /// The title's shaders read integer-format typed views as floats (a
     /// typed multiply over R16G16B16A16_UINT views hung the GPU in the
     /// world): kind-test.hlsl must run to its end through Metal.
-    #[cfg(winmac_dxc_metal)]
+    #[cfg(silvex_dxc_metal)]
     #[test]
     fn typed_views_read_in_another_kind_do_not_hang() {
-        use winmac_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
+        use silvex_shader::emit::root::{Param, ParamKind, RootLayout, Visibility, with_root_signature};
         let name = "typed_views_read_in_another_kind_do_not_hang";
         let Some(m) = crate::metal::metal() else {
             println!("SKIPPED {name}: no Metal bridge");
@@ -5849,7 +5849,7 @@ mod tests {
         let container = with_root_signature(KIND, &layout.serialize()).expect("container");
         let pipeline = match m.compute_pipeline(&container) {
             Ok(p) => p,
-            Err(e) if e.contains("WINMAC_MSC_LIB") => {
+            Err(e) if e.contains("SVX_MSC_LIB") => {
                 println!("SKIPPED {name}: {e}");
                 return;
             }
@@ -5983,7 +5983,7 @@ mod tests {
 
     #[test]
     fn a_view_heap_twin_covers_every_index_shaders_may_take() {
-        use winmac_shader::emit::{HEAP_SAMPLERS, HEAP_VIEWS, NULL_BUFFER_VIEW};
+        use silvex_shader::emit::{HEAP_SAMPLERS, HEAP_VIEWS, NULL_BUFFER_VIEW};
         let Some(h) = MetalHeap::new(false, 8) else {
             println!("SKIPPED a_view_heap_twin_covers_every_index_shaders_may_take: no Metal bridge");
             return;
@@ -6056,7 +6056,7 @@ mod tests {
     #[test]
     #[ignore = "manual Metal sampler lookup benchmark"]
     fn sampler_lookup_benchmark() {
-        if std::env::var_os("WINMAC_BENCH_SAMPLERS").is_none() {
+        if std::env::var_os("SVX_BENCH_SAMPLERS").is_none() {
             return;
         }
         let keys: [SamplerKey; 8] = std::array::from_fn(|i| {

@@ -1,4 +1,4 @@
-//! mac: `WINMAC_TABLE_MEMO`, its two
+//! mac: `SVX_TABLE_MEMO`, its two
 //! host tests adapted: copies made are held on the test's thread, as other
 //! tests make copies meanwhile.
 

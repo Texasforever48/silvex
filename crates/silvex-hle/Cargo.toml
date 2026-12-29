@@ -1,5 +1,5 @@
 [package]
-name = "winmac-hle"
+name = "silvex-hle"
 description = "Our implementation of the console system API surface the title imports."
 version.workspace = true
 edition.workspace = true
@@ -8,12 +8,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-winmac-core.workspace = true
-winmac-gpu.workspace = true
-winmac-game.workspace = true
-winmac-loader.workspace = true
-winmac-pe.workspace = true
-winmac-formats.workspace = true
+silvex-core.workspace = true
+silvex-gpu.workspace = true
+silvex-game.workspace = true
+silvex-loader.workspace = true
+silvex-pe.workspace = true
+silvex-formats.workspace = true
 miniz_oxide.workspace = true
 zlib-rs.workspace = true
 blake3.workspace = true
@@ -61,7 +61,7 @@ tempfile.workspace = true
 
 [features]
 # Debugging switches (scripted keys and the like).
-diagnostics = ["winmac-gpu/diagnostics", "winmac-loader/diagnostics"]
+diagnostics = ["silvex-gpu/diagnostics", "silvex-loader/diagnostics"]
 
 [lints]
 workspace = true

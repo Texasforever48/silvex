@@ -2,7 +2,7 @@
 //! `crate::settings::options::Control`) over the launcher's environment variables. A control left at "default" on
 //! the page is as its variable has it. Read by the input poll every 8 ms.
 //!
-//! - `WINMAC_MOUSE_SENS` (1): the mouse look's speed.
+//! - `SVX_MOUSE_SENS` (1): the mouse look's speed.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -29,7 +29,7 @@ fn page(control: Control) -> Option<f32> {
     (bits != UNSET).then(|| f32::from_bits(bits))
 }
 
-/// The mouse look's speed, the page's over `env` (the environment's, `WINMAC_MOUSE_SENS`).
+/// The mouse look's speed, the page's over `env` (the environment's, `SVX_MOUSE_SENS`).
 pub(crate) fn mouse_speed(env: f64) -> f64 {
     page(Control::MouseSpeed).map_or(env, |v| f64::from(v).clamp(0.1, 8.0))
 }

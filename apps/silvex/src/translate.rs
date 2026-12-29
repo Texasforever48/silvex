@@ -9,16 +9,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
 #[cfg(windows)]
-use winmac_shader::emit::host::{self, Host};
+use silvex_shader::emit::host::{self, Host};
 #[cfg(windows)]
-use winmac_shader::emit::{self, validator::Validator};
+use silvex_shader::emit::{self, validator::Validator};
 #[cfg(windows)]
-use winmac_shader::structure::{self, Atom, LaneExit};
-use winmac_shader::HwStage;
+use silvex_shader::structure::{self, Atom, LaneExit};
+use silvex_shader::HwStage;
 #[cfg(windows)]
-use winmac_shader::{Container, FourCC, NativeProgram, RootType, ShaderError, ir, native_programs};
+use silvex_shader::{Container, FourCC, NativeProgram, RootType, ShaderError, ir, native_programs};
 #[cfg(windows)]
-use winmac_shader::{io, resource};
+use silvex_shader::{io, resource};
 
 #[cfg(windows)]
 use crate::shader::Source;
@@ -163,7 +163,7 @@ type Kept = std::sync::Arc<Mutex<Vec<(String, emit::HostShader)>>>;
 /// The optional checks after emission, one set per thread.
 #[cfg(windows)]
 struct Checks {
-    /// Shaders named in `WINMAC_PAIRS` (`vs+ps,...`, label substrings),
+    /// Shaders named in `SVX_PAIRS` (`vs+ps,...`, label substrings),
     /// kept to build those pipelines after the walk.
     keep: Option<Kept>,
     validator: Option<Validator>,
@@ -172,32 +172,32 @@ struct Checks {
     /// `--pipelines` makes them on).
     wave32: bool,
     /// With `wave32`: programs that read across the halves are translated
-    /// with each half as its own wave (`WINMAC_HALVES_LOCAL=1`, as `run`),
+    /// with each half as its own wave (`SVX_HALVES_LOCAL=1`, as `run`),
     /// and one-wave groups share LDS between the halves without sync
-    /// (`WINMAC_HALVES_SHARED_LDS=1`).
+    /// (`SVX_HALVES_SHARED_LDS=1`).
     halves_local: [bool; 2],
     /// One-wave groups that share LDS get its exact order where there is
-    /// one (`WINMAC_HALVES_LDS_ORDER=1`, as `run`).
+    /// one (`SVX_HALVES_LDS_ORDER=1`, as `run`).
     lds_order: bool,
     /// Lane reads across the halves are handed over through group-shared
-    /// memory where every lane runs (`WINMAC_HALVES_EXCHANGE=1`, as `run`).
+    /// memory where every lane runs (`SVX_HALVES_EXCHANGE=1`, as `run`).
     exchange: bool,
     /// With `exchange`: every lane walks the skips around a hand-over
-    /// (`WINMAC_HALVES_WALK=1`, as `run`).
+    /// (`SVX_HALVES_WALK=1`, as `run`).
     walk: bool,
     /// With half-local reads: the Mac port's hand-over across the halves
-    /// comes before them (`WINMAC_HALVES_ACROSS=1`, as `run`).
+    /// comes before them (`SVX_HALVES_ACROSS=1`, as `run`).
     across: bool,
     /// The dwords of one console load are read four a call
-    /// (`WINMAC_SHADER_OPT=64`, as `run`; mac).
+    /// (`SVX_SHADER_OPT=64`, as `run`; mac).
     wide: bool,
     /// One-wave groups that share LDS across loop rounds get barriers where
-    /// every thread that has not ended meets (`WINMAC_HALVES_LDS_ROUNDS=1`,
+    /// every thread that has not ended meets (`SVX_HALVES_LDS_ROUNDS=1`,
     /// as `run`).
     lds_rounds: bool,
     /// With `walk`: regions with whole-wave code are walked too, and a
     /// first-lane read under a narrowed EXEC is handed over
-    /// (`WINMAC_HALVES_WHOLE_WAVE=1`, as `run`).
+    /// (`SVX_HALVES_WHOLE_WAVE=1`, as `run`).
     whole_wave: bool,
 }
 
@@ -211,8 +211,8 @@ pub fn run(
     wave32: bool,
 ) -> Result<()> {
     // Dumped shaders and validator reports are game-derived (rule #1).
-    if let Some(dir) = std::env::var_os("WINMAC_EMIT_DUMP") {
-        winmac_core::ensure_outside_repo(Path::new(&dir))?;
+    if let Some(dir) = std::env::var_os("SVX_EMIT_DUMP") {
+        silvex_core::ensure_outside_repo(Path::new(&dir))?;
     }
     let paths = crate::default_paths(paths)?;
     let dll = validate.then(Validator::default_path).flatten();
@@ -235,49 +235,49 @@ pub fn run(
         println!("waves        of 32 lanes at most (wave64 programs in halves)");
     }
     let halves_local = [
-        winmac_gpu::shader_cache::halves_local(),
-        winmac_gpu::shader_cache::halves_shared_lds(),
+        silvex_gpu::shader_cache::halves_local(),
+        silvex_gpu::shader_cache::halves_shared_lds(),
     ];
     if halves_local[0] {
-        println!("halves       answer reads across them on their own (WINMAC_HALVES_LOCAL=1)");
+        println!("halves       answer reads across them on their own (SVX_HALVES_LOCAL=1)");
     }
     if halves_local[1] {
-        println!("halves       share one-wave LDS without sync (WINMAC_HALVES_SHARED_LDS=1)");
+        println!("halves       share one-wave LDS without sync (SVX_HALVES_SHARED_LDS=1)");
     }
-    let lds_order = winmac_gpu::shader_cache::halves_lds_order();
+    let lds_order = silvex_gpu::shader_cache::halves_lds_order();
     if lds_order {
-        println!("LDS          of one-wave groups ordered exactly where it can be (WINMAC_HALVES_LDS_ORDER=1)");
+        println!("LDS          of one-wave groups ordered exactly where it can be (SVX_HALVES_LDS_ORDER=1)");
     }
-    let exchange = winmac_gpu::shader_cache::halves_exchange();
+    let exchange = silvex_gpu::shader_cache::halves_exchange();
     if exchange {
-        println!("halves       hand lane reads over through shared memory where every lane runs (WINMAC_HALVES_EXCHANGE=1)");
+        println!("halves       hand lane reads over through shared memory where every lane runs (SVX_HALVES_EXCHANGE=1)");
     }
-    let walk = winmac_gpu::shader_cache::halves_walk();
+    let walk = silvex_gpu::shader_cache::halves_walk();
     if walk {
-        println!("halves       walk the skips around a hand-over, where that is exact (WINMAC_HALVES_WALK=1)");
+        println!("halves       walk the skips around a hand-over, where that is exact (SVX_HALVES_WALK=1)");
     }
-    let across = winmac_gpu::shader_cache::halves_across();
+    let across = silvex_gpu::shader_cache::halves_across();
     if across {
-        println!("halves       hand reads over across halves, before half-local reads (WINMAC_HALVES_ACROSS=1)");
+        println!("halves       hand reads over across halves, before half-local reads (SVX_HALVES_ACROSS=1)");
     }
-    let wide = winmac_gpu::shader_cache::wide_loads();
+    let wide = silvex_gpu::shader_cache::wide_loads();
     if wide {
-        println!("loads        the dwords of one console load four a call (WINMAC_SHADER_OPT=64)");
+        println!("loads        the dwords of one console load four a call (SVX_SHADER_OPT=64)");
     }
-    let lds_rounds = winmac_gpu::shader_cache::halves_lds_rounds();
+    let lds_rounds = silvex_gpu::shader_cache::halves_lds_rounds();
     if lds_rounds {
-        println!("LDS          of one-wave groups ordered across loop rounds where it can be (WINMAC_HALVES_LDS_ROUNDS=1)");
+        println!("LDS          of one-wave groups ordered across loop rounds where it can be (SVX_HALVES_LDS_ROUNDS=1)");
     }
-    let whole_wave = winmac_gpu::shader_cache::halves_whole_wave();
+    let whole_wave = silvex_gpu::shader_cache::halves_whole_wave();
     if whole_wave {
-        println!("halves       walk whole-wave code and hand first lanes over under a narrowed EXEC, where exact (WINMAC_HALVES_WHOLE_WAVE=1)");
+        println!("halves       walk whole-wave code and hand first lanes over under a narrowed EXEC, where exact (SVX_HALVES_WHOLE_WAVE=1)");
     }
-    if winmac_gpu::shader_cache::descriptor_as_data() {
+    if silvex_gpu::shader_cache::descriptor_as_data() {
         println!(
-            "descriptors  dwords a program only reads as numbers come from their source (WINMAC_DESCRIPTOR_AS_DATA=1)"
+            "descriptors  dwords a program only reads as numbers come from their source (SVX_DESCRIPTOR_AS_DATA=1)"
         );
     }
-    let pairs: Vec<(String, String)> = std::env::var("WINMAC_PAIRS")
+    let pairs: Vec<(String, String)> = std::env::var("SVX_PAIRS")
         .unwrap_or_default()
         .split(',')
         .filter_map(|p| p.split_once('+'))
@@ -452,42 +452,42 @@ fn warm_stamp(dir: &Path, pack: &Path) -> Option<PathBuf> {
     let meta = pack.metadata().ok()?;
     let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
     let mut key = blake3::Hasher::new();
-    key.update(winmac_gpu::shader_warmup_key());
-    let pack_key = winmac_gpu::pipeline::canonical_path_for_hash(&pack.to_string_lossy());
+    key.update(silvex_gpu::shader_warmup_key());
+    let pack_key = silvex_gpu::pipeline::canonical_path_for_hash(&pack.to_string_lossy());
     key.update(pack_key.as_bytes());
     key.update(&meta.len().to_le_bytes());
     key.update(&modified.as_nanos().to_le_bytes());
     for name in [
-        "WINMAC_SHADER_REPLACE",
-        "WINMAC_SHADER_REPLACE_DIR",
-        "WINMAC_TITLE_PROFILE",
-        "WINMAC_OUTPUT",
-        "WINMAC_CONSOLE",
-        "WINMAC_CONSERVATIVE_HIZ",
-        "WINMAC_GPU",
-        "WINMAC_PREWARM_METAL",
-        "WINMAC_METAL_MTL4_COMPILER",
-        "WINMAC_METAL_IR_FLAGS",
-        "WINMAC_METAL_BOUNDS",
-        "WINMAC_METAL_NATIVE_SAMPLES",
-        "WINMAC_METAL_F16_RNE",
-        "WINMAC_METAL_REQ_TPG",
-        "WINMAC_DEPTH_OF_FIELD",
-        "WINMAC_VIGNETTE",
-        "WINMAC_DARK_EDGES",
-        "WINMAC_HEAT_HAZE",
+        "SVX_SHADER_REPLACE",
+        "SVX_SHADER_REPLACE_DIR",
+        "SVX_TITLE_PROFILE",
+        "SVX_OUTPUT",
+        "SVX_CONSOLE",
+        "SVX_CONSERVATIVE_HIZ",
+        "SVX_GPU",
+        "SVX_PREWARM_METAL",
+        "SVX_METAL_MTL4_COMPILER",
+        "SVX_METAL_IR_FLAGS",
+        "SVX_METAL_BOUNDS",
+        "SVX_METAL_NATIVE_SAMPLES",
+        "SVX_METAL_F16_RNE",
+        "SVX_METAL_REQ_TPG",
+        "SVX_DEPTH_OF_FIELD",
+        "SVX_VIGNETTE",
+        "SVX_DARK_EDGES",
+        "SVX_HEAT_HAZE",
     ] {
         key.update(&[0]);
         if let Some(value) = std::env::var_os(name) {
-            if matches!(name, "WINMAC_SHADER_REPLACE_DIR" | "WINMAC_TITLE_PROFILE") {
-                let norm = winmac_gpu::pipeline::canonical_path_for_hash(&value.to_string_lossy());
+            if matches!(name, "SVX_SHADER_REPLACE_DIR" | "SVX_TITLE_PROFILE") {
+                let norm = silvex_gpu::pipeline::canonical_path_for_hash(&value.to_string_lossy());
                 key.update(norm.as_bytes());
             } else {
                 key.update(value.as_encoded_bytes());
             }
         }
     }
-    if let Some(m) = winmac_gpu::pipeline::msc_lib_metadata() {
+    if let Some(m) = silvex_gpu::pipeline::msc_lib_metadata() {
         key.update(&m.len().to_le_bytes());
         if let Ok(mod_t) = m.modified()
             && let Ok(since) = mod_t.duration_since(std::time::UNIX_EPOCH)
@@ -506,20 +506,20 @@ fn warm_stamp(dir: &Path, pack: &Path) -> Option<PathBuf> {
 pub fn warm(paths: Vec<PathBuf>, jobs: Option<usize>, pipelines: bool) -> Result<()> {
     let paths: Vec<PathBuf> = crate::default_paths(paths)?
         .into_iter()
-        .map(winmac_core::normalize_host_path)
+        .map(silvex_core::normalize_host_path)
         .collect();
-    let config = winmac_core::Config::load()?;
+    let config = silvex_core::Config::load()?;
     let shaders = config.cache_subdir("shaders")?;
-    let metal = std::env::var("WINMAC_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("metal"));
+    let metal = std::env::var("SVX_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("metal"));
     // Match d3d12x::use_shader_cache before any worker can open the Metal device.
     if metal {
-        winmac_gpu::use_metal_cache(config.cache_subdir("metal")?);
-        winmac_gpu::pipeline::use_pipeline_cache(config.cache_subdir("pipelines")?);
+        silvex_gpu::use_metal_cache(config.cache_subdir("metal")?);
+        silvex_gpu::pipeline::use_pipeline_cache(config.cache_subdir("pipelines")?);
     }
-    let Some(dir) = winmac_gpu::shader_cache::use_shader_cache(shaders.clone()) else {
+    let Some(dir) = silvex_gpu::shader_cache::use_shader_cache(shaders.clone()) else {
         anyhow::bail!("no shader cache in {}", shaders.display());
     };
-    let mode = std::env::var("WINMAC_PREWARM").unwrap_or_default();
+    let mode = std::env::var("SVX_PREWARM").unwrap_or_default();
     let stamp = match paths.as_slice() {
         [pack] if !pipelines && pack.is_file() && matches!(mode.as_str(), "auto" | "1" | "only") => {
             warm_stamp(&dir, pack)
@@ -538,19 +538,19 @@ pub fn warm(paths: Vec<PathBuf>, jobs: Option<usize>, pipelines: bool) -> Result
         return crate::prebuild::run(&paths, threads, true);
     }
     // The pre-build's key listing (diagnostics) translates nothing.
-    if pipelines && std::env::var_os("WINMAC_PREBUILD_KEYS").is_some() {
+    if pipelines && std::env::var_os("SVX_PREBUILD_KEYS").is_some() {
         return crate::prebuild::run(&paths, threads, false);
     }
     // On native Metal, also warm Stage-2 Metal IR (`.ir` cache) for standalone
     // VS/MS/PS shaders and compile standalone compute PSOs into the Metal archive
-    // right alongside Stage-1 DXIL translation (opt-out via WINMAC_PREWARM_METAL=0).
+    // right alongside Stage-1 DXIL translation (opt-out via SVX_PREWARM_METAL=0).
     let warm_metal = metal
         && !pipelines
-        && std::env::var("WINMAC_PREWARM_METAL").as_deref() != Ok("0")
-        && std::env::var_os("WINMAC_METAL_NO_CACHE").is_none()
-        && std::env::var("WINMAC_METAL_CACHE").as_deref() != Ok("0");
+        && std::env::var("SVX_PREWARM_METAL").as_deref() != Ok("0")
+        && std::env::var_os("SVX_METAL_NO_CACHE").is_none()
+        && std::env::var("SVX_METAL_CACHE").as_deref() != Ok("0");
     if warm_metal {
-        winmac_gpu::pipeline::enable_prebuild_mode();
+        silvex_gpu::pipeline::enable_prebuild_mode();
     }
     let started = std::time::Instant::now();
     let seen = Mutex::new(HashSet::new());
@@ -595,7 +595,7 @@ pub fn warm(paths: Vec<PathBuf>, jobs: Option<usize>, pipelines: bool) -> Result
                                 }
                                 let one = std::time::Instant::now();
                                 let (done, cached) =
-                                    winmac_gpu::shader_cache::host_shader(container);
+                                    silvex_gpu::shader_cache::host_shader(container);
                                 let k = match (&done, cached) {
                                     (Err(reason), _) => {
                                         let short = hash.to_hex()[..16].to_string();
@@ -614,8 +614,8 @@ pub fn warm(paths: Vec<PathBuf>, jobs: Option<usize>, pipelines: bool) -> Result
                                 {
                                     match host.stage {
                                         HwStage::Cs => {
-                                            let p = winmac_gpu::pipeline::Prebuild::compute(container);
-                                            if winmac_gpu::pipeline::prebuilt(&p.key()) {
+                                            let p = silvex_gpu::pipeline::Prebuild::compute(container);
+                                            if silvex_gpu::pipeline::prebuilt(&p.key()) {
                                                 metal_counts[2].fetch_add(1, Ordering::Relaxed);
                                             } else if p.make().is_ok() {
                                                 metal_counts[1].fetch_add(1, Ordering::Relaxed);
@@ -630,7 +630,7 @@ pub fn warm(paths: Vec<PathBuf>, jobs: Option<usize>, pipelines: bool) -> Result
                                                 HwStage::Ps => "pixel",
                                                 _ => unreachable!(),
                                             };
-                                            if winmac_gpu::pipeline::Prebuild::warm_shader_ir(stage, container).is_ok() {
+                                            if silvex_gpu::pipeline::Prebuild::warm_shader_ir(stage, container).is_ok() {
                                                 metal_counts[0].fetch_add(1, Ordering::Relaxed);
                                             } else {
                                                 metal_counts[3].fetch_add(1, Ordering::Relaxed);
@@ -716,13 +716,13 @@ pub fn warm(paths: Vec<PathBuf>, jobs: Option<usize>, pipelines: bool) -> Result
     }
     let mut metal_ran = true;
     if warm_metal {
-        winmac_gpu::pipeline::save_pipeline_cache();
+        silvex_gpu::pipeline::save_pipeline_cache();
         let [ir_warmed, cs_built, cs_cached, metal_failed] = metal_counts.map(AtomicUsize::into_inner);
         println!(
             "metal        {ir_warmed} graphics IR warmed, {cs_built} compute PSOs built, {cs_cached} compute cached, {metal_failed} failed"
         );
         metal_ran = metal_stage_ran(ir_warmed + cs_built + cs_cached, metal_failed);
-        if let Some(summary) = winmac_gpu::pipeline::metal_archive_summary() {
+        if let Some(summary) = silvex_gpu::pipeline::metal_archive_summary() {
             println!("metal_archive {summary}");
         }
     }
@@ -752,7 +752,7 @@ pub(crate) fn report<T>(
         return;
     }
     let terminal = std::io::stderr().is_terminal();
-    let live = terminal || std::env::var_os("WINMAC_PREWARM").is_some();
+    let live = terminal || std::env::var_os("SVX_PREWARM").is_some();
     let every = std::time::Duration::from_secs(if live { 1 } else { 10 });
     let line = || {
         // `next` counts jobs handed out; a worker still running holds one.
@@ -801,7 +801,7 @@ fn report_streaming<P, T>(
         return;
     }
     let terminal = std::io::stderr().is_terminal();
-    let live = terminal || std::env::var_os("WINMAC_PREWARM").is_some();
+    let live = terminal || std::env::var_os("SVX_PREWARM").is_some();
     let every = std::time::Duration::from_secs(if live { 1 } else { 10 });
     let format_line = |final_line: bool| -> Option<String> {
         let jobs = if final_line {
@@ -889,7 +889,7 @@ fn translate(
     };
     for p in programs {
         t.programs += 1;
-        match winmac_shader::range::build(&p.patched_code(), p.wave64, p.vgprs) {
+        match silvex_shader::range::build(&p.patched_code(), p.wave64, p.vgprs) {
             Ok((program, structured)) => {
                 t.translated += 1;
                 t.instructions += program.blocks.iter().map(|b| b.insts.len()).sum::<usize>();
@@ -961,8 +961,8 @@ fn translate(
                         wide_loads: checks.wide,
                         lds_rounds: checks.lds_rounds,
                         halves_whole_wave: checks.whole_wave,
-                        descriptor_as_data: winmac_gpu::shader_cache::descriptor_as_data(),
-                        code_table_loads: winmac_gpu::shader_cache::code_table_loads(),
+                        descriptor_as_data: silvex_gpu::shader_cache::descriptor_as_data(),
+                        code_table_loads: silvex_gpu::shader_cache::code_table_loads(),
                         ..Default::default()
                     };
                     let _ = (emit::uav_size_queries(), emit::code_table_loads());
@@ -1031,9 +1031,9 @@ fn check(
     if let Some(keep) = &checks.keep {
         lock(keep).push((label(), shader.clone()));
     }
-    // `WINMAC_EMIT_DUMP` with `--list`: every emitted shader as a file.
+    // `SVX_EMIT_DUMP` with `--list`: every emitted shader as a file.
     if t.list
-        && let Ok(dir) = std::env::var("WINMAC_EMIT_DUMP")
+        && let Ok(dir) = std::env::var("SVX_EMIT_DUMP")
     {
         let name: String = label()
             .chars()
@@ -1080,7 +1080,7 @@ fn check(
                 .find(|l| l.contains("error"))
                 .unwrap_or(text.lines().next().unwrap_or(""))
                 .to_owned();
-            if let Ok(dir) = std::env::var("WINMAC_EMIT_DUMP") {
+            if let Ok(dir) = std::env::var("SVX_EMIT_DUMP") {
                 let n = t
                     .failed
                     .get(&format!("validator: {first}"))
@@ -1235,7 +1235,7 @@ fn tally_resources(p: &NativeProgram, r: &resource::Resources, t: &mut Tally) {
         .filter(|u| u.root == RootType::ImmediateSampler)
         .count();
     let samplers_match = !values.is_empty() && values.len() <= immediate;
-    let matched = |u: &&winmac_shader::UsedResource| {
+    let matched = |u: &&silvex_shader::UsedResource| {
         if u.root == RootType::ImmediateSampler {
             samplers_match
         } else {
@@ -1305,15 +1305,15 @@ mod tests {
     #[test]
     fn emit_dump_inside_repo_is_refused() {
         // SAFETY: no other test in this binary touches the environment.
-        unsafe { std::env::set_var("WINMAC_EMIT_DUMP", env!("CARGO_MANIFEST_DIR")) };
-        let missing = std::env::temp_dir().join("winmac-translate-no-such-dir");
+        unsafe { std::env::set_var("SVX_EMIT_DUMP", env!("CARGO_MANIFEST_DIR")) };
+        let missing = std::env::temp_dir().join("silvex-translate-no-such-dir");
         let err = super::run(vec![missing], false, false, false, Some(1), false).unwrap_err();
         // SAFETY: as above; unset so a later test's `run` is not refused.
-        unsafe { std::env::remove_var("WINMAC_EMIT_DUMP") };
+        unsafe { std::env::remove_var("SVX_EMIT_DUMP") };
         assert!(
             matches!(
                 err.downcast_ref(),
-                Some(winmac_core::PolicyError::InsideRepo { .. })
+                Some(silvex_core::PolicyError::InsideRepo { .. })
             ),
             "{err}"
         );

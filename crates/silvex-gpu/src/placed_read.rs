@@ -1,4 +1,4 @@
-//! mac: `WINMAC_PLACED_AT_ONCE=read` (off by default; notes/flicker.md,
+//! mac: `SVX_PLACED_AT_ONCE=read` (off by default; notes/flicker.md,
 //! "Placed views for read slots"): which heap slots a heap sync makes at
 //! once when it finds them rewritten with a view of a placed texture whose
 //! host texture is not made yet.
@@ -9,10 +9,10 @@
 //! ones that shaders do read (runs 27 Nov 13:17, 13:21: the slots read
 //! while null were those given up). `=read` makes at once only the slots a
 //! shader read through the heap in the last
-//! `WINMAC_PLACED_READ_FRAMES` presented frames (default
+//! `SVX_PLACED_READ_FRAMES` presented frames (default
 //! [`DEFAULT_FRAMES`]), and leaves the others as `keep` does.
 //!
-//! The reads are the shaders' read marks (`winmac_shader::emit`, "Read
+//! The reads are the shaders' read marks (`silvex_shader::emit`, "Read
 //! marks": every texture read through the heap itself marks its index),
 //! taken once a frame by the eviction pass (`crate::shadow::reads_since`)
 //! and after each submission (`crate::shadow::take_reads`). A slot index
@@ -33,16 +33,16 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 /// which a rewrite of it is made at once.
 pub(crate) const DEFAULT_FRAMES: u32 = 60;
 
-/// `WINMAC_PLACED_READ_FRAMES`'s rule: a whole number above 0, else
+/// `SVX_PLACED_READ_FRAMES`'s rule: a whole number above 0, else
 /// [`DEFAULT_FRAMES`].
 fn frames_rule(value: Option<&str>) -> u32 {
     value.and_then(|v| v.trim().parse::<u32>().ok()).filter(|&n| n > 0).unwrap_or(DEFAULT_FRAMES)
 }
 
-/// The window, `WINMAC_PLACED_READ_FRAMES`, read once.
+/// The window, `SVX_PLACED_READ_FRAMES`, read once.
 pub(crate) fn frames() -> u32 {
     static FRAMES: OnceLock<u32> = OnceLock::new();
-    *FRAMES.get_or_init(|| frames_rule(std::env::var("WINMAC_PLACED_READ_FRAMES").ok().as_deref()))
+    *FRAMES.get_or_init(|| frames_rule(std::env::var("SVX_PLACED_READ_FRAMES").ok().as_deref()))
 }
 
 /// The selection rule: a slot last read at presented frame `last` (none if
@@ -53,7 +53,7 @@ pub(crate) fn chosen(last: Option<u64>, now: u64, window: u32) -> bool {
 }
 
 /// Per heap slot (an index into the read marks, below
-/// `winmac_shader::emit::HEAP_VIEWS`): the presented frame it was last
+/// `silvex_shader::emit::HEAP_VIEWS`): the presented frame it was last
 /// read at, plus one (0: never), and the frame plus one it was last made at
 /// once at, until a read after it (0: none pending).
 pub(crate) struct History {
@@ -116,18 +116,18 @@ const SKIPPED: usize = 1;
 const HITS: usize = 2;
 const NULL: usize = 3;
 
-/// Whether the history is kept: `WINMAC_PLACED_AT_ONCE=read` on side A,
-/// or named for side B in `WINMAC_AB`. Read once.
+/// Whether the history is kept: `SVX_PLACED_AT_ONCE=read` on side A,
+/// or named for side B in `SVX_AB`. Read once.
 pub(crate) fn wanted() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let a = std::env::var("WINMAC_PLACED_AT_ONCE").is_ok_and(|v| v.trim() == "read");
-        let b = std::env::var("WINMAC_AB").is_ok_and(|v| v.contains("WINMAC_PLACED_AT_ONCE=read"));
+        let a = std::env::var("SVX_PLACED_AT_ONCE").is_ok_and(|v| v.trim() == "read");
+        let b = std::env::var("SVX_AB").is_ok_and(|v| v.contains("SVX_PLACED_AT_ONCE=read"));
         a || b
     })
 }
 
-/// The history of the slots below `winmac_shader::emit::HEAP_VIEWS` (the
+/// The history of the slots below `silvex_shader::emit::HEAP_VIEWS` (the
 /// read marks' slots), made on first use; none unless [`wanted`].
 fn history() -> Option<&'static History> {
     static HISTORY: OnceLock<Option<History>> = OnceLock::new();
@@ -137,10 +137,10 @@ fn history() -> Option<&'static History> {
                 let window = frames();
                 tracing::info!(
                     window,
-                    "WINMAC_PLACED_AT_ONCE=read: a heap slot rewritten with a view of a placed texture not made yet is made at once \
-                     if a shader read the slot through the heap in the last WINMAC_PLACED_READ_FRAMES presented frames, else as keep"
+                    "SVX_PLACED_AT_ONCE=read: a heap slot rewritten with a view of a placed texture not made yet is made at once \
+                     if a shader read the slot through the heap in the last SVX_PLACED_READ_FRAMES presented frames, else as keep"
                 );
-                History::new(winmac_shader::emit::HEAP_VIEWS as usize)
+                History::new(silvex_shader::emit::HEAP_VIEWS as usize)
             })
         })
         .as_ref()
@@ -157,7 +157,7 @@ pub(crate) fn note_reads(slots: &[u32]) {
 }
 
 /// Whether a heap sync makes slot `index`, found rewritten with a view of a
-/// placed texture not made yet, at once (`WINMAC_PLACED_AT_ONCE=read`).
+/// placed texture not made yet, at once (`SVX_PLACED_AT_ONCE=read`).
 /// Counted as made at once when it is.
 #[cfg(windows)]
 pub(crate) fn at_once(index: u32) -> bool {
@@ -195,7 +195,7 @@ pub(crate) fn line(frames: f64) -> Option<String> {
 fn text(frames: f64, window: u32, made: u64, skipped: u64, hits: u64, null: u64) -> String {
     let per = |n: u64| n as f64 / frames.max(1.0);
     format!(
-        "placed views for read slots (WINMAC_PLACED_AT_ONCE=read, window {window} frames): {:.1} slots/frame made at once \
+        "placed views for read slots (SVX_PLACED_AT_ONCE=read, window {window} frames): {:.1} slots/frame made at once \
          (read in the window), {:.1} left as keep leaves them; {:.1}/frame reads of slots made at once; \
          {:.1}/frame placed slots shaders read while null; totals {made} made, {skipped} left, {hits} read, {null} null",
         per(made),
@@ -316,7 +316,7 @@ mod tests {
     #[test]
     fn the_history_is_kept_only_when_asked_for() {
         // The tests never set the switches.
-        if std::env::var_os("WINMAC_PLACED_AT_ONCE").is_none() && std::env::var_os("WINMAC_AB").is_none() {
+        if std::env::var_os("SVX_PLACED_AT_ONCE").is_none() && std::env::var_os("SVX_AB").is_none() {
             assert!(!wanted());
             assert!(history().is_none());
             assert_eq!(line(1.0), None);

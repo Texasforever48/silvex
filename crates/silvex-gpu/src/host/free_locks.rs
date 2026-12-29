@@ -1,5 +1,5 @@
-//! mac: `WINMAC_FREE_LOCKS=1` (off by default): the lock words of emulated
-//! 64-bit image atomics (`winmac_shader::emit`, "Atomic locks") are freed
+//! mac: `SVX_FREE_LOCKS=1` (off by default): the lock words of emulated
+//! 64-bit image atomics (`silvex_shader::emit`, "Atomic locks") are freed
 //! after every submission in which lanes gave up waiting for a lock, not
 //! only after one the host GPU ended before its mark ([`Host::lost`]).
 //!
@@ -9,7 +9,7 @@
 //! while the submission still reaches its mark. Then [`Host::lost`] does not
 //! run, and the locks the ended shader held stay taken: every later lane
 //! that needs one of them waits out its bound
-//! (`winmac_shader::emit::ATOMIC_LOCK_SPINS`), gives up and goes on
+//! (`silvex_shader::emit::ATOMIC_LOCK_SPINS`), gives up and goes on
 //! without it, in every later submission. We are not told about such a
 //! command buffer (D3DMetal writes nothing to the log, and the mark is
 //! reached), but a lane that meets such a lock always gives up, so the
@@ -31,14 +31,14 @@ use std::sync::atomic::Ordering::Relaxed;
 use super::*;
 
 /// Whether locks are freed after submissions with give-ups
-/// (`WINMAC_FREE_LOCKS=1`), read once.
+/// (`SVX_FREE_LOCKS=1`), read once.
 pub(super) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = crate::switch::on("WINMAC_FREE_LOCKS");
+        let on = crate::switch::on("SVX_FREE_LOCKS");
         if on {
             tracing::info!(
-                "WINMAC_FREE_LOCKS=1: the locks of emulated 64-bit atomics are freed after every submission \
+                "SVX_FREE_LOCKS=1: the locks of emulated 64-bit atomics are freed after every submission \
                  in which lanes gave up waiting for one"
             );
         }

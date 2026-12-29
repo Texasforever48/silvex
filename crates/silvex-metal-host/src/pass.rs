@@ -1,9 +1,9 @@
-//! Render passes on the native side ([`winmac_metal_proto::Cmd::BeginPass`]
+//! Render passes on the native side ([`silvex_metal_proto::Cmd::BeginPass`]
 //! and the commands after it): the pass plan's targets, load and store
 //! actions and clear values as an `MTLRenderPassDescriptor`, and the render
 //! encoder's state before a draw (depth and stencil states and
 //! rasterizer settings, viewport, scissor). Targets are bridge textures: the
-//! bridge's own ([`winmac_metal_proto::Cmd::MakeTexture`]), or title textures
+//! bridge's own ([`silvex_metal_proto::Cmd::MakeTexture`]), or title textures
 //! and views of them kept by the texture identity probe (`identity`),
 //! looked up by id; the textures the draws sample are declared in use
 //! ([`use_textures`]).
@@ -18,7 +18,7 @@ use objc2_metal::{
     MTLRenderStages, MTLResourceUsage, MTLScissorRect, MTLStoreAction, MTLStorageMode, MTLTexture, MTLTextureDescriptor,
     MTLTextureType, MTLTextureUsage, MTLTriangleFillMode, MTLViewport, MTLWinding,
 };
-use winmac_metal_proto::{PassColors, PassDepth, RenderState};
+use silvex_metal_proto::{PassColors, PassDepth, RenderState};
 
 pub type Texture = Retained<ProtocolObject<dyn MTLTexture>>;
 pub type RenderEncoder = Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>;
@@ -229,7 +229,7 @@ mod tests {
         MTLOrigin, MTLPrimitiveType, MTLResourceOptions, MTLSize,
     };
     use std::collections::HashMap;
-    use winmac_metal_proto::{Cmd, PassColor, Record, TextureView, decode};
+    use silvex_metal_proto::{Cmd, PassColor, Record, TextureView, decode};
 
     /// A full-screen triangle whose pixel stage reads texture 1 of a heap of
     /// `IRDescriptorTableEntry`s (`{gpuVA, textureViewID, metadata}`) as a
@@ -239,13 +239,13 @@ mod tests {
         using namespace metal;
         struct V { float4 pos [[position]]; };
         struct Entry { ulong va; texture2d<float> tex; ulong meta; };
-        vertex V winmac_vs(uint vid [[vertex_id]]) {
+        vertex V silvex_vs(uint vid [[vertex_id]]) {
             V o;
             float2 p = float2((vid << 1) & 2, vid & 2);
             o.pos = float4(p * 2.0 - 1.0, 0.5, 1.0);
             return o;
         }
-        fragment float4 winmac_fs(V in [[stage_in]], device const Entry *heap [[buffer(0)]]) {
+        fragment float4 silvex_fs(V in [[stage_in]], device const Entry *heap [[buffer(0)]]) {
             constexpr sampler s(filter::nearest, address::clamp_to_edge);
             return heap[1].tex.sample(s, in.pos.xy / 4.0);
         }";
@@ -303,7 +303,7 @@ mod tests {
         let Some(device) = MTLCreateSystemDefaultDevice() else { return };
         let queue = device.newCommandQueue().unwrap();
         let library = device.newLibraryWithSource_options_error(&NSString::from_str(SOURCE), None).unwrap();
-        let pipeline = make_pipeline(&device, &library, false, &28u32.to_le_bytes(), 0, "winmac_vs", "winmac_fs").unwrap();
+        let pipeline = make_pipeline(&device, &library, false, &28u32.to_le_bytes(), 0, "silvex_vs", "silvex_fs").unwrap();
         let source = make_texture(&device, 28, 4, 4).unwrap();
         let target = make_texture(&device, 28, 4, 4).unwrap();
         let textures: HashMap<u32, Texture> = [(1, source.clone()), (2, target.clone())].into();

@@ -1,9 +1,9 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use winmac_shader::ir::{self, Program, Reg};
-use winmac_shader::resource::{Address, MEMORY, track};
-use winmac_shader::{HwStage, RootParam, RootType};
+use silvex_shader::ir::{self, Program, Reg};
+use silvex_shader::resource::{Address, MEMORY, track};
+use silvex_shader::{HwStage, RootParam, RootType};
 
 const TABLE: RootParam = RootParam {
     root: RootType::Table,
@@ -146,7 +146,7 @@ fn shared_sum_with_two_dynamic_terms_stays_opaque() {
     );
 }
 
-// cargo test -p winmac-shader --release --test resource_tracking \
+// cargo test -p silvex-shader --release --test resource_tracking \
 //     bench_unrolled_loads -- --ignored --nocapture
 #[test]
 #[ignore = "benchmark"]

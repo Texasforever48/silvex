@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SILVEX_LIVE=<file>: the bridge's part of what the launcher changes during play (crates/silvex-hle/src/live_file.rs
-// has the rest). `made=N`, 2 to 10: the most pictures shown for one real frame with WINMAC_METALFX_FG_FILL=1.
+// has the rest). `made=N`, 2 to 10: the most pictures shown for one real frame with SVX_METALFX_FG_FILL=1.
 // `filter=edge` or `linear`: a cheaper last step to the screen than the one the title was started with (present-edge.h).
 // `up=metalfx`, `fsr3`, `fsr1`, `bicubic` or `bilinear`, and `cas=0` or `1`: how the real frame is made full-size (silvex-upscale.h).
 // `detail=0` or `1`: the step after MetalFX (silvex-detail.h).
@@ -40,7 +40,7 @@ static void silvex_live_parse(const char *text)
     atomic_store(&silvex_live_up, up); atomic_store(&silvex_live_cas, cas); atomic_store(&silvex_live_detail, detail);
     atomic_store(&silvex_live_hud, hud >= 1 && hud <= 100 ? hud : 0);
     if (atomic_exchange(&present_filter_live, filter) != filter)
-        fprintf(stderr, "winmac_metal: SILVEX_LIVE: %s\n", filter == 3 ? "edge scaling" : filter == 1 ? "linear scaling" : "scaling as started");
+        fprintf(stderr, "silvex_metal: SILVEX_LIVE: %s\n", filter == 3 ? "edge scaling" : filter == 1 ? "linear scaling" : "scaling as started");
     int at = atomic_load(&silvex_live_noted);
     if (!*note) { atomic_store(&silvex_live_noted, 0); return; }
     if (at && !strcmp(silvex_live_notes[at - 1], note)) return;

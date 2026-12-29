@@ -10,7 +10,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use winmac_shader::{ResourceType, RootType, UsedResource};
+use silvex_shader::{ResourceType, RootType, UsedResource};
 
 use crate::descriptor::View;
 use windows::Win32::Foundation::RECT;
@@ -70,17 +70,17 @@ pub(crate) struct State {
     /// The native render passes this list's work would make (census).
     pub(crate) pass_plan: crate::native_metal::census::PassPlan,
     /// The bridge textures of the targets set, when every one has one
-    /// (`WINMAC_METAL_NATIVE_DRAWS`).
+    /// (`SVX_METAL_NATIVE_DRAWS`).
     native_targets: Option<NativeTargets>,
     /// The GPU address of the last bind's native argument buffer, if whole.
     native_args_at: Option<u64>,
     /// The bridge textures the last bind's shaders read or write through
     /// the heaps' entries, for the native pass or encoder to make resident
-    /// (`WINMAC_METAL_NATIVE_DRAWS`).
-    native_textures: Vec<winmac_metal_proto::TextureUse>,
+    /// (`SVX_METAL_NATIVE_DRAWS`).
+    native_textures: Vec<silvex_metal_proto::TextureUse>,
     /// The heaps the native copy of the list last bound
-    /// (`winmac_metal_proto::native::ListOp::Heaps`).
-    native_heaps: Option<winmac_metal_proto::native::Heaps>,
+    /// (`silvex_metal_proto::native::ListOp::Heaps`).
+    native_heaps: Option<silvex_metal_proto::native::Heaps>,
     /// Its indirect calls since its last barrier (census).
     pub(crate) indirect_runs: crate::native_metal::census::IndirectRuns,
     /// Last render target and depth keys set on the host list.
@@ -118,10 +118,10 @@ pub(crate) struct State {
     /// The run of indirect draws being recorded whose clamps go to the host
     /// list before (`crate::indirect::hoisting_at`).
     hoist: Option<Hoist>,
-    /// mac: table entries prepared in this list (`WINMAC_TABLE_MEMO`; empty
+    /// mac: table entries prepared in this list (`SVX_TABLE_MEMO`; empty
     /// without it).
     memo: table_memo::Memo,
-    /// mac: draws by viewport and target size (`WINMAC_RENDER_SIZE_LOG=1`,
+    /// mac: draws by viewport and target size (`SVX_RENDER_SIZE_LOG=1`,
     /// `crate::render_size`; empty without it).
     render_size: crate::render_size::Tally,
 }
@@ -135,11 +135,11 @@ struct NativeTargets {
     size: (u32, u32),
 }
 
-/// mac: table entries a list prepared already (`WINMAC_TABLE_MEMO`).
+/// mac: table entries a list prepared already (`SVX_TABLE_MEMO`).
 pub(crate) mod table_memo;
 
 /// The per-bind texture check of native draw lists and its counters
-/// (`WINMAC_METAL_NATIVE_DRAWS=1`).
+/// (`SVX_METAL_NATIVE_DRAWS=1`).
 pub(crate) mod native_slots;
 
 /// Where the clamps of a run of indirect draws go: `clamps`, the host list
@@ -223,7 +223,7 @@ static DROPPED: AtomicU64 = AtomicU64::new(0);
 /// mac: why each of [`DROPPED`] was not run.
 #[derive(Clone, Copy)]
 enum Cause {
-    /// Its pipeline is left out (`WINMAC_SKIP_PIPELINES`, diagnostics).
+    /// Its pipeline is left out (`SVX_SKIP_PIPELINES`, diagnostics).
     #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
     Skipped,
     /// A dispatch of the BVH builder, which runs whole or not at all.
@@ -310,7 +310,7 @@ fn bind_cache_enabled_value(value: Option<&std::ffi::OsStr>) -> bool {
 
 fn bind_cache_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| bind_cache_enabled_value(std::env::var_os("WINMAC_BIND_CACHE").as_deref()))
+    *ON.get_or_init(|| bind_cache_enabled_value(std::env::var_os("SVX_BIND_CACHE").as_deref()))
 }
 
 /// The host address of a root view: its buffer's host copy, or for a
@@ -472,7 +472,7 @@ impl State {
 
     /// Whether an indirect dispatch recorded now would have its clamp
     /// hoisted (`crate::indirect::hoisting_dispatches_at`): one that is not
-    /// dropped or left out before its clamp (on `WINMAC_AB` side `b`, the
+    /// dropped or left out before its clamp (on `SVX_AB` side `b`, the
     /// list's, `crate::ab`).
     pub(crate) fn dispatch_hoistable(&self, b: bool) -> bool {
         let pipeline = self.pipeline as This;
@@ -602,7 +602,7 @@ impl State {
             self.native_targets = native_targets(handles, depth);
             match &self.native_targets {
                 Some(t) => list.native_op(crate::native_metal::recorder::NativeOp::Render(
-                    winmac_metal_proto::native::ListOp::Targets { colors: t.colors.clone(), depth: t.depth },
+                    silvex_metal_proto::native::ListOp::Targets { colors: t.colors.clone(), depth: t.depth },
                 )),
                 None => list.block_native(crate::native_metal::recorder::TARGETS),
             }
@@ -678,11 +678,11 @@ impl State {
         match (self.roots_ref(compute).get(usize::from(slot)), root) {
             // A thread count of the dispatch being bound (`dispatch_x`);
             // 0, every lane, for any other.
-            (_, RootType::Other(winmac_shader::emit::USER_DISPATCH_THREADS)) => {
+            (_, RootType::Other(silvex_shader::emit::USER_DISPATCH_THREADS)) => {
                 self.thread_counts.get(dword as usize).copied().unwrap_or(0)
             }
             // mac: the host's frame time, as f32 bits (`crate::exposure_rate`).
-            (_, RootType::Other(winmac_shader::emit::USER_FRAME_SECONDS)) => {
+            (_, RootType::Other(silvex_shader::emit::USER_FRAME_SECONDS)) => {
                 crate::exposure_rate::step_bits()
             }
             (Some(Root::View(address)), RootType::Descriptor) if dword < 2 => {
@@ -839,7 +839,7 @@ impl State {
             unsafe { l.SetPipelineState(&p.pso) };
             (self.host_pipeline, self.host_roots[1]) = (p.pso.as_raw() as usize, 0);
         }
-        // mac: `WINMAC_RENDER_SIZE_LOG=1` (`crate::render_size`).
+        // mac: `SVX_RENDER_SIZE_LOG=1` (`crate::render_size`).
         if crate::render_size::on() {
             self.note_render_size();
         }
@@ -847,7 +847,7 @@ impl State {
     }
 
     /// mac: counts the draw being prepared by its viewport and target size
-    /// (`WINMAC_RENDER_SIZE_LOG=1`, `crate::render_size`).
+    /// (`SVX_RENDER_SIZE_LOG=1`, `crate::render_size`).
     fn note_render_size(&mut self) {
         let viewport = self
             .fixed
@@ -907,8 +907,8 @@ impl State {
             });
         let per_slot = reads_textures && crate::native_metal::recorder::draws_mode() == 1;
         let mut texture_block = None;
-        let mut declared: Vec<winmac_metal_proto::TextureUse> = Vec::new();
-        // mac (`WINMAC_METAL_TYPED=1`): the `format reads` reason per bind,
+        let mut declared: Vec<silvex_metal_proto::TextureUse> = Vec::new();
+        // mac (`SVX_METAL_TYPED=1`): the `format reads` reason per bind,
         // from the typed views the tables of the stages with format accesses
         // hold (`native_format_reads`): the views served, or what stopped it.
         let per_format = recording
@@ -932,7 +932,7 @@ impl State {
         }
         self.pass_plan.work(compute, !compute && p.native_raster.is_none() && crate::native_metal::pipelines_on());
         // The native backend's top-level argument buffer, filled beside the
-        // host's root arguments (`WINMAC_METAL_ARGS=1`).
+        // host's root arguments (`SVX_METAL_ARGS=1`).
         let mut native_args = crate::native_metal::args::enabled()
             .then(|| crate::native_metal::args::Args::new(&p.args, p.native_samplers));
         let l = &list.list;
@@ -1033,7 +1033,7 @@ impl State {
                         list.mark_widened_heap(&host.viewed);
                     }
                     // The background uploader looks at
-                    // the heap once a frame (`WINMAC_HEAP_WORKER=1`).
+                    // the heap once a frame (`SVX_HEAP_WORKER=1`).
                     if crate::heap_worker::on() {
                         static KICKED_FRAME: AtomicU64 = AtomicU64::new(u64::MAX);
                         let frame = crate::queue::presented();
@@ -1181,7 +1181,7 @@ impl State {
                             }
                         }
                         None if is_root_view(u) => {
-                            let uav = u.dword == winmac_shader::emit::ROOT_UAV_VIEW;
+                            let uav = u.dword == silvex_shader::emit::ROOT_UAV_VIEW;
                             let read_end = t
                                 .host
                                 .root_srv_bytes
@@ -1195,12 +1195,12 @@ impl State {
                         None => self.user_value(compute, u.slot, u.root, u.dword),
                     };
                 }
-                // mac (prep115, `WINMAC_READ_MARKS=host`): the read marks
+                // mac (prep115, `SVX_READ_MARKS=host`): the read marks
                 // left to the host, from the user data the shader gets, and
                 // for those that read title memory what it is read through,
                 // for the submission.
                 if !t.host.host_reads.is_empty() {
-                    if t.host.host_reads.iter().any(|p| winmac_shader::emit::host_slot::loads(p)) {
+                    if t.host.host_reads.iter().any(|p| silvex_shader::emit::host_slot::loads(p)) {
                         let draw = self.host_draw(t, &values, compute);
                         list.note_host_draw(draw);
                     } else {
@@ -1228,7 +1228,7 @@ impl State {
             }
             for (views, kind) in [(&stage.root_cbvs, 0), (&stage.root_srvs, 1), (&stage.root_uavs, 2)] {
                 for &(slot, param) in views {
-                    if kind == 1 && slot == winmac_shader::emit::VIEW_STRIDES {
+                    if kind == 1 && slot == silvex_shader::emit::VIEW_STRIDES {
                         // The bound view heap's stride table; without one
                         // the shader would read an unbound root view.
                         let heap = (self.heaps[0] != 0)
@@ -1372,7 +1372,7 @@ impl State {
 
     /// Adds the heaps this bind reads to the list's native copy when they
     /// are not the ones it bound last: the mirrors' buffers, which translated
-    /// shaders index directly (`winmac_metal_proto::native::ListOp::Heaps`).
+    /// shaders index directly (`silvex_metal_proto::native::ListOp::Heaps`).
     fn native_heap_op(&mut self, list: &HostList, memory_heap: bool) {
         let want = Self::wanted(self.heaps, memory_heap);
         // A view heap: the title's, or ours for views of title memory; a
@@ -1387,19 +1387,19 @@ impl State {
             SAMPLERS_OURS => crate::descriptor::fallback_samplers(),
             h => crate::descriptor::heap(h as This).host(),
         };
-        let heaps = winmac_metal_proto::native::Heaps {
+        let heaps = silvex_metal_proto::native::Heaps {
             resources: views.and_then(|h| h.native_heap()),
             samplers: samplers.and_then(|h| h.native_heap()),
         };
         if self.native_heaps != Some(heaps) {
             self.native_heaps = Some(heaps);
-            list.native_op(crate::native_metal::recorder::NativeOp::Render(winmac_metal_proto::native::ListOp::Heaps(heaps)));
+            list.native_op(crate::native_metal::recorder::NativeOp::Render(silvex_metal_proto::native::ListOp::Heaps(heaps)));
         }
     }
 
-    /// The recorder's view of the bind just made (`WINMAC_METAL_RECORD`),
+    /// The recorder's view of the bind just made (`SVX_METAL_RECORD`),
     /// with what the per-bind texture check found: `block` is what stopped
-    /// it (`WINMAC_METAL_NATIVE_DRAWS=1`), else `declared` are the textures
+    /// it (`SVX_METAL_NATIVE_DRAWS=1`), else `declared` are the textures
     /// the native pass names in use before this draw or dispatch.
     fn record_bind(
         &mut self,
@@ -1408,12 +1408,12 @@ impl State {
         compute: bool,
         reads_textures: bool,
         block: Option<crate::native_metal::recorder::TextureBlock>,
-        declared: Vec<winmac_metal_proto::TextureUse>,
+        declared: Vec<silvex_metal_proto::TextureUse>,
         format_found: Option<Result<usize, crate::native_format_reads::FormatBlock>>,
     ) {
         use crate::native_metal::recorder;
         // `format reads`: per bind from the typed views the tables hold
-        // (`format_found`, with `WINMAC_METAL_TYPED=1`), else the static
+        // (`format_found`, with `SVX_METAL_TYPED=1`), else the static
         // flag of the shaders.
         let format = match format_found {
             Some(found) => {
@@ -1424,7 +1424,7 @@ impl State {
             None => p.stages.iter().any(|s| s.translated().format),
         };
         // Draws into targets with a bridge texture each are native when
-        // draw lists are (`WINMAC_METAL_NATIVE_DRAWS`).
+        // draw lists are (`SVX_METAL_NATIVE_DRAWS`).
         let targets = !compute
             && (!self.targets.is_empty() || self.depth != 0)
             && !(recorder::draws_on() && self.native_targets.is_some());
@@ -1454,7 +1454,7 @@ impl State {
     }
 
     /// The buffer views `used` reads through tables, for a stage whose console
-    /// code has format accesses (`WINMAC_METAL_TYPED=1`), against the mirrors
+    /// code has format accesses (`SVX_METAL_TYPED=1`), against the mirrors
     /// of the heaps the tables lie in: how many typed views the Mac side
     /// served, or why the bind keeps the `format reads` reason
     /// (`native_format_reads`). Raw, structured and constant buffers are
@@ -1514,7 +1514,7 @@ impl State {
     /// and the root address's byte offset in it: a dynamic slot of the view
     /// heap the shader indexes, made once per list and copy; the range from
     /// the root address brought up to date at submission
-    /// (`winmac_shader::emit`, "Root SRVs and root UAVs"). None if the
+    /// (`silvex_shader::emit`, "Root SRVs and root UAVs"). None if the
     /// draw must be dropped: no root view set, or no dynamic slot.
     /// The copy is brought up to date from the root address to its end: a
     /// shader can follow offsets the root view itself contains. If the
@@ -1553,7 +1553,7 @@ impl State {
             }
             return index.map(|slot| (slot, 0));
         }
-        // mac: `WINMAC_WITHHELD_COPIES=all`: a program using title memory
+        // mac: `SVX_WITHHELD_COPIES=all`: a program using title memory
         // writes a host copy, never an alias or a view.
         if uav
             && list.writes_memory()
@@ -1585,7 +1585,7 @@ impl State {
             (address, len)
         };
         shadow.refresh(list, refresh_at, refresh_len);
-        // mac: `WINMAC_ALIAS_PHYSICAL=verify`: the view `=gpu` would bind.
+        // mac: `SVX_ALIAS_PHYSICAL=verify`: the view `=gpu` would bind.
         crate::alias_verify::check(
             if uav { crate::alias_verify::Bind::RootUav } else { crate::alias_verify::Bind::Root },
             &shadow,
@@ -1743,7 +1743,7 @@ impl State {
 
     /// Runs a dispatch with the console's dispatch flags (`DispatchX`). Of
     /// them the host follows [`THREAD_COUNTS`] where the pipeline has a form
-    /// for it (the BVH builder's under `WINMAC_BVH_BUILDER=1`,
+    /// for it (the BVH builder's under `SVX_BVH_BUILDER=1`,
     /// `crate::pipeline::counted`): the counts are then threads, run as the
     /// groups that hold them by that form, whose lanes past the counts start
     /// with EXEC off. A builder pipeline whose form is refused does not run
@@ -1765,14 +1765,14 @@ impl State {
             dropped(list, self.pipeline, "dispatch");
             return;
         }
-        // A ray pass with no structure to work on (`WINMAC_RAY_SKIP`,
+        // A ray pass with no structure to work on (`SVX_RAY_SKIP`,
         // `crate::ray_skip`): left out, and counted there, not as dropped.
-        // (mac: on the list's `WINMAC_AB` side, `crate::ab`.)
+        // (mac: on the list's `SVX_AB` side, `crate::ab`.)
         if crate::pipeline::ray_pass_left_out(self.pipeline as This, list.ab()) {
             #[cfg(feature = "diagnostics")]
             list.note_op(|| {
                 format!(
-                    "LEFT OUT dispatch {x}x{y}x{z} (WINMAC_RAY_SKIP) {}",
+                    "LEFT OUT dispatch {x}x{y}x{z} (SVX_RAY_SKIP) {}",
                     crate::pipeline::shaders_of(self.pipeline as This)
                 )
             });
@@ -1855,7 +1855,7 @@ impl State {
 
     /// mac: after a dispatch of the program that writes the ray-traced
     /// alpha light volume last (`crate::alpha_light`,
-    /// `WINMAC_ALPHA_LIGHT`): that volume cleared or scaled. The volume is
+    /// `SVX_ALPHA_LIGHT`): that volume cleared or scaled. The volume is
     /// the texture viewed at the place of the program's table its code
     /// writes as an image (`crate::alpha_light::VOLUME`). Its pass sets a
     /// view heap, a compute root signature and a pipeline of its own: the
@@ -1876,7 +1876,7 @@ impl State {
                 && (u.slot, u.table_offset_dwords) == (slot, offset)
         });
         if !used {
-            once!("WINMAC_ALPHA_LIGHT: CS_SpatialFilterAlpha does not write an image at the volume's place; left alone");
+            once!("SVX_ALPHA_LIGHT: CS_SpatialFilterAlpha does not write an image at the volume's place; left alone");
             return;
         }
         let Some(Root::Table(table)) = self.roots_ref(true).get(usize::from(slot)) else {
@@ -1890,18 +1890,18 @@ impl State {
         // for that memory.
         let placed = crate::descriptor::host::placed_texture(&pin);
         let &View::Unordered(volume, ..) = placed.as_ref().unwrap_or(&pin) else {
-            once!("WINMAC_ALPHA_LIGHT: the volume's place holds no unordered view; left alone");
+            once!("SVX_ALPHA_LIGHT: the volume's place holds no unordered view; left alone");
             return;
         };
         if volume != 0 && crate::alpha_light::record(list, volume as This) {
             #[cfg(feature = "diagnostics")]
-            list.note_op(|| "the alpha light volume's pass (WINMAC_ALPHA_LIGHT)".into());
+            list.note_op(|| "the alpha light volume's pass (SVX_ALPHA_LIGHT)".into());
             self.host_state_lost();
         }
     }
 
     /// After a dispatch: the stand-in for ray-traced indirect light
-    /// (`crate::ambient`, `WINMAC_AMBIENT=1`), if the
+    /// (`crate::ambient`, `SVX_AMBIENT=1`), if the
     /// program is one it follows. Its pass sets a view heap, a compute root
     /// signature and a pipeline of its own: the title's are set again by the
     /// next draw or dispatch.
@@ -1944,7 +1944,7 @@ impl State {
             (texture != 0).then_some((pin, texture as This))
         };
         let recorded = if crate::ambient_estimate::on() {
-            // The estimate in the constant's place (`WINMAC_AMBIENT=estimate`).
+            // The estimate in the constant's place (`SVX_AMBIENT=estimate`).
             use crate::ambient_estimate as estimate;
             if role & estimate::KEEPS != 0 {
                 match &image(ResourceType::Uav, estimate::RADIANCE) {
@@ -1955,7 +1955,7 @@ impl State {
                     }
                 }
             } else if role & estimate::LIGHTS_AIR != 0 {
-                // (Nothing unless `WINMAC_AMBIENT_AIR` is set.)
+                // (Nothing unless `SVX_AMBIENT_AIR` is set.)
                 match &image(ResourceType::Uav, estimate::AIR) {
                     Some((_, scattered)) => estimate::air(list, *scattered),
                     None => false,
@@ -2019,7 +2019,7 @@ impl State {
         };
         if recorded {
             #[cfg(feature = "diagnostics")]
-            list.note_op(|| "the ambient light's pass (WINMAC_AMBIENT)".into());
+            list.note_op(|| "the ambient light's pass (SVX_AMBIENT)".into());
             self.host_state_lost();
         }
     }
@@ -2114,7 +2114,7 @@ impl State {
         }
     }
 
-    /// mac (prep115, `WINMAC_READ_MARKS=host`): what the host read marks of
+    /// mac (prep115, `SVX_READ_MARKS=host`): what the host read marks of
     /// translation `t` are worked out from at the submission, for a draw or
     /// dispatch binding the user-data dwords `values`: its root views' title
     /// addresses, its view heap, and the title address of the first byte of
@@ -2126,7 +2126,7 @@ impl State {
             Some(&Root::View(address)) if address != 0 => Some(address),
             _ => None,
         };
-        let value = |u: &winmac_shader::emit::UserData| values.get(u.index as usize).copied();
+        let value = |u: &silvex_shader::emit::UserData| values.get(u.index as usize).copied();
         let dynamic = t
             .host
             .user_data
@@ -2171,7 +2171,7 @@ impl State {
         let (Some(host), Some(index)) = (heap.host(), heap.index(handle)) else {
             return;
         };
-        // mac: `WINMAC_TABLE_MEMO`: nothing to do if it stands as prepared.
+        // mac: `SVX_TABLE_MEMO`: nothing to do if it stands as prepared.
         let memo = self.memo.begin(list, Some((host, index)), handle, u.kind);
         if matches!(memo, table_memo::Entry::Skip) {
             return;
@@ -2380,19 +2380,19 @@ impl State {
                 let Some(shadow) = crate::shadow::find(at, len) else { continue };
                 let who = format!("{} {:?} s{}+{} {at:#x}+{len}", stage.shader.hash, u.kind, u.slot, u.table_offset_dwords);
                 let (s, w) = (shadow.clone(), who.clone());
-                list.defer_host(move || tracing::info!(target: "winmac_gpu::trace", "small {w} at submission: {}", s.peek(at, len)));
-                list.defer_after(move || tracing::info!(target: "winmac_gpu::trace", "small {who} after the list: {}", shadow.peek(at, len)));
+                list.defer_host(move || tracing::info!(target: "silvex_gpu::trace", "small {w} at submission: {}", s.peek(at, len)));
+                list.defer_after(move || tracing::info!(target: "silvex_gpu::trace", "small {who} after the list: {}", shadow.peek(at, len)));
             }
         }
     }
 
-    /// In a listed frame, for a pipeline with a shader `WINMAC_TRACE_READS`
+    /// In a listed frame, for a pipeline with a shader `SVX_TRACE_READS`
     /// names: every view its shaders read through a table, one line each
     /// (a texture with its resource, as the target dumps name it). A
     /// buffer's first bytes follow as hex dwords, as title memory holds
     /// them now and as the host copy does once the list has run; a
     /// texture's values are logged when its submission has run
-    /// (`crate::capture`, with `WINMAC_DUMP_TARGETS`; nothing is saved).
+    /// (`crate::capture`, with `SVX_DUMP_TARGETS`; nothing is saved).
     #[cfg(feature = "diagnostics")]
     fn probe_reads(&self, list: &HostList, compute: bool) {
         /// Bytes of a buffer shown.
@@ -2433,7 +2433,7 @@ impl State {
                     None => (None, None),
                 };
                 let resource = texture.map_or_else(String::new, |r| format!(" resource {r:#x}"));
-                tracing::info!(target: "winmac_gpu::trace", "reads {who} frame {frame}: {}{resource}", describe(view.as_deref()));
+                tracing::info!(target: "silvex_gpu::trace", "reads {who} frame {frame}: {}{resource}", describe(view.as_deref()));
                 if let Some(r) = texture {
                     list.note_target(r, &format!("read {who}"));
                 }
@@ -2441,11 +2441,11 @@ impl State {
                 let shown = len.min(SHOWN);
                 let mut now = vec![0u8; shown as usize];
                 if crate::host::read_into(at as *const u8, &mut now) {
-                    tracing::info!(target: "winmac_gpu::trace", "reads {who} {at:#x}+{len} title memory now: {}", hex(&now));
+                    tracing::info!(target: "silvex_gpu::trace", "reads {who} {at:#x}+{len} title memory now: {}", hex(&now));
                 }
                 let Some(shadow) = crate::shadow::find(at, shown) else { continue };
                 list.defer_after(move || {
-                    tracing::info!(target: "winmac_gpu::trace", "reads {who} {at:#x}+{len} host copy after the list: {}", shadow.peek_words(at, shown))
+                    tracing::info!(target: "silvex_gpu::trace", "reads {who} {at:#x}+{len} host copy after the list: {}", shadow.peek_words(at, shown))
                 });
             }
         }
@@ -2508,7 +2508,7 @@ impl State {
                         let w = std::slice::from_raw_parts(data.cast::<u32>(), n);
                         let set = w.iter().filter(|&&x| x != 0).count();
                         let first: Vec<f32> = w.iter().take(8).map(|&x| f32::from_bits(x)).collect();
-                        tracing::info!(target: "winmac_gpu::trace", "written {who} right after the dispatch: {set} of {n} dwords set, first {first:?}");
+                        tracing::info!(target: "silvex_gpu::trace", "written {who} right after the dispatch: {set} of {n} dwords set, first {first:?}");
                         buffer.0.Unmap(0, None);
                     }
                 });
@@ -2602,7 +2602,7 @@ impl State {
             DRAWN.fetch_add(1, Ordering::Relaxed);
             self.native_draw(
                 list,
-                winmac_metal_proto::native::Geometry::Direct {
+                silvex_metal_proto::native::Geometry::Direct {
                     vertices: count,
                     instances,
                     first_vertex: from,
@@ -2619,17 +2619,17 @@ impl State {
     }
 
     /// Records the draw just made on the host list as a native one
-    /// (`WINMAC_METAL_NATIVE_DRAWS`): its render state as the title set
+    /// (`SVX_METAL_NATIVE_DRAWS`): its render state as the title set
     /// it, its argument buffer and vertex buffers. `refused`: the draw is
     /// one the native side can't take (rectangles, an index format it has
     /// no type for).
-    fn native_draw(&self, list: &HostList, geometry: winmac_metal_proto::native::Geometry, refused: bool) {
+    fn native_draw(&self, list: &HostList, geometry: silvex_metal_proto::native::Geometry, refused: bool) {
         use crate::native_metal::recorder::{NativeOp, PASSES};
         if !crate::native_metal::recorder::draws_on() {
             return;
         }
         match self.native_draw_op(geometry).filter(|_| !refused) {
-            Some(Some(draw)) => list.native_op(NativeOp::Render(winmac_metal_proto::native::ListOp::Draw(draw))),
+            Some(Some(draw)) => list.native_op(NativeOp::Render(silvex_metal_proto::native::ListOp::Draw(draw))),
             // An empty scissor: nothing is drawn.
             Some(None) => {}
             None => list.block_native(PASSES),
@@ -2639,7 +2639,7 @@ impl State {
     /// The native copy of the bound draw; `Some(None)` for one that draws
     /// nothing (its scissor is empty), `None` if the native side can't take
     /// it.
-    fn native_draw_op(&self, geometry: winmac_metal_proto::native::Geometry) -> Option<Option<winmac_metal_proto::native::Draw>> {
+    fn native_draw_op(&self, geometry: silvex_metal_proto::native::Geometry) -> Option<Option<silvex_metal_proto::native::Draw>> {
         let p = crate::pipeline::host_pipeline(self.pipeline as This)?;
         let t = self.native_targets.as_ref()?;
         let pipeline = crate::native_metal::native_id(p.pso.as_raw() as usize)?;
@@ -2662,7 +2662,7 @@ impl State {
         if right <= x || bottom <= y {
             return Some(None);
         }
-        let state = winmac_metal_proto::RenderState {
+        let state = silvex_metal_proto::RenderState {
             pipeline,
             depth_stencil,
             raster,
@@ -2675,7 +2675,7 @@ impl State {
             .filter(|&slot| p.slots & 1 << slot != 0 && self.vertex[slot as usize].address != 0)
             .map(|slot| (slot, self.vertex[slot as usize].address))
             .collect();
-        Some(Some(winmac_metal_proto::native::Draw {
+        Some(Some(silvex_metal_proto::native::Draw {
             state,
             primitive,
             geometry,
@@ -2772,7 +2772,7 @@ impl State {
                     .DrawIndexedInstanced(indices, instances, first, base, first_instance)
             };
             DRAWN.fetch_add(1, Ordering::Relaxed);
-            let geometry = winmac_metal_proto::native::Geometry::Indexed {
+            let geometry = silvex_metal_proto::native::Geometry::Indexed {
                 // `DXGI_FORMAT_R16_UINT` is 57, `R32_UINT` 42; Metal's index types 0 and 1.
                 index_type: u32::from(self.index.format == 42),
                 indices: self.index.address,
@@ -2835,14 +2835,14 @@ impl State {
             why("the BVH builder held back");
             return false;
         }
-        // A ray pass with no structure to work on (`WINMAC_RAY_SKIP`,
+        // A ray pass with no structure to work on (`SVX_RAY_SKIP`,
         // `crate::ray_skip`): left out before its arguments are refreshed
         // and clamped, and counted there, not as a dropped execution.
         if kind == DISPATCH && crate::pipeline::ray_pass_left_out(self.pipeline as This, list.ab()) {
             #[cfg(feature = "diagnostics")]
             list.note_op(|| {
                 format!(
-                    "LEFT OUT indirect kind {kind} max {max} (WINMAC_RAY_SKIP) {}",
+                    "LEFT OUT indirect kind {kind} max {max} (SVX_RAY_SKIP) {}",
                     crate::pipeline::shaders_of(pipeline)
                 )
             });
@@ -2884,7 +2884,7 @@ impl State {
         // ours comes between the draws. That list reads the arguments and
         // the count, so both are brought up to date with it (the count
         // with this list too, whose execution reads it).
-        // An indirect dispatch's too, with WINMAC_DISPATCH_CLAMPS: a run of
+        // An indirect dispatch's too, with SVX_DISPATCH_CLAMPS: a run of
         // them ends at a barrier, not at a dispatch.
         let hoists = if kind == DISPATCH {
             crate::indirect::hoisting_dispatches_at(list.ab()) && self.hoists_dispatches_into(list)
@@ -2909,7 +2909,7 @@ impl State {
                 clamps.note_op(|| format!("hoisted clamp of indirect kind {kind} max {max} at {arguments:#x}"));
                 Some(out)
             });
-        // mac: `WINMAC_DISPATCH_BATCH`: a dispatch of one record and no
+        // mac: `SVX_DISPATCH_BATCH`: a dispatch of one record and no
         // count, clamped in a batch of its run in this list
         // (`crate::indirect::dispatch_batch`).
         let batched = (hoisted.is_none()
@@ -2929,7 +2929,7 @@ impl State {
         if let Some((s, at)) = &counter {
             s.refresh(list, *at, 4);
         }
-        // mac: `WINMAC_ALIAS_PHYSICAL=verify`: the views `=gpu` would bind.
+        // mac: `SVX_ALIAS_PHYSICAL=verify`: the views `=gpu` would bind.
         crate::alias_verify::check(
             crate::alias_verify::Bind::Arguments,
             &args,
@@ -3045,9 +3045,9 @@ impl State {
         } else if !single {
             list.block_native(crate::native_metal::recorder::INDIRECT);
         } else if kind == DRAW {
-            self.native_draw(list, winmac_metal_proto::native::Geometry::DirectIndirect { record: arguments }, false);
+            self.native_draw(list, silvex_metal_proto::native::Geometry::DirectIndirect { record: arguments }, false);
         } else if kind == INDEXED {
-            let geometry = winmac_metal_proto::native::Geometry::IndexedIndirect {
+            let geometry = silvex_metal_proto::native::Geometry::IndexedIndirect {
                 index_type: u32::from(self.index.format == 42),
                 indices: self.index.address,
                 record: arguments,
@@ -3140,7 +3140,7 @@ fn readable(list: &HostList, u: &UsedResource, view: &View, marked: bool) {
         }),
         _ => crate::descriptor::host::view_copy(view),
     };
-    // mac: `WINMAC_ALIAS_PHYSICAL=verify`: the view `=gpu` would bind.
+    // mac: `SVX_ALIAS_PHYSICAL=verify`: the view `=gpu` would bind.
     if crate::alias_physical::verifying() {
         let uav = u.kind == ResourceType::Uav;
         let layout = match *view {
@@ -3276,32 +3276,32 @@ fn describe(view: Option<&View>) -> String {
 }
 
 /// A user-data entry that takes the heap index of a root view's view.
-fn is_root_view(u: &winmac_shader::emit::UserData) -> bool {
-    u.root == RootType::Descriptor && u.dword >= winmac_shader::emit::ROOT_SRV_VIEW
+fn is_root_view(u: &silvex_shader::emit::UserData) -> bool {
+    u.root == RootType::Descriptor && u.dword >= silvex_shader::emit::ROOT_SRV_VIEW
 }
 
 /// Whether `u` is a root view's offset in the copy its view shows: a root
 /// descriptor's dword 4. A root constant's dword 4 is a value.
-fn is_root_view_offset(u: &winmac_shader::emit::UserData) -> bool {
-    u.root == RootType::Descriptor && u.dword == winmac_shader::emit::ROOT_VIEW_OFFSET
+fn is_root_view_offset(u: &silvex_shader::emit::UserData) -> bool {
+    u.root == RootType::Descriptor && u.dword == silvex_shader::emit::ROOT_VIEW_OFFSET
 }
 
 /// Whether a shader reads root views through views the host makes.
-fn has_root_views(t: &winmac_shader::emit::HostShader) -> bool {
+fn has_root_views(t: &silvex_shader::emit::HostShader) -> bool {
     t.user_data.iter().any(is_root_view)
 }
 
 /// The console's own primitive topologies.
 /// A mesh dispatch of `x` groups as the native side takes it: the object and
 /// mesh threads a group are 0, the bound converted pipeline's (reflection of
-/// its mesh stage, `winmac_metal_host::mesh_sizes`).
-fn mesh_geometry(x: u32) -> winmac_metal_proto::native::Geometry {
-    winmac_metal_proto::native::Geometry::Mesh { groups: [x, 1, 1], object: [0; 3], mesh: [0; 3] }
+/// its mesh stage, `silvex_metal_host::mesh_sizes`).
+fn mesh_geometry(x: u32) -> silvex_metal_proto::native::Geometry {
+    silvex_metal_proto::native::Geometry::Mesh { groups: [x, 1, 1], object: [0; 3], mesh: [0; 3] }
 }
 
 /// The same of one indirect mesh dispatch record at title address `record`.
-fn mesh_indirect_geometry(record: u64) -> winmac_metal_proto::native::Geometry {
-    winmac_metal_proto::native::Geometry::MeshIndirect { record, object: [0; 3], mesh: [0; 3] }
+fn mesh_indirect_geometry(record: u64) -> silvex_metal_proto::native::Geometry {
+    silvex_metal_proto::native::Geometry::MeshIndirect { record, object: [0; 3], mesh: [0; 3] }
 }
 
 /// `DispatchX`'s flag that the counts are threads, not groups: the console's
@@ -3374,7 +3374,7 @@ const QUAD_STRIP: u32 = 20;
 
 #[cfg(test)]
 mod tests {
-    // mac: `WINMAC_TABLE_MEMO`.
+    // mac: `SVX_TABLE_MEMO`.
     mod table_memo;
     mod tracked_rows;
 
@@ -3383,7 +3383,7 @@ mod tests {
     /// A draw with no render target and no depth target is not a native
     /// one: its target size would stay `u32::MAX`, which the scissor clamp
     /// in `native_draw_op` turned into `clamp(0, -1)` and a panic
-    /// (`WINMAC_METAL_NATIVE_DRAWS` with `WINMAC_METAL_RECORD`, prison cell).
+    /// (`SVX_METAL_NATIVE_DRAWS` with `SVX_METAL_RECORD`, prison cell).
     #[test]
     fn no_targets_make_no_native_target_set() {
         assert!(native_targets(&[], 0).is_none());
@@ -3393,7 +3393,7 @@ mod tests {
     /// side runs the bound pipeline's from its reflection).
     #[test]
     fn mesh_draws_ask_for_the_pipelines_threads() {
-        use winmac_metal_proto::native::Geometry;
+        use silvex_metal_proto::native::Geometry;
         assert_eq!(mesh_geometry(7), Geometry::Mesh { groups: [7, 1, 1], object: [0; 3], mesh: [0; 3] });
         assert_eq!(
             mesh_indirect_geometry(0x5040),
@@ -3401,7 +3401,7 @@ mod tests {
         );
     }
 
-    /// The per-bind format check (`WINMAC_METAL_TYPED`) looks at the buffer
+    /// The per-bind format check (`SVX_METAL_TYPED`) looks at the buffer
     /// views of tables only, and names what it cannot find
     /// (`native_format_reads`).
     #[test]
@@ -3462,13 +3462,13 @@ mod tests {
     /// 4 names its view's offset.
     #[test]
     fn only_a_root_descriptors_dword_four_is_a_view_offset() {
-        let u = |root, dword| winmac_shader::emit::UserData {
+        let u = |root, dword| silvex_shader::emit::UserData {
             index: 0,
             slot: 0,
             root,
             dword,
         };
-        let offset = winmac_shader::emit::ROOT_VIEW_OFFSET;
+        let offset = silvex_shader::emit::ROOT_VIEW_OFFSET;
         assert!(is_root_view_offset(&u(RootType::Descriptor, offset)));
         assert!(!is_root_view_offset(&u(RootType::Constants, offset)));
         assert!(!is_root_view_offset(&u(RootType::Table, offset)));
@@ -3902,7 +3902,7 @@ void main() {
     }
 
     /// The order of a title copy and a dispatch before it, on the GPU
-    /// (`WINMAC_COPY_ORDER=split`, `crate::host::copy_order_parts`). Two
+    /// (`SVX_COPY_ORDER=split`, `crate::host::copy_order_parts`). Two
     /// host lists: the first reads 16 dwords of a buffer into one output,
     /// the second copies new values over them and reads them into another
     /// output. Run as one submission, both outputs hold the new values (a
@@ -3919,7 +3919,7 @@ void main() {
     }
 
     /// [`a_copy_keeps_its_order_with_an_earlier_lists_dispatch_when_the_piece_is_split`]
-    /// with the 16 dwords in aliased title memory (`WINMAC_ALIAS_BUFFERS`,
+    /// with the 16 dwords in aliased title memory (`SVX_ALIAS_BUFFERS`,
     /// `crate::alias`): the GPU reads the title's memory itself, so only when
     /// the copy is made decides what each dispatch reads. As one submission
     /// both read the new values, as with a host copy; split, the copy is made
@@ -4386,7 +4386,7 @@ void main() { dst.Store4(0, asuint(src[1])); }
     }
 
     /// mac: the same with three heap-writing draws of the heap before the
-    /// barrier (`WINMAC_CENSUS_FAST=1` puts its ranges in once).
+    /// barrier (`SVX_CENSUS_FAST=1` puts its ranges in once).
     #[test]
     fn a_heap_written_by_several_draws_before_its_barrier_widens_as_by_one() {
         late_widened_view(3);
@@ -4565,7 +4565,7 @@ void main() { dst.Store4(0, asuint(src[0])); }
         assert_eq!(out.read_host(dst_bytes as u64, 4), [9, 8, 7, 1.0f32.to_bits()]);
     }
 
-    /// Root views (`winmac_shader::emit`, "Root SRVs and root UAVs") through
+    /// Root views (`silvex_shader::emit`, "Root SRVs and root UAVs") through
     /// our device: a raw view of the host copy holding the root address,
     /// brought up to date from there to the copy's end, so data 1.5 MiB past
     /// the root address (past the 1 MiB the old root views brought up to
@@ -5151,7 +5151,7 @@ void main(uint3 id : SV_DispatchThreadID) { target[id.xy] = float4(1, 0, 1, 1); 
     /// keep what the host texture held.
     #[test]
     fn a_write_into_one_page_uploads_its_rows_alone() {
-        // mac: the dirty rows' path is behind `WINMAC_DIRTY_ROWS`.
+        // mac: the dirty rows' path is behind `SVX_DIRTY_ROWS`.
         crate::texture::ROWS_IN_TEST.set(true);
         let Some(host) = crate::host::host() else {
             return; // no host GPU here
@@ -5690,9 +5690,9 @@ void main(uint3 id : SV_DispatchThreadID) {
 
     #[test]
     fn compute_view_marks_rebind_after_depth_twin_conversion() {
-        use winmac_shader::emit::{Options, emit_with};
-        use winmac_shader::native::{ComputeIo, HwStage, NativeProgram, RootParam, StageIo};
-        use winmac_shader::{Container, io, ir, resource, structure};
+        use silvex_shader::emit::{Options, emit_with};
+        use silvex_shader::native::{ComputeIo, HwStage, NativeProgram, RootParam, StageIo};
+        use silvex_shader::{Container, io, ir, resource, structure};
 
         let Some(host) = crate::host::host() else {
             return;

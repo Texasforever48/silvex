@@ -1,4 +1,4 @@
-//! The PC keyboard and mouse layout (`WINMAC_KEYMAP=pc`) as a virtual gamepad, after
+//! The PC keyboard and mouse layout (`SVX_KEYMAP=pc`) as a virtual gamepad, after
 //! earlier GPL-3.0-or-later projects (see NOTICE). The bindings are [`super::bind`]'s; what depends on the title
 //! (the wheel, the pilot's seat, the map) is [`crate::modules::title_controls`]'s, on the supported build.
 //!
@@ -6,7 +6,7 @@
 //!   G horn, Q radio, H headlights. F5 switches the on-foot keys back on and off.
 //! - In a plane or helicopter: the `flight_*` keys.
 //! - 1 to 8, top row or keypad: opens the weapon wheel, points at that slot and lets go.
-//!   `WINMAC_WHEEL_SLOTS` gives the slots' angles in degrees clockwise from the top, for keys 1 to 8.
+//!   `SVX_WHEEL_SLOTS` gives the slots' angles in degrees clockwise from the top, for keys 1 to 8.
 //! - While Tab holds the wheel open the mouse points the stick, and it stays where you leave it.
 //! - Held, the drag keys give a stick to the mouse (puzzles); Alt gives the mouse to the right stick.
 //! - On the map the mouse pans, the wheel zooms, left click is A, right click B, middle click X.
@@ -79,7 +79,7 @@ fn parse_slots(value: Option<&str>) -> [f32; 8] {
 }
 
 static SLOTS: LazyLock<[f32; 8]> =
-    LazyLock::new(|| parse_slots(std::env::var("WINMAC_WHEEL_SLOTS").ok().as_deref()));
+    LazyLock::new(|| parse_slots(std::env::var("SVX_WHEEL_SLOTS").ok().as_deref()));
 
 /// Times of a number key's run, in µs from the press: the wheel opens, then the stick points, then LB is let go,
 /// then the stick.

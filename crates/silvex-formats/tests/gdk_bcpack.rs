@@ -1,16 +1,16 @@
 //! Our BCPack decoder against the console SDK's own packer, under Wine or
 //! on Windows: blocks of every format we decode are packed by `BCPack.dll`
-//! and must come back unchanged from [`winmac_formats::bcpack::decode`].
+//! and must come back unchanged from [`silvex_formats::bcpack::decode`].
 //!
 //! `BCPack.dll` is the user's own copy, from the Microsoft GDK
 //! (`GXDK/bin/Scarlett`); it is only loaded, never copied. Run with
-//! `WINMAC_GDK_BIN=<that folder> tools/macos/test-wine.sh -p winmac-formats
+//! `SVX_GDK_BIN=<that folder> tools/macos/test-wine.sh -p silvex-formats
 //! --test gdk_bcpack -- --ignored`.
 #![cfg(windows)]
 
 use std::ffi::c_void;
 
-use winmac_formats::bcpack::{Tables, decode};
+use silvex_formats::bcpack::{Tables, decode};
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -30,7 +30,7 @@ struct Packer {
 
 impl Packer {
     fn load() -> Packer {
-        let folder = std::env::var_os("WINMAC_GDK_BIN").expect("WINMAC_GDK_BIN");
+        let folder = std::env::var_os("SVX_GDK_BIN").expect("SVX_GDK_BIN");
         let path = std::path::Path::new(&folder).join("BCPack.dll");
         let name: Vec<u16> = path.to_string_lossy().encode_utf16().chain([0]).collect();
         // SAFETY: plain Win32 calls with NUL-terminated names; the two
@@ -156,7 +156,7 @@ fn blocks(bc: u8, count: usize, rng: &mut Rng) -> Vec<u8> {
 }
 
 #[test]
-#[ignore = "needs BCPack.dll from your own Microsoft GDK (WINMAC_GDK_BIN)"]
+#[ignore = "needs BCPack.dll from your own Microsoft GDK (SVX_GDK_BIN)"]
 fn the_sdk_packer_round_trips_through_our_decoder() {
     let packer = Packer::load();
     let tables = Tables::builtin().unwrap();

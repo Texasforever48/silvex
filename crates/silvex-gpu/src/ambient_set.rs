@@ -1,14 +1,14 @@
 //! What the stand-in for ray-traced indirect light (`crate::ambient`) is
-//! told by `WINMAC_AMBIENT` and its siblings, which of the title's
+//! told by `SVX_AMBIENT` and its siblings, which of the title's
 //! programs it follows, and its pass's shader and constants. Plain std, so
 //! its tests run everywhere.
 
 // Used by `crate::ambient`, which is only built for Windows.
 #![cfg_attr(not(windows), allow(dead_code))]
 
-/// Whether `WINMAC_AMBIENT`'s value turns the stand-in on: it is set, and
+/// Whether `SVX_AMBIENT`'s value turns the stand-in on: it is set, and
 /// is not empty, `0` or `off`. Off by default on this line. (The level is
-/// `WINMAC_AMBIENT_LEVEL`.)
+/// `SVX_AMBIENT_LEVEL`.)
 pub(crate) fn is_on(value: Option<&str>) -> bool {
     value
         .map(str::trim)
@@ -18,7 +18,7 @@ pub(crate) fn is_on(value: Option<&str>) -> bool {
 /// 0.6 looked balanced in a run.
 pub(crate) const LEVEL: f32 = 0.6;
 
-/// `WINMAC_AMBIENT_LEVEL=<level>`: the light's level
+/// `SVX_AMBIENT_LEVEL=<level>`: the light's level
 /// while it does not follow the sky ([`LEVEL`] by default; 0 is no indirect
 /// diffuse light at all).
 pub(crate) fn level(value: Option<&str>) -> f32 {
@@ -28,7 +28,7 @@ pub(crate) fn level(value: Option<&str>) -> f32 {
         .unwrap_or(LEVEL)
 }
 
-/// `WINMAC_AMBIENT_TINT=r,g,b`: the light's colour; warm white otherwise.
+/// `SVX_AMBIENT_TINT=r,g,b`: the light's colour; warm white otherwise.
 pub(crate) fn tint(value: Option<&str>) -> [f32; 3] {
     let set: Vec<f32> = value
         .unwrap_or_default()
@@ -41,7 +41,7 @@ pub(crate) fn tint(value: Option<&str>) -> [f32; 3] {
     }
 }
 
-/// `WINMAC_AMBIENT_SHADE=s,r,n,t`: how much less of the light reaches
+/// `SVX_AMBIENT_SHADE=s,r,n,t`: how much less of the light reaches
 /// creases and corners, worked out from the depth image alone: strength (0
 /// for none), the radius looked at in metres, the near plane's distance,
 /// and the tangent of half the vertical field of view (the last two are
@@ -53,7 +53,7 @@ pub(crate) fn shade(value: Option<&str>) -> [f32; 4] {
     shade
 }
 
-/// `WINMAC_AMBIENT_REFLECT=<part>`: the most a reflection may hold, as a
+/// `SVX_AMBIENT_REFLECT=<part>`: the most a reflection may hold, as a
 /// part of the ambient light's level (0.5 by default; 0 leaves the title's
 /// reflections alone).
 pub(crate) fn keep(value: Option<&str>) -> f32 {
@@ -63,7 +63,7 @@ pub(crate) fn keep(value: Option<&str>) -> f32 {
         .unwrap_or(0.5)
 }
 
-/// `WINMAC_AMBIENT_SKY`: gain, least level and power of the light that
+/// `SVX_AMBIENT_SKY`: gain, least level and power of the light that
 /// follows the sky (`gain * mean^power + least`); `off` keeps the constant
 /// level. On unless `off`; `gain,least,power` sets them, values left out
 /// keep their defaults.
@@ -330,12 +330,12 @@ pub(crate) fn start_line(
         "reflections left alone".to_owned()
     };
     format!(
-        "WINMAC_AMBIENT: the screen probes' indirect diffuse light is replaced by {light}, \
+        "SVX_AMBIENT: the screen probes' indirect diffuse light is replaced by {light}, \
          {shaded}; {reflections}"
     )
 }
 
-/// What `WINMAC_AMBIENT_FILE`'s text sets in a running game.
+/// What `SVX_AMBIENT_FILE`'s text sets in a running game.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum FromFile {
     /// Two, three, six or seven numbers: gain, least, a power if their
@@ -346,7 +346,7 @@ pub(crate) enum FromFile {
     Constant { level: f32, tint: [f32; 3], shade: Option<[f32; 4]>, reflections: Option<[f32; 2]> },
 }
 
-/// Reads the numbers of `WINMAC_AMBIENT_FILE`'s text; `None` if they are
+/// Reads the numbers of `SVX_AMBIENT_FILE`'s text; `None` if they are
 /// too few.
 pub(crate) fn from_file(text: &str) -> Option<FromFile> {
     let read: Vec<f32> = text.split_whitespace().filter_map(|v| v.parse().ok()).collect();
@@ -498,7 +498,7 @@ mod tests {
     #[test]
     fn the_start_line_says_what_is_on() {
         let line = start_line(0.6, [1.0, 0.6, 0.1, 0.45], 0.5, Some([0.36, 0.05, 0.4]));
-        assert!(line.starts_with("WINMAC_AMBIENT: "), "{line}");
+        assert!(line.starts_with("SVX_AMBIENT: "), "{line}");
         assert!(line.contains("follows the sky dome (gain 0.36, least 0.05, power 0.4"), "{line}");
         assert!(line.ends_with("shaded from depth; reflections held to 0.5 of it"), "{line}");
         let plain = start_line(1.4, [0.0, 0.6, 0.1, 0.45], 0.0, None);

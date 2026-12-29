@@ -1,4 +1,4 @@
-//! mac: what `WINMAC_ALPHA_LIGHT` (`crate::alpha_light`) is told, which
+//! mac: what `SVX_ALPHA_LIGHT` (`crate::alpha_light`) is told, which
 //! program it follows, and its pass's shader and constants. Plain std, so
 //! its tests run everywhere.
 
@@ -24,7 +24,7 @@ impl Mode {
     }
 }
 
-/// The mode `value` of `WINMAC_ALPHA_LIGHT` asks for, and whether it was
+/// The mode `value` of `SVX_ALPHA_LIGHT` asks for, and whether it was
 /// understood. Unset or empty: off. `0`: [`Mode::Clear`]. A finite number
 /// above 0: [`Mode::Scale`], except `1`, which changes nothing and so is
 /// off. `off` is off too. Anything else is not understood (off).
@@ -77,7 +77,7 @@ pub(crate) fn start_line(mode: Mode) -> String {
         Mode::Scale(s) => format!("multiplied by {s}"),
     };
     format!(
-        "WINMAC_ALPHA_LIGHT: the ray-traced alpha light volume is {what} after each dispatch of \
+        "SVX_ALPHA_LIGHT: the ray-traced alpha light volume is {what} after each dispatch of \
          CS_SpatialFilterAlpha (its fog, glass, hair and particles light without the sky light \
          missed rays leave there)"
     )
@@ -91,7 +91,7 @@ pub(crate) fn first_line(mode: Mode, size: [u32; 3], format: u32) -> String {
     };
     let [w, h, d] = size;
     format!(
-        "WINMAC_ALPHA_LIGHT: first pass after CS_SpatialFilterAlpha: {what} its volume at table place \
+        "SVX_ALPHA_LIGHT: first pass after CS_SpatialFilterAlpha: {what} its volume at table place \
          {:?} ({w}x{h}x{d}, format {format})",
         VOLUME
     )

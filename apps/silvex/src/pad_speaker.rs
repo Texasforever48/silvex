@@ -81,7 +81,7 @@ fn route(
 mod live {
     use super::{mix, mono, peak, source};
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-    use winmac_gpu::dualsense;
+    use silvex_gpu::dualsense;
 
     const FRONT: usize = 0xaa3_692e;
     const WORLD: usize = 0xaa3_6930;
@@ -175,8 +175,8 @@ mod live {
     }
 
     // SAFETY: exact Series build verified by run.rs, before any title thread.
-    pub(crate) unsafe fn install(image: &winmac_loader::LoadedImage) -> anyhow::Result<()> {
-        if std::env::var("WINMAC_DUALSENSE_SPEAKER").as_deref() != Ok("1") {
+    pub(crate) unsafe fn install(image: &silvex_loader::LoadedImage) -> anyhow::Result<()> {
+        if std::env::var("SVX_DUALSENSE_SPEAKER").as_deref() != Ok("1") {
             return Ok(());
         }
         anyhow::ensure!(
@@ -192,7 +192,7 @@ mod live {
         if let Err(err) = unsafe { mix::install(image) } {
             eprintln!("DualSense speaker title mix unavailable: {err}");
         }
-        if std::env::var("WINMAC_DUALSENSE_TRACE").as_deref() == Ok("1") {
+        if std::env::var("SVX_DUALSENSE_TRACE").as_deref() == Ok("1") {
             std::thread::Builder::new()
                 .name("speaker-trace".into())
                 .spawn(report)?;

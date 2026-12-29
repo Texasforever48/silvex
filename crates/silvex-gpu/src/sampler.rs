@@ -72,7 +72,7 @@ pub(crate) fn console(words: &[u32; 27], aniso_point_mip: bool) -> D3D12_SAMPLER
     };
     let filter = if aniso {
         // Anisotropic with point mips where the host has it, as for
-        // static samplers (`winmac_shader::emit::StaticSampler`);
+        // static samplers (`silvex_shader::emit::StaticSampler`);
         // else with linear mips, the nearest.
         0x54 | u32::from(mip == 2 || !aniso_point_mip)
     } else {

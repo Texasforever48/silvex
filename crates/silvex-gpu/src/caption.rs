@@ -60,7 +60,7 @@ mod tests {
     }
 
     #[test]
-    fn winmac_appears_once_across_presenter_changes() {
+    fn silvex_appears_once_across_presenter_changes() {
         let title = crate::window_title();
         let base: Vec<_> = title.encode_utf16().collect();
         let first = with_stats(&base, "30 fps 33.3 ms/frame 100 draws/frame");
@@ -77,20 +77,20 @@ mod tests {
 
     #[test]
     fn statistics_replace_the_previous_suffix_and_preserve_the_base_title() {
-        let base = "Synthetic base | WinMac base | window";
+        let base = "Synthetic base | Silvex base | window";
         let mut caption: Vec<u16> = base.encode_utf16().collect();
 
         caption = with_stats(&caption, "0 fps 2973.1 ms/frame 4456 draws/frame");
         assert_eq!(
             text(&caption),
-            "Synthetic base | WinMac base | window | Silvex 0 fps 2973.1 ms/frame 4456 draws/frame"
+            "Synthetic base | Silvex base | window | Silvex 0 fps 2973.1 ms/frame 4456 draws/frame"
         );
 
         // A replacement presenter reads the caption left by the previous one.
         caption = with_stats(&caption, "1 fps 1425.4 ms/frame 4715 draws/frame");
         assert_eq!(
             text(&caption),
-            "Synthetic base | WinMac base | window | Silvex 1 fps 1425.4 ms/frame 4715 draws/frame"
+            "Synthetic base | Silvex base | window | Silvex 1 fps 1425.4 ms/frame 4715 draws/frame"
         );
     }
 }

@@ -16,7 +16,7 @@
 //! libraries recording into title lists. Planned:
 //! `present` (swap chain).
 
-// mac: `WINMAC_AB`, one switch flipped while the game runs; plain std,
+// mac: `SVX_AB`, one switch flipped while the game runs; plain std,
 // so its tests run everywhere.
 mod ab;
 #[cfg(windows)]
@@ -31,13 +31,13 @@ mod ambient_estimate_set;
 mod ambient_set;
 #[cfg(windows)]
 mod alias;
-// mac: `WINMAC_ALPHA_LIGHT=0|<scale>`, off by default.
+// mac: `SVX_ALPHA_LIGHT=0|<scale>`, off by default.
 #[cfg(windows)]
 mod alpha_light;
 // Plain std, so its tests run everywhere.
 #[cfg(any(windows, test))]
 mod alpha_light_set;
-// mac: stage 2's GPU side (`WINMAC_ALIAS_PHYSICAL=gpu`).
+// mac: stage 2's GPU side (`SVX_ALIAS_PHYSICAL=gpu`).
 #[cfg(windows)]
 mod alias_physical;
 // Plain std, so its tests run everywhere.
@@ -48,7 +48,7 @@ mod alias_plan;
 mod batch;
 #[cfg(windows)]
 mod bindless;
-// mac (`WINMAC_METAL_RT`): the title's calls into its ray-tracing structure builder, observed.
+// mac (`SVX_METAL_RT`): the title's calls into its ray-tracing structure builder, observed.
 #[cfg(windows)]
 pub mod bvh;
 #[cfg(all(windows, feature = "diagnostics"))]
@@ -57,11 +57,11 @@ mod capture;
 mod caption;
 
 /// The game window's base caption: the version, and the Git revision that `tools/macos/silvex.sh` passes in
-/// `WINMAC_REVISION`. Read at run time, not built in: a built-in revision made every commit rebuild and relink
+/// `SVX_REVISION`. Read at run time, not built in: a built-in revision made every commit rebuild and relink
 /// the whole game (a single-threaded fat-LTO link of several minutes).
 pub fn window_title() -> &'static str {
     static TITLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    TITLE.get_or_init(|| title_with(std::env::var("WINMAC_REVISION").ok().as_deref()))
+    TITLE.get_or_init(|| title_with(std::env::var("SVX_REVISION").ok().as_deref()))
 }
 
 fn title_with(revision: Option<&str>) -> String {
@@ -95,31 +95,31 @@ mod composite;
 #[cfg(windows)]
 mod compute;
 pub mod console;
-// mac: `WINMAC_COPY_BACK_RACE_COUNT=1`, a count only; plain std, so its
+// mac: `SVX_COPY_BACK_RACE_COUNT=1`, a count only; plain std, so its
 // tests run everywhere.
 #[cfg(any(windows, test))]
 mod copy_back_race;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod copystat;
-// mac: `WINMAC_HEAP_PROFILE=1`, a diagnostic: who holds our own heap.
+// mac: `SVX_HEAP_PROFILE=1`, a diagnostic: who holds our own heap.
 pub mod heapprof;
-// mac: `WINMAC_DEPTH_TOUCH_LOG=1`, log only.
+// mac: `SVX_DEPTH_TOUCH_LOG=1`, log only.
 mod depth_touch;
 pub mod descriptor;
 pub mod device;
 #[cfg(windows)]
 mod draw;
 pub mod dxgi;
-// mac: `WINMAC_MASK_COUNT=1`, log only.
+// mac: `SVX_MASK_COUNT=1`, log only.
 mod mask_count;
-// mac: `WINMAC_RENDER_SIZE_LOG=1`, log only; plain std, so its tests run
+// mac: `SVX_RENDER_SIZE_LOG=1`, log only; plain std, so its tests run
 // everywhere.
 mod render_size;
 pub mod frame_budget;
-// mac (`WINMAC_METAL_RT`): the title's descriptions of its ray-tracing structures, read at its calls.
+// mac (`SVX_METAL_RT`): the title's descriptions of its ray-tracing structures, read at its calls.
 #[cfg(windows)]
 mod rt;
-// mac: `WINMAC_EXPOSURE_REALTIME`; plain std, so its tests run everywhere.
+// mac: `SVX_EXPOSURE_REALTIME`; plain std, so its tests run everywhere.
 mod exposure_rate;
 // The defaults of the switches that name the title's shader programs: the
 // title profile's.
@@ -132,14 +132,14 @@ pub mod fence;
 mod heap_worker;
 #[cfg(any(windows, test))]
 mod flights;
-// mac: `WINMAC_FLICKER_WATCH`; plain std, so its tests run everywhere.
+// mac: `SVX_FLICKER_WATCH`; plain std, so its tests run everywhere.
 #[cfg(any(windows, test))]
 mod flicker;
-// mac: `WINMAC_PLACED_AT_ONCE=read`; plain std, so its tests run everywhere.
+// mac: `SVX_PLACED_AT_ONCE=read`; plain std, so its tests run everywhere.
 #[cfg(any(windows, test))]
 mod placed_read;
 pub mod frame;
-// mac: the lamps with new shadows follow the GPU's time (`WINMAC_LAMP_SHADOWS`); plain std, so its tests run everywhere.
+// mac: the lamps with new shadows follow the GPU's time (`SVX_LAMP_SHADOWS`); plain std, so its tests run everywhere.
 pub mod lamps;
 mod hold;
 #[cfg(windows)]
@@ -155,7 +155,7 @@ mod memory;
 #[cfg(windows)]
 mod native_metal;
 // mac: the recorder's `format reads` reason, worked out per bind
-// (`WINMAC_METAL_TYPED`); plain std, so its tests run everywhere.
+// (`SVX_METAL_TYPED`); plain std, so its tests run everywhere.
 #[cfg(any(windows, test))]
 mod native_format_reads;
 // mac: where the recorder's value writes go and what became of the buffer
@@ -176,14 +176,14 @@ mod metal {
     pub(crate) mod format;
     pub(crate) mod mipcard;
 }
-// Streamed mip levels on the card only, under handles (`WINMAC_MIPS_ON_CARD`).
+// Streamed mip levels on the card only, under handles (`SVX_MIPS_ON_CARD`).
 pub mod mips;
 // mac: the settings menu's panel and what it changes while the title runs; plain std, so their tests run everywhere.
 pub mod live;
 pub mod advisor;
 pub mod overlay;
 
-/// mac, diagnostics (`WINMAC_METAL_HITCH_STACKS`): has `dump` called while
+/// mac, diagnostics (`SVX_METAL_HITCH_STACKS`): has `dump` called while
 /// a frame is overdue on the native Metal backend (`metal::watch_hitches`).
 #[cfg(windows)]
 pub fn watch_hitches(dump: fn()) {
@@ -195,7 +195,7 @@ pub mod pipeline;
 mod placement;
 #[cfg(windows)]
 mod primitive;
-// mac: a sampling profile of the process's threads (`WINMAC_PROFILE`).
+// mac: a sampling profile of the process's threads (`SVX_PROFILE`).
 pub mod profile;
 pub mod query;
 pub mod queue;
@@ -223,20 +223,22 @@ pub mod root;
 /// mac: the title's write-combined heap committed as it is used.
 #[cfg(windows)]
 pub mod wcdemand;
-/// mac: ranges the title declared final (`WINMAC_FINAL_RANGES`),
-/// and the streamed chunks that are (`WINMAC_STREAM_CENSUS` counts them).
+/// mac: ranges the title declared final (`SVX_FINAL_RANGES`),
+/// and the streamed chunks that are (`SVX_STREAM_CENSUS` counts them).
 #[cfg(windows)]
 pub mod finals;
 #[cfg(windows)]
 pub mod streamed;
 /// mac: the layer's allocator in the title's pager's place
-/// (`WINMAC_PAGER_ARENA`).
+/// (`SVX_PAGER_ARENA`).
 #[cfg(windows)]
 pub mod pager;
 #[cfg(windows)]
 mod sampler;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod shader_cache;
+#[cfg(any(windows, target_os = "macos"))]
+mod shader_cache_same;
 
 /// Translation settings shared by a launch and its offline shader pass.
 #[cfg(any(windows, target_os = "macos"))]
@@ -245,14 +247,14 @@ pub fn shader_warmup_key() -> &'static [u8; 32] {
 }
 
 /// mac: replacement shaders in place of a named program's
-/// translation (`WINMAC_SHADER_REPLACE`).
+/// translation (`SVX_SHADER_REPLACE`).
 #[cfg(any(windows, target_os = "macos", test))]
 mod shader_replace;
 /// Screen effects left out at the switches' request (the screen-effect rows).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod postfx;
 pub mod photo;
-// mac: native HDR10 output (`WINMAC_HDR=1`); its policy is plain std, so its tests run everywhere.
+// mac: native HDR10 output (`SVX_HDR=1`); its policy is plain std, so its tests run everywhere.
 pub mod hdr;
 #[cfg(windows)]
 mod shadow;
@@ -264,33 +266,33 @@ pub mod signature;
 // mac: the serial path's clocks, log only;
 // plain std, so its tests run everywhere.
 mod serial_clocks;
-// mac: the lists' slot steps, counted, and `WINMAC_SLOT_STEPS`.
+// mac: the lists' slot steps, counted, and `SVX_SLOT_STEPS`.
 #[cfg(any(windows, test))]
 mod slot_steps;
 // mac: locks and counts kept apart by thread.
 mod spread;
 // The copies into host copies, counted, and
-// `WINMAC_NMT_COPIES`; plain std, so its tests
+// `SVX_NMT_COPIES`; plain std, so its tests
 // run everywhere.
 #[cfg(any(windows, test))]
 mod nmt_copies;
 // The texture refreshes and the eviction pass, split and
-// paced (`WINMAC_NMT_TEX`, `notes/prep-nmt-tex.md`); plain std, so its
+// paced (`SVX_NMT_TEX`, `notes/prep-nmt-tex.md`); plain std, so its
 // tests run everywhere.
 #[cfg(any(windows, test))]
 mod nmt_tex;
 // Fewer guarded pages, and the title's write faults
-// counted by what holds the page (`WINMAC_NMT_PAGES`,
+// counted by what holds the page (`SVX_NMT_PAGES`,
 // `notes/prep-nmt-pages.md`); plain std, so its tests run everywhere.
 #[cfg(any(windows, test))]
 mod nmt_pages;
-// mac: three cuts of the preparing at the cell (`WINMAC_PREP_FLUSH`,
-// `WINMAC_PREP_NULLS`, `WINMAC_PREP_GATHER`, `notes/prep-cut.md`), and
+// mac: three cuts of the preparing at the cell (`SVX_PREP_FLUSH`,
+// `SVX_PREP_NULLS`, `SVX_PREP_GATHER`, `notes/prep-cut.md`), and
 // their line; plain std, so its tests run everywhere.
 mod prep_cut;
 mod mac_switches;
-// mac (prep115): the read and write marks' switches (`WINMAC_READ_MARKS`,
-// `WINMAC_WRITE_MARKS`) and the read marks the host sets; plain std, so
+// mac (prep115): the read and write marks' switches (`SVX_READ_MARKS`,
+// `SVX_WRITE_MARKS`) and the read marks the host sets; plain std, so
 // its tests run everywhere.
 #[cfg(any(windows, target_os = "macos", test))]
 mod marks;
@@ -299,7 +301,7 @@ mod sync_census;
 mod switch;
 #[cfg(windows)]
 mod tdr;
-// Which of the title's threads macOS runs first (`WINMAC_THREAD_ORDER`); its rules are plain std, so their tests run
+// Which of the title's threads macOS runs first (`SVX_THREAD_ORDER`); its rules are plain std, so their tests run
 // everywhere.
 pub mod thread_order;
 mod wait_probe;
@@ -310,19 +312,19 @@ mod hot_pages;
 mod texback;
 #[cfg(windows)]
 mod texture;
-// mac: stage 2's tile plan (`WINMAC_ALIAS_PHYSICAL`); plain std, so its
+// mac: stage 2's tile plan (`SVX_ALIAS_PHYSICAL`); plain std, so its
 // tests run everywhere.
 #[cfg(any(windows, test))]
 mod tile_plan;
 #[cfg(windows)]
 mod twin;
-// mac: stage 2's verify mode (`WINMAC_ALIAS_PHYSICAL=verify`): the compare
+// mac: stage 2's verify mode (`SVX_ALIAS_PHYSICAL=verify`): the compare
 // over the tile plan in plain std, so its tests run everywhere; the hooks on
 // Windows.
 #[cfg(any(windows, test))]
 mod verify_plan;
 // mac: title ranges carved out of aliasing for withheld writes
-// (`WINMAC_WITHHELD_COPIES`); plain std, so its tests run everywhere.
+// (`SVX_WITHHELD_COPIES`); plain std, so its tests run everywhere.
 #[cfg(any(windows, test))]
 mod carve_set;
 // mac: stage 2's one-range rule (one GPU range per physical page while views
@@ -333,7 +335,7 @@ mod one_range;
 mod alias_verify;
 #[cfg(windows)]
 mod watch;
-// mac: exceptions by kind and by the instruction that took them (`WINMAC_METAL_EXCEPTIONS`).
+// mac: exceptions by kind and by the instruction that took them (`SVX_METAL_EXCEPTIONS`).
 mod exception_sites;
 #[cfg(windows)]
 mod widened;
@@ -346,7 +348,7 @@ mod inplace_probe;
 mod tile_probe;
 
 /// mac: the title's descriptor stores report the slots they write
-/// (`WINMAC_HEAP_REPORTS`, `descriptor::reports`): what the launcher and
+/// (`SVX_HEAP_REPORTS`, `descriptor::reports`): what the launcher and
 /// the import resolver need of it.
 #[cfg(windows)]
 pub mod heap_reports {
@@ -360,7 +362,7 @@ pub use alias::{
     alias_region, committed as alias_committed, enabled as alias_buffers, unalias_region,
     uncommitted as alias_uncommitted,
 };
-// mac: in every build (`WINMAC_ALIAS_PHYSICAL=cpu`).
+// mac: in every build (`SVX_ALIAS_PHYSICAL=cpu`).
 #[cfg(windows)]
 pub use alias::{MetalPhysicalHeap, PhysicalHeap, metal_detach_view, metal_physical_heaps, physical_heap};
 
@@ -371,8 +373,8 @@ pub fn metal_physical_reserved(base: usize, len: usize) {
     watch::metal_physical_reserved(base, len);
 }
 
-/// The Mac's mouse and trackpad as the Metal bridge sees them (`WINMAC_MOUSE_PAD`,
-/// `WINMAC_TRACKPAD_PRESSURE`, which nothing reads now): input's mouse look polls it. `None` without a Metal backend made, or until its
+/// The Mac's mouse and trackpad as the Metal bridge sees them (`SVX_MOUSE_PAD`,
+/// `SVX_TRACKPAD_PRESSURE`, which nothing reads now): input's mouse look polls it. `None` without a Metal backend made, or until its
 /// window's monitor is in.
 #[cfg(windows)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -431,7 +433,7 @@ pub use physical_runs::{
     mapped as physical_mapped, mapped_metal as physical_mapped_metal, unmapped as physical_unmapped,
 };
 
-/// Wraps committed title memory `[at, at + len)` for Metal (`WINMAC_GPU=metal`).
+/// Wraps committed title memory `[at, at + len)` for Metal (`SVX_GPU=metal`).
 #[cfg(windows)]
 pub fn title_memory_committed(at: usize, len: usize) {
     if metal::on() && at != 0 {
@@ -457,7 +459,7 @@ pub fn metal_memory_unmapping_physical(at: usize, len: usize) -> Option<u64> {
     }
 }
 
-/// `WINMAC_WATCH_STRIPES`: whether XMem gives the
+/// `SVX_WATCH_STRIPES`: whether XMem gives the
 /// remap and alias notices of a range it maps over a direct Metal
 /// reservation once for the range, not once a view.
 #[cfg(windows)]
@@ -466,7 +468,7 @@ pub fn remaps_together() -> bool {
 }
 
 /// Whether the views of one unmap are released
-/// together (`WINMAC_METAL_UNMAP_BATCH`, [`metal_memory_unmapping_physical_batch`]).
+/// together (`SVX_METAL_UNMAP_BATCH`, [`metal_memory_unmapping_physical_batch`]).
 #[cfg(windows)]
 pub fn metal_unmap_batch() -> bool {
     metal::on() && metal::memory::unmap_batch()
@@ -514,7 +516,7 @@ pub use metal::poolheap::{
     LAZY_PAGES as ALIAS_POOL_LAZY_PAGES, MappedPages as AliasPoolPages, lazy_section as alias_pool_lazy_section,
     mapped_pages_from as alias_pool_pages_from, reservation as alias_pool_reservation,
 };
-// mac: `WINMAC_MEMORY_KINDS`.
+// mac: `SVX_MEMORY_KINDS`.
 pub use memory_kinds::{on as memory_kinds, region as memory_kind_region};
 #[cfg(windows)]
 pub use native_metal::{
@@ -561,7 +563,7 @@ pub fn read_file(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-pub use winmac_pipeline::make_dir;
+pub use silvex_pipeline::make_dir;
 
 /// Promotes the calling macOS thread to `QOS_CLASS_USER_INTERACTIVE` (and
 /// optionally Mach real-time `THREAD_TIME_CONSTRAINT_POLICY`) via the Metal

@@ -1,5 +1,5 @@
 [package]
-name = "winmac-loader"
+name = "silvex-loader"
 description = "Runs a console title's original x86-64 image natively inside our process."
 version.workspace = true
 edition.workspace = true
@@ -8,8 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-winmac-core.workspace = true
-winmac-pe.workspace = true
+silvex-core.workspace = true
+silvex-pe.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

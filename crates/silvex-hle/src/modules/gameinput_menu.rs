@@ -1,4 +1,4 @@
-//! macOS port: `WINMAC_KEYS=menu:<key>[:<every>[:<draws>]]`, a key pressed
+//! macOS port: `SVX_KEYS=menu:<key>[:<every>[:<draws>]]`, a key pressed
 //! at the start screens by what the frames show, not at set times. A child of
 //! `gameinput`; the host side (Windows) feeds it, the rule here is plain Rust.
 //!
@@ -24,7 +24,7 @@
 //!   - `MAX` seconds after the first start screen (not after input came up:
 //!     in run 22:41 the first screen came 165 s after input).
 //!
-//! What the frames are comes from winmac-gpu (`queue::last_presented`,
+//! What the frames are comes from silvex-gpu (`queue::last_presented`,
 //! `pipeline::waiting`): atomic loads, no lock on the frame path.
 
 /// How long a press holds the key down (a timed entry's default too).
@@ -76,7 +76,7 @@ pub(super) fn parse(entry: &str, key: impl Fn(&str) -> Option<u8>) -> Option<Men
     })
 }
 
-/// What winmac-gpu says of the frames.
+/// What silvex-gpu says of the frames.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Sample {
     /// Frames presented so far.
@@ -223,7 +223,7 @@ impl State {
                 draws,
                 waiting,
             } => format!(
-                "WINMAC_KEYS menu: {name} press {n} at {at:.1} s after input came up (frame {frame}: {draws} \
+                "SVX_KEYS menu: {name} press {n} at {at:.1} s after input came up (frame {frame}: {draws} \
                  draws; {waiting} pipelines being made)"
             ),
             Event::Closed { at, presses, why } => {
@@ -238,7 +238,7 @@ impl State {
                     Why::Time => format!("{MAX:.0} s after the first start screen"),
                 };
                 format!(
-                    "WINMAC_KEYS menu: {name} not pressed again in this run, from {at:.1} s after input came up \
+                    "SVX_KEYS menu: {name} not pressed again in this run, from {at:.1} s after input came up \
                      ({presses} presses): {why}"
                 )
             }
@@ -645,7 +645,7 @@ mod tests {
         let press = Event::Pressed { at: 13.04, n: 1, frame: 312, draws: 12, waiting: 0 };
         assert_eq!(
             s.line(&press),
-            "WINMAC_KEYS menu: Enter press 1 at 13.0 s after input came up (frame 312: 12 draws; 0 pipelines \
+            "SVX_KEYS menu: Enter press 1 at 13.0 s after input came up (frame 312: 12 draws; 0 pipelines \
              being made)"
         );
         let closed = Event::Closed {
@@ -655,7 +655,7 @@ mod tests {
         };
         assert_eq!(
             s.line(&closed),
-            "WINMAC_KEYS menu: Enter not pressed again in this run, from 47.5 s after input came up (12 \
+            "SVX_KEYS menu: Enter not pressed again in this run, from 47.5 s after input came up (12 \
              presses): pipelines being made rose from 0 to 251 at 37.5 s: the last start screen's preload or \
              the loading"
         );

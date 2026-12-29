@@ -5,9 +5,9 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use winmac_hle::{HleResolver, HostPolicy};
-use winmac_loader::Provenance;
-use winmac_pe::{ImageInfo, ImportSymbol};
+use silvex_hle::{HleResolver, HostPolicy};
+use silvex_loader::Provenance;
+use silvex_pe::{ImageInfo, ImportSymbol};
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum FunctionKey {
@@ -174,7 +174,7 @@ fn tally_image(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winmac_pe::{ImportEntry, ImportModule};
+    use silvex_pe::{ImportEntry, ImportModule};
 
     fn entry(symbol: ImportSymbol) -> ImportEntry {
         ImportEntry {

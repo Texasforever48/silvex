@@ -1,4 +1,4 @@
-//! `WINMAC_MIXER_FILTER=1`: the tone filters and the resampler of the title's mixer, in the shape Rosetta runs best.
+//! `SVX_MIXER_FILTER=1`: the tone filters and the resampler of the title's mixer, in the shape Rosetta runs best.
 //!
 //! The mixer works on blocks of 256 samples, 5.33 ms of sound. In two recordings of busy stretches on a MacBook Air M5 it
 //! kept a core up to 95 % busy, a quarter to two fifths of that in these three:
@@ -264,13 +264,13 @@ unsafe extern "system" fn resample(count: u32, step: f32, from: f32, source: *co
     }
 }
 
-/// With `WINMAC_MIXER_FILTER=1`, replaces the functions in the image of `size` bytes at `base`.
+/// With `SVX_MIXER_FILTER=1`, replaces the functions in the image of `size` bytes at `base`.
 ///
 /// # Safety
 /// `base` is the mapped title image; no title thread runs yet.
 #[cfg(windows)]
 pub unsafe fn install(base: usize, size: usize) {
-    if std::env::var("WINMAC_MIXER_FILTER").as_deref() != Ok("1") {
+    if std::env::var("SVX_MIXER_FILTER").as_deref() != Ok("1") {
         return;
     }
     #[cfg(target_arch = "x86_64")]
@@ -428,7 +428,7 @@ mod tests {
         }
     }
 
-    /// Against the title's own function (`WINMAC_GAME_EXE`): how far each is from the samples computed with next to no
+    /// Against the title's own function (`SVX_GAME_EXE`): how far each is from the samples computed with next to no
     /// rounding, for filters of every pitch, the lowest ones too, where rounding counts most; and what each takes.
     #[test]
     #[ignore = "needs the title's executable; a timing"]
@@ -507,7 +507,7 @@ mod tests {
         println!("a block of 256 samples twice: the title's {:.0} ns, ours {:.0} ns", best[0], best[1]);
     }
 
-    /// Against the title's own function (`WINMAC_GAME_EXE`): the same samples bit for bit, and what each takes.
+    /// Against the title's own function (`SVX_GAME_EXE`): the same samples bit for bit, and what each takes.
     #[test]
     #[ignore = "needs the title's executable; a timing"]
     #[cfg(windows)]
@@ -559,7 +559,7 @@ mod tests {
         println!("256 samples: the title's {:.0} ns, ours {:.0} ns", best[0], best[1]);
     }
 
-    /// Against the title's own function, from the reader's own executable (`WINMAC_GAME_EXE`): the same samples and the same
+    /// Against the title's own function, from the reader's own executable (`SVX_GAME_EXE`): the same samples and the same
     /// state bit for bit, and what each takes.
     #[test]
     #[ignore = "needs the title's executable; a timing"]

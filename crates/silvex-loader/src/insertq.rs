@@ -27,7 +27,7 @@
 //! The high quadword of `xmm1` is left as it was, as the handler does (the
 //! instruction leaves it undefined).
 use std::sync::Mutex;
-use winmac_pe::{ImageInfo, layout::section_flags::MEM_EXECUTE};
+use silvex_pe::{ImageInfo, layout::section_flags::MEM_EXECUTE};
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
 use windows_sys::Win32::System::Memory::{MEM_RELEASE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, VirtualFree, VirtualProtect};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;

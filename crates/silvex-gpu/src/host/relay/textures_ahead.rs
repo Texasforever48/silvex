@@ -10,11 +10,11 @@
 //! heaps' views or the programs' reach) and, once each such flight's exact
 //! write set is known, whether that set touched the refreshed range (a
 //! refresh that went ahead would have to be done again: the redo rate).
-//! `WINMAC_LANDER=verify2` counts against the plain order's landings; `=2`
+//! `SVX_LANDER=verify2` counts against the plain order's landings; `=2`
 //! counts what could go ahead. Its own file and log parts, so the relay's
 //! long format strings stay as other changes left them.
 //!
-//! The rule (`WINMAC_LANDER=2` with `WINMAC_RELAY_TEXTURES_AHEAD=1`, off
+//! The rule (`SVX_LANDER=2` with `SVX_RELAY_TEXTURES_AHEAD=1`, off
 //! by default): such a refresh does not wait; it reads title memory as it
 //! is, and its upload goes into the submission being prepared, behind the
 //! flights on the GPU queue as before. The textures it met are kept (weakly:
@@ -81,7 +81,7 @@ pub(crate) trait Stale: Send + Sync {
 #[cfg(test)]
 pub(crate) static FORCED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-/// `WINMAC_RELAY_TEXTURES_AHEAD=1` with `WINMAC_LANDER=2`.
+/// `SVX_RELAY_TEXTURES_AHEAD=1` with `SVX_LANDER=2`.
 fn switch() -> bool {
     #[cfg(test)]
     match FORCED.load(Relaxed) {
@@ -91,10 +91,10 @@ fn switch() -> bool {
     }
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("WINMAC_RELAY_TEXTURES_AHEAD").is_ok_and(|v| v.trim() == "1");
+        let on = std::env::var("SVX_RELAY_TEXTURES_AHEAD").is_ok_and(|v| v.trim() == "1");
         if on && super::on() {
             tracing::info!(
-                "WINMAC_RELAY_TEXTURES_AHEAD=1: texture refreshes that meet a flight only through the heaps' unordered \
+                "SVX_RELAY_TEXTURES_AHEAD=1: texture refreshes that meet a flight only through the heaps' unordered \
                  views or its programs' reach go ahead; checked at its landing, refreshed again where it wrote"
             );
         }
@@ -422,7 +422,7 @@ fn part(mode: usize, frames: f64, title: &str) -> String {
 
 /// The `=2` relay line's part.
 pub(crate) fn line_part(frames: f64) -> String {
-    part(0, frames, "textures ahead (WINMAC_RELAY_TEXTURES_AHEAD)")
+    part(0, frames, "textures ahead (SVX_RELAY_TEXTURES_AHEAD)")
 }
 
 /// The `verify2` line's part (gone ahead: kept to check at the plain

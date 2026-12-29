@@ -15,7 +15,7 @@
 //! address directly. Each probe can run in a separate process.
 //!
 //! ```sh
-//! tools/macos/test-wine.sh -p winmac-gpu --lib inplace_probe -- --ignored --nocapture --test-threads=1
+//! tools/macos/test-wine.sh -p silvex-gpu --lib inplace_probe -- --ignored --nocapture --test-threads=1
 //! ```
 
 use std::ffi::c_void;

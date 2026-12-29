@@ -1,4 +1,4 @@
-//! mac: `WINMAC_NO_DEPTH_WRITE=<pixel shader hash>,...` (off by default;
+//! mac: `SVX_NO_DEPTH_WRITE=<pixel shader hash>,...` (off by default;
 //! opt-in via environment variable only).
 //!
 //! A graphics pipeline whose pixel shader is listed gets `DepthWriteMask`
@@ -31,7 +31,7 @@ use super::d3d12_types::{
 use super::Shader;
 use super::host::GraphicsState;
 
-const NAME: &str = "WINMAC_NO_DEPTH_WRITE";
+const NAME: &str = "SVX_NO_DEPTH_WRITE";
 
 /// The 16-digit shader hashes of `value` (comma-separated, as the pipeline
 /// lines print them), lower case; `0`/`off`/`false`/`none` disables without
@@ -145,7 +145,7 @@ pub(super) fn apply(shaders: &[Arc<Shader>], graphics: &mut GraphicsState) {
     }
 }
 
-/// The replayer's form (`winmac replay`, `crate::replay::play`): whether the
+/// The replayer's form (`silvex replay`, `crate::replay::play`): whether the
 /// switch names the pixel shader of a recorded host pipeline, by its name
 /// (`[vertex <hash>, pixel <hash>]`, as host pipelines are named).
 pub(crate) fn replay_listed(name: &str) -> bool {

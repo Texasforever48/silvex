@@ -1,5 +1,5 @@
 //! Exact, shorter f16 roundings (`Mac::f16_lean`, `emit::Options::f16_lean`,
-//! `WINMAC_F16_LEAN=1`):
+//! `SVX_F16_LEAN=1`):
 //!
 //! * where the program rounds to nearest even, an f32 result narrows to f16
 //!   with an f32 addition doing the subnormal rounding ([`Lower::narrow16_rne`],
@@ -15,7 +15,7 @@ use super::*;
 impl Lower<'_> {
     /// Whether the shorter exact f16 roundings apply.
     pub(super) fn f16_lean(&self) -> bool {
-        self.x.mac.f16_lean || super::host16::forced("WINMAC_F16_LEAN")
+        self.x.mac.f16_lean || super::host16::forced("SVX_F16_LEAN")
     }
 
     /// For a half subnormal, its mantissa counts units of 2^-24. Adding 0.5

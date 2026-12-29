@@ -1,5 +1,5 @@
-//! The command ring between `winmac.exe` (a PE under Wine) and
-//! `winmac-metal-host` (our x86_64 Mac dylib, loaded into the same Wine
+//! The command ring between `silvex.exe` (a PE under Wine) and
+//! `silvex-metal-host` (our x86_64 Mac dylib, loaded into the same Wine
 //! process with `DYLD_INSERT_LIBRARIES`); see `docs/metal/`.
 //!
 //! Both sides share one process, so the ring is ordinary memory the PE side
@@ -40,7 +40,7 @@ pub const RING_OFFSET: usize = 4096;
 pub const RING_BYTES: usize = 64 << 20;
 /// The environment variable naming the file the PE side writes the
 /// header's address to (a Unix path; Wine passes the environment through).
-pub const BOX_ENV: &str = "WINMAC_METAL_BOX";
+pub const BOX_ENV: &str = "SVX_METAL_BOX";
 
 /// The page at the start of the shared memory.
 #[repr(C)]
@@ -67,7 +67,7 @@ pub struct Header {
     pub error: [u8; 256],
     /// The Metal device's name, NUL-terminated.
     pub device: [u8; 64],
-    /// Texture identity (`WINMAC_METAL_TEXTURES=1`): the key of the host
+    /// Texture identity (`SVX_METAL_TEXTURES=1`): the key of the host
     /// texture the PE side is making right now, 0 when none. The PE side
     /// sets it (after [`Header::texture_desc`]) and clears it around each
     /// creation, one at a time; the Mac side's texture hooks read it on the
@@ -300,7 +300,7 @@ impl RootParam {
 
 /// A root signature's top-level argument buffer, as Metal Shader Converter
 /// lays it out (checked against `IRRootSignatureGetResourceLocations` in
-/// `winmac-metal-host`): each parameter in order, constants 4-byte aligned
+/// `silvex-metal-host`): each parameter in order, constants 4-byte aligned
 /// and 4 bytes a dword, a root view 8 bytes 8-byte aligned; with any static
 /// sampler, one 8-byte pointer to the sampler table after them, 8-byte
 /// aligned.
@@ -365,13 +365,13 @@ pub enum Cmd<'a> {
         /// The PE side waits for the answer, and nothing else can write the
         /// range meanwhile (a fresh commit, before the title has it): the
         /// Mac side may lift Wine's write watch over it for a moment if
-        /// Metal refuses the range as it is (`winmac_metal_host::lift`).
+        /// Metal refuses the range as it is (`silvex_metal_host::lift`).
         lift: bool,
     },
     FreeBuffer {
         id: u32,
     },
-    /// Title texture `id` went (texture identity, `WINMAC_METAL_TEXTURES=1`):
+    /// Title texture `id` went (texture identity, `SVX_METAL_TEXTURES=1`):
     /// the Mac side lets go of the `MTLTexture` it kept for it.
     ForgetTexture {
         id: u32,
@@ -454,7 +454,7 @@ pub enum Cmd<'a> {
         on: bool,
     },
     /// Compute pipeline `id` from DXIL, converted on the Mac side by Metal
-    /// Shader Converter (macOS 26, Apple9; entry point `winmac_main`) with
+    /// Shader Converter (macOS 26, Apple9; entry point `silvex_main`) with
     /// this root signature (`params`: 20 bytes each, `samplers`: D3D12's
     /// static sampler descriptions, 52 bytes each). `reply` (PE memory, 0:
     /// none) gets 1 when it is made, 2 when not. `stage` is Metal Shader
@@ -1050,7 +1050,7 @@ impl Record {
     }
 
     /// The record as the ring holds it (header, payload, padding): what
-    /// `WINMAC_METAL_DUMP` writes and [`decode`] reads back.
+    /// `SVX_METAL_DUMP` writes and [`decode`] reads back.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.size());
         out.extend_from_slice(&self.op.to_le_bytes());

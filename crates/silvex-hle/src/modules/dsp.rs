@@ -12,7 +12,7 @@
 //! Mono convolutions of 1024-frame blocks, the only kind the title has been
 //! seen to use, are computed here ([`convolve`]): reverb, and the speakers in
 //! the world (TVs, phone calls), whose sound goes through the DSP alone.
-//! `WINMAC_DSP_CONVOLVE=0` turns that off.
+//! `SVX_DSP_CONVOLVE=0` turns that off.
 // shortcut: stereo and 512-frame convolutions and the other block transforms
 // are not computed; their outputs are zeros.
 #![allow(non_snake_case)]
@@ -28,13 +28,13 @@ use crate::{HleModule, hle_export};
 
 mod convolve;
 
-/// Whether mono convolutions are computed (`WINMAC_DSP_CONVOLVE=0`: not).
+/// Whether mono convolutions are computed (`SVX_DSP_CONVOLVE=0`: not).
 fn convolve_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WINMAC_DSP_CONVOLVE").is_none_or(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var_os("SVX_DSP_CONVOLVE").is_none_or(|v| v != "0"))
 }
 
-/// What the computed convolutions are scaled by: `WINMAC_DSP_GAIN`, else 2.
+/// What the computed convolutions are scaled by: `SVX_DSP_GAIN`, else 2.
 /// The hardware's own scaling is not known. With the textbook 1/2048 of the
 /// inverse FFT, TVs and phone calls sounded quiet next to the rest of the
 /// mix; twice that sounded right by ear.
@@ -43,7 +43,7 @@ const GAIN: f32 = 2.0;
 fn gain() -> f32 {
     static GAIN_SET: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
     *GAIN_SET.get_or_init(|| {
-        std::env::var("WINMAC_DSP_GAIN").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(GAIN)
+        std::env::var("SVX_DSP_GAIN").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(GAIN)
     })
 }
 
@@ -78,19 +78,19 @@ pub struct Status {
 }
 
 /// Whether mono convolutions run on a DSP worker thread of their own, off
-/// The title's audio thread (`WINMAC_DSP_ASYNC=1`; unset or `0`: on the
+/// The title's audio thread (`SVX_DSP_ASYNC=1`; unset or `0`: on the
 /// caller's thread before `XDspSubmitCommand` returns).
 fn async_dsp_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WINMAC_DSP_ASYNC").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var_os("SVX_DSP_ASYNC").is_some_and(|v| v == "1"))
 }
 
 /// Whether a command's scale goes from `gains[0]` to `gains[1]` across its
-/// block (`WINMAC_DSP_RAMP=1`); unset or `0`, the whole block takes
+/// block (`SVX_DSP_RAMP=1`); unset or `0`, the whole block takes
 /// `gains[0]`, and a change of scale steps at the block's edge.
 fn ramp_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WINMAC_DSP_RAMP").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var_os("SVX_DSP_RAMP").is_some_and(|v| v == "1"))
 }
 
 /// One block's convolution with the command's scales.
@@ -121,7 +121,7 @@ fn dsp_worker() -> &'static mpsc::Sender<DspJob> {
     WORKER.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<DspJob>();
         let _ = std::thread::Builder::new()
-            .name("winmac DSP worker".into())
+            .name("silvex DSP worker".into())
             .spawn(move || {
                 #[cfg(windows)]
                 super::apu::promote_audio_thread("dsp-worker");

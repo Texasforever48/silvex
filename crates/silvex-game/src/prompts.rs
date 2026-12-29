@@ -15,12 +15,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
-use winmac_core::pad::{
+use silvex_core::pad::{
     PadControl, VK_BACK, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP,
     fallback_key,
 };
-use winmac_formats::abc::{Abc, Body, Code, SPRITE_ASSET_ANCESTRY};
-use winmac_formats::gfx::{
+use silvex_formats::abc::{Abc, Body, Code, SPRITE_ASSET_ANCESTRY};
+use silvex_formats::gfx::{
     self, Change, Contour, Depth, Edge, Movie, Placement, Point, ShapeBody, Sprite,
 };
 
@@ -242,7 +242,7 @@ fn key_label(virtual_key: u8) -> Option<&'static str> {
 }
 
 /// The letter the player's keyboard prints where the US layout has each of A to Z, for
-/// the letters read by their place (`winmac_core::pad::LETTER_POSITIONS`): on AZERTY the
+/// the letters read by their place (`silvex_core::pad::LETTER_POSITIONS`): on AZERTY the
 /// prompt for forward shows Z, the key pressed, not W. Unset: the US letters.
 static PRINTED: OnceLock<[u8; 26]> = OnceLock::new();
 
@@ -1531,8 +1531,8 @@ mod tests {
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
 
-    use winmac_core::pad::{PadControl, VK_BACK, VK_RETURN, fallback_key};
-    use winmac_formats::gfx::{Contour, Edge, Point};
+    use silvex_core::pad::{PadControl, VK_BACK, VK_RETURN, fallback_key};
+    use silvex_formats::gfx::{Contour, Edge, Point};
 
     use super::fixtures::{
         DEFINE_SHAPE_3, PLACE_OBJECT_3, SHOW_FRAME, icon_movie, known_icons, mask, parts, picture,
@@ -2025,7 +2025,7 @@ mod tests {
     fn original_asset_linkage_gets_live_classes_and_stock_fallback_geometry() {
         use super::fixtures::tag;
         use super::{Abc, ICON_CLASS, Style, icon_class, live_classes, with_alternates};
-        use winmac_formats::gfx::Movie;
+        use silvex_formats::gfx::Movie;
         let mut own = super::playstation::tests::title_like();
         let mut original_abc = Abc::new();
         original_abc
@@ -2103,7 +2103,7 @@ mod tests {
 
     #[test]
     fn the_served_icon_movie_exports_every_look_under_its_own_classes() {
-        use winmac_formats::gfx::{Change, Movie};
+        use silvex_formats::gfx::{Change, Movie};
 
         use super::playstation::tests::title_like;
         use super::{ICON_CLASS, Style, alternate_platform, with_alternates};
@@ -2144,7 +2144,7 @@ mod tests {
 
     #[test]
     fn all_five_mouse_buttons_render_as_pink_vector_icons_without_affecting_keycaps() {
-        use winmac_formats::gfx::Movie;
+        use silvex_formats::gfx::Movie;
 
         use super::mouse_icons::{ACCENT_PINK, CASING_BLACK, INACTIVE_WHITE};
         use super::{CELL_TWIPS, key_caps_with_bound};
@@ -2245,7 +2245,7 @@ mod tests {
 
     #[test]
     fn split_multi_control_prompts_separate_horizontal_vertical_and_four_way_keycaps() {
-        use winmac_formats::gfx::Movie;
+        use silvex_formats::gfx::Movie;
 
         use super::mouse_icons::{ACCENT_PINK, CASING_BLACK, INACTIVE_WHITE, MouseButton};
         use super::{MultiLayout, SlotInput, key_caps_with_bound, multi_layout_for, render_multi_icon};
@@ -2425,7 +2425,7 @@ mod tests {
 
     #[test]
     fn unbound_right_stick_icons_render_as_directional_mouse_icons_for_all_nine_ids() {
-        use winmac_formats::gfx::Movie;
+        use silvex_formats::gfx::Movie;
 
         use super::mouse_icons::{ACCENT_PINK, CASING_BLACK, INACTIVE_WHITE};
         use super::{CELL_TWIPS, key_caps_with_bound};

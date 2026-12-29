@@ -1,13 +1,13 @@
 //! The layer's own options the settings file and the menu over the game
 //! offer (`crate::settings`): the native Metal backend's picture options
 //! and input controls. Each left at default is as its environment variable
-//! says, which the launcher sets (`WINMAC_FIDELITYFX_METALFX`,
-//! `WINMAC_METALFX_FG`, `WINMAC_METALFX_FG_CLEAN`,
-//! `WINMAC_METAL_PRESENT_FILTER`, `WINMAC_METAL_FPS_OVERLAY`,
-//! `WINMAC_MOUSE_SENS`). None of them is a setting of the title's.
+//! says, which the launcher sets (`SVX_FIDELITYFX_METALFX`,
+//! `SVX_METALFX_FG`, `SVX_METALFX_FG_CLEAN`,
+//! `SVX_METAL_PRESENT_FILTER`, `SVX_METAL_FPS_OVERLAY`,
+//! `SVX_MOUSE_SENS`). None of them is a setting of the title's.
 
-use winmac_gpu::dualsense::Control as Feedback;
-use winmac_gpu::hdr::Tune;
+use silvex_gpu::dualsense::Control as Feedback;
+use silvex_gpu::hdr::Tune;
 
 /// What an option sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,19 +16,19 @@ pub enum Target {
     /// Metal backend (`crate::modules::fidelityfx`): 0 MetalFX temporal,
     /// 1 MetalFX spatial, 2 bilinear.
     Upscaler,
-    /// MetalFX frame interpolation at the present (`winmac_gpu::live`):
+    /// MetalFX frame interpolation at the present (`silvex_gpu::live`):
     /// 0 off, 1 a picture made between every two of the title's.
     FrameGeneration,
-    /// Frame interpolation's motion vectors mended (`winmac_gpu::live`):
+    /// Frame interpolation's motion vectors mended (`silvex_gpu::live`):
     /// 0 off, 1 on.
     FrameGenerationClean,
-    /// Frame generation multiplier (`winmac_gpu::live`):
+    /// Frame generation multiplier (`silvex_gpu::live`):
     /// 2 (2x MetalFX/projected), 3 (3x projected), 4 (4x projected).
     FrameGenerationMultiplier,
-    /// How the title's output is scaled to the window (`winmac_gpu::live`):
+    /// How the title's output is scaled to the window (`silvex_gpu::live`):
     /// 0 nearest, 1 linear, 2 MetalFX spatial.
     PresentFilter,
-    /// The frame-rate counter in the window's corner (`winmac_gpu::live`):
+    /// The frame-rate counter in the window's corner (`silvex_gpu::live`):
     /// 0 off, 1 on.
     FrameCounter,
     /// The title's own frame-rate limit (its settings block, `video.frameRateLimit`): frames a second,
@@ -44,7 +44,7 @@ pub enum Target {
     ScreenEffect(ScreenEffect),
     /// Title motion blur settings (`frame_settings_mgr_apply` / `needs_update`).
     MotionBlur(MotionBlur),
-    /// HDR10 output, and the title's HDR10 picture on this screen while it is on (`winmac_gpu::hdr::ask`).
+    /// HDR10 output, and the title's HDR10 picture on this screen while it is on (`silvex_gpu::hdr::ask`).
     Hdr(Tune),
     /// One of the mouse controls (`crate::modules::gameinput`, its
     /// `controls`; the Controls page).
@@ -68,7 +68,7 @@ pub enum Stick {
 /// The controls the Controls page sets (`crate::modules::gameinput`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
-    /// The mouse look's speed (`WINMAC_MOUSE_SENS`).
+    /// The mouse look's speed (`SVX_MOUSE_SENS`).
     MouseSpeed,
     /// The look's speed while aiming, over the mouse look's (`controls.ini` `ads_sensitivity`).
     AimSpeed,

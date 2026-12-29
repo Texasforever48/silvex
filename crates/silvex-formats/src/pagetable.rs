@@ -1,4 +1,4 @@
-//! The pure half of a title-memory page table (winmac-gpu's `memory`
+//! The pure half of a title-memory page table (silvex-gpu's `memory`
 //! owns the GPU it is written to): translated shaders that read or write
 //! memory at addresses they compute look each address up in a two-level
 //! table — per 64 KiB page below 2^40, the heap index of a pair of raw

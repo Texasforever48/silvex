@@ -1,4 +1,4 @@
-//! Fewer steps for the title's wind (`WINMAC_WIND_STEPS=<n>`, mac; off by default).
+//! Fewer steps for the title's wind (`SVX_WIND_STEPS=<n>`, mac; off by default).
 //!
 //! Every frame the title works out how air moves round the player, on a grid of 64 x 64 x 32
 //! cells. One part of it, `CS_ProjectionIteration`, is run ten times in a row: each run smooths the
@@ -24,12 +24,12 @@ static LAST: AtomicU32 = AtomicU32::new(0);
 pub(crate) fn keep() -> Option<u32> {
     static KEEP: OnceLock<Option<u32>> = OnceLock::new();
     *KEEP.get_or_init(|| {
-        let raw = std::env::var("WINMAC_WIND_STEPS").unwrap_or_default();
+        let raw = std::env::var("SVX_WIND_STEPS").unwrap_or_default();
         let keep = parse(&raw);
         match keep {
-            Some(n) => tracing::info!("WINMAC_WIND_STEPS={n}: the title's wind pressure is smoothed {n} times a frame"),
+            Some(n) => tracing::info!("SVX_WIND_STEPS={n}: the title's wind pressure is smoothed {n} times a frame"),
             None if matches!(raw.trim(), "" | "0") => {}
-            None => tracing::warn!(value = %raw, "WINMAC_WIND_STEPS: not an even number of 2 or more; off"),
+            None => tracing::warn!(value = %raw, "SVX_WIND_STEPS: not an even number of 2 or more; off"),
         }
         keep
     })

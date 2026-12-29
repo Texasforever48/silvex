@@ -7,9 +7,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use winmac_game::{sgd5, shaderpack};
-use winmac_shader::gfx10::{self, Instruction};
-use winmac_shader::{Container, DxilProgram, FourCC, HwStage, ShaderError, native_programs};
+use silvex_game::{sgd5, shaderpack};
+use silvex_shader::gfx10::{self, Instruction};
+use silvex_shader::{Container, DxilProgram, FourCC, HwStage, ShaderError, native_programs};
 
 /// Files above this size are skipped (read whole into memory for now).
 pub(crate) const MAX_FILE: u64 = 2 << 30;

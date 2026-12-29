@@ -1,8 +1,8 @@
 //! The hooks placed in the title's own code. For the Metal structures'
-//! memory (`WINMAC_METAL_RT_FREE`): the table is the profile's `[bvh]`, else
-//! `winmac_game::hooks` (`crate::tables::bvh`). For the crowd and traffic
-//! densities and the draw distance (`winmac_hle::population`): the table is
-//! `winmac_game::hooks`. The detours are the loader's.
+//! memory (`SVX_METAL_RT_FREE`): the table is the profile's `[bvh]`, else
+//! `silvex_game::hooks` (`crate::tables::bvh`). For the crowd and traffic
+//! densities and the draw distance (`silvex_hle::population`): the table is
+//! `silvex_game::hooks`. The detours are the loader's.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,27 +12,27 @@ static BVH_ALLOC: AtomicUsize = AtomicUsize::new(0);
 static BVH_FREE: AtomicUsize = AtomicUsize::new(0);
 
 /// Beside `xmem_alloc_wc_256_or_break(size)`: the function as it was makes the block, and the
-/// layer remembers it (`winmac_gpu::bvh::structure_block`). The title's structure memory
+/// layer remembers it (`silvex_gpu::bvh::structure_block`). The title's structure memory
 /// stays the title's.
 extern "system" fn bvh_alloc(size: u64) -> u64 {
     // SAFETY: the function as it was, which takes the size and returns the address.
     let original: extern "system" fn(u64) -> u64 = unsafe { std::mem::transmute(BVH_ALLOC.load(Ordering::Acquire)) };
     let at = original(size);
-    winmac_hle::bvh::structure_block(at, size);
+    silvex_hle::bvh::structure_block(at, size);
     at
 }
 
 /// Beside `xmem_free_bvh(memory)`: the layer ends what it holds at the address
-/// (`winmac_gpu::bvh::structure_freed`), then the function as it was gives the memory back;
+/// (`silvex_gpu::bvh::structure_freed`), then the function as it was gives the memory back;
 /// its `rax` is passed back.
 extern "system" fn bvh_freed(memory: u64) -> u64 {
-    winmac_hle::bvh::structure_freed(memory);
+    silvex_hle::bvh::structure_freed(memory);
     // SAFETY: the function as it was, which takes the address.
     let original: extern "system" fn(u64) -> u64 = unsafe { std::mem::transmute(BVH_FREE.load(Ordering::Acquire)) };
     original(memory)
 }
 
-/// mac (`WINMAC_METAL_RT`): where the title counts its failed allocations of structure memory, for the
+/// mac (`SVX_METAL_RT`): where the title counts its failed allocations of structure memory, for the
 /// counters' line.
 /// Read only where the structure memory's alloc is the code the table names.
 pub fn bvh_failures(base: usize) {
@@ -40,23 +40,23 @@ pub fn bvh_failures(base: usize) {
     let (alloc, Some(at)) = (&table.alloc, table.alloc_fail) else { return };
     // SAFETY: the image is mapped at `base`; the entry's bytes are read.
     if unsafe { std::slice::from_raw_parts((base + alloc.rva) as *const u8, alloc.entry.len()) } == &alloc.entry[..] {
-        winmac_hle::bvh::alloc_failures_at(base + at);
+        silvex_hle::bvh::alloc_failures_at(base + at);
     }
 }
 
-/// mac (`WINMAC_METAL_RT_FREE=1`): detours `xmem_alloc_wc_256_or_break`
+/// mac (`SVX_METAL_RT_FREE=1`): detours `xmem_alloc_wc_256_or_break`
 /// and `xmem_free_bvh` in the image at `base`, both or neither (both entries compared first),
-/// to observe them, and gives `winmac_gpu::bvh` the structure arena's global. Call before the
+/// to observe them, and gives `silvex_gpu::bvh` the structure arena's global. Call before the
 /// title runs.
 pub fn bvh_memory(base: usize) -> bool {
     let (table, origin) = match crate::tables::bvh(None) {
         Ok(Some(found)) => found,
         Ok(None) => {
-            tracing::warn!("hook: none in the table (xmem_alloc_wc_256_or_break, xmem_free_bvh, g_mem_bvh_arena_q): WINMAC_METAL_RT_FREE does nothing");
+            tracing::warn!("hook: none in the table (xmem_alloc_wc_256_or_break, xmem_free_bvh, g_mem_bvh_arena_q): SVX_METAL_RT_FREE does nothing");
             return false;
         }
         Err(why) => {
-            tracing::warn!("hook: {why}: WINMAC_METAL_RT_FREE does nothing");
+            tracing::warn!("hook: {why}: SVX_METAL_RT_FREE does nothing");
             return false;
         }
     };
@@ -66,12 +66,12 @@ pub fn bvh_memory(base: usize) -> bool {
         .into_iter()
         .find(|(_, f)| unsafe { std::slice::from_raw_parts((base + f.rva) as *const u8, f.entry.len()) } != &f.entry[..]);
     if let Some((name, f)) = differs {
-        tracing::warn!("hook: {name} at title+{:#x} is not the code the table names ({origin}): WINMAC_METAL_RT_FREE does nothing", f.rva);
+        tracing::warn!("hook: {name} at title+{:#x} is not the code the table names ({origin}): SVX_METAL_RT_FREE does nothing", f.rva);
         return false;
     }
-    winmac_hle::bvh::arena_at(base + table.arena);
+    silvex_hle::bvh::arena_at(base + table.arena);
     if let Some(at) = table.alloc_fail {
-        winmac_hle::bvh::alloc_failures_at(base + at);
+        silvex_hle::bvh::alloc_failures_at(base + at);
     }
     let placed = [
         ("xmem_alloc_wc_256_or_break", alloc, bvh_alloc as *const () as usize, &BVH_ALLOC),
@@ -80,7 +80,7 @@ pub fn bvh_memory(base: usize) -> bool {
     for (name, f, hook, original) in placed {
         // SAFETY: the image is mapped at `base`, its entries compared above (the code the table names), and
         // no title code runs yet. Each detour alone only observes and runs the function as it was.
-        match unsafe { winmac_loader::detour(base + f.rva, &f.entry, &f.rip_relative, hook, original) } {
+        match unsafe { silvex_loader::detour(base + f.rva, &f.entry, &f.rip_relative, hook, original) } {
             Ok(()) => tracing::debug!("hook: {name} at title+{:#x} (Metal structures' frees)", f.rva),
             Err(e) => {
                 tracing::warn!("hook: {name} at title+{:#x} not placed: {e}", f.rva);
@@ -88,7 +88,7 @@ pub fn bvh_memory(base: usize) -> bool {
             }
         }
     }
-    println!("metal rt       the title's structure memory's alloc and free are observed ({origin}; WINMAC_METAL_RT_FREE=1)");
+    println!("metal rt       the title's structure memory's alloc and free are observed ({origin}; SVX_METAL_RT_FREE=1)");
     true
 }
 
@@ -99,7 +99,7 @@ static ORIG_CROWD_PLACES: AtomicUsize = AtomicUsize::new(0);
 static ORIG_TRAFFIC: AtomicUsize = AtomicUsize::new(0);
 static ORIG_TRAFFIC_PARKED: AtomicUsize = AtomicUsize::new(0);
 
-/// What each group's answers are multiplied by (`winmac_hle::population` keeps them).
+/// What each group's answers are multiplied by (`silvex_hle::population` keeps them).
 static SCALE_CROWD_ACTIVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1.0_f32.to_bits());
 static SCALE_CROWD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1.0_f32.to_bits());
 static SCALE_TRAFFIC: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1.0_f32.to_bits());
@@ -205,7 +205,7 @@ fn density_hook_addrs() -> [usize; 5] {
     [base, base + STRIDE, base + 2 * STRIDE, base + 3 * STRIDE, base + 4 * STRIDE]
 }
 
-type TitleHook<'a> = (&'a str, &'a winmac_game::hooks::Function, usize, &'a AtomicUsize);
+type TitleHook<'a> = (&'a str, &'a silvex_game::hooks::Function, usize, &'a AtomicUsize);
 
 /// Whether every function of `group` starts in the image at `base` with the bytes the table has.
 fn group_matches(base: usize, group: &[TitleHook]) -> bool {
@@ -224,7 +224,7 @@ fn place_group(base: usize, group: &[TitleHook]) -> bool {
     group.iter().all(|&(name, f, hook, original)| {
         // SAFETY: the image is mapped at `base`, the group's entries were compared with the table
         // (`group_matches`), and no title code runs yet. Each detour runs the function as it was.
-        match unsafe { winmac_loader::detour(base + f.rva, f.entry, f.rip_relative, hook, original) } {
+        match unsafe { silvex_loader::detour(base + f.rva, f.entry, f.rip_relative, hook, original) } {
             Ok(()) => {
                 tracing::debug!("hook: {name} at title+{:#x}", f.rva);
                 true
@@ -237,17 +237,17 @@ fn place_group(base: usize, group: &[TitleHook]) -> bool {
     })
 }
 
-/// `WINMAC_CROWD_DENSITY`, `WINMAC_TRAFFIC_DENSITY`: detours the title's density getters in the image at
+/// `SVX_CROWD_DENSITY`, `SVX_TRAFFIC_DENSITY`: detours the title's density getters in the image at
 /// `base`, a group only where its switch is set and every entry of the group is the code the table
 /// names (all compared before any is written). A group not placed stays at 1. Call before the title runs.
 pub fn population(base: usize) {
-    winmac_hle::population::read_switches();
-    let (crowd_asked, traffic_asked) = (winmac_hle::population::crowd_asked(), winmac_hle::population::traffic_asked());
+    silvex_hle::population::read_switches();
+    let (crowd_asked, traffic_asked) = (silvex_hle::population::crowd_asked(), silvex_hle::population::traffic_asked());
     if !crowd_asked && !traffic_asked {
         return;
     }
-    let Some(p) = winmac_game::hooks::hooks().population.as_ref() else {
-        tracing::warn!("hook: none in the table (the density getters): WINMAC_CROWD_DENSITY and WINMAC_TRAFFIC_DENSITY do nothing");
+    let Some(p) = silvex_game::hooks::hooks().population.as_ref() else {
+        tracing::warn!("hook: none in the table (the density getters): SVX_CROWD_DENSITY and SVX_TRAFFIC_DENSITY do nothing");
         return;
     };
     let [h_crowd_active, h_crowd, h_crowd_places, h_traffic, h_traffic_parked] = density_hook_addrs();
@@ -262,38 +262,38 @@ pub fn population(base: usize) {
     ];
     let crowd_ok = crowd_asked && group_matches(base, &crowd) && place_group(base, &crowd);
     let traffic_ok = traffic_asked && group_matches(base, &traffic) && place_group(base, &traffic);
-    winmac_hle::population::set_hook_targets(&SCALE_CROWD_ACTIVE, &SCALE_CROWD, &SCALE_TRAFFIC);
-    winmac_hle::population::mark_hooked(crowd_ok, traffic_ok);
+    silvex_hle::population::set_hook_targets(&SCALE_CROWD_ACTIVE, &SCALE_CROWD, &SCALE_TRAFFIC);
+    silvex_hle::population::mark_hooked(crowd_ok, traffic_ok);
     let says = |asked: bool, ok: bool, value: f32| match (asked, ok) {
         (false, _) => "not set, no hook".to_owned(),
         (true, false) => "1, its hooks not placed".to_owned(),
         (true, true) => value.to_string(),
     };
     println!(
-        "population     crowd density {}, traffic density {} (WINMAC_CROWD_DENSITY, WINMAC_TRAFFIC_DENSITY)",
-        says(crowd_asked, crowd_ok, winmac_hle::population::crowd()),
-        says(traffic_asked, traffic_ok, winmac_hle::population::traffic()),
+        "population     crowd density {}, traffic density {} (SVX_CROWD_DENSITY, SVX_TRAFFIC_DENSITY)",
+        says(crowd_asked, crowd_ok, silvex_hle::population::crowd()),
+        says(traffic_asked, traffic_ok, silvex_hle::population::traffic()),
     );
 }
 
-/// `WINMAC_DRAW_SCALE` and F10's "Object detail distance": holds the title's world detail distance scale at the
-/// title's own value times the one asked for (`winmac_hle::population::hold_detail`). The global is found from the start-up code that stores
+/// `SVX_DRAW_SCALE` and F10's "Object detail distance": holds the title's world detail distance scale at the
+/// title's own value times the one asked for (`silvex_hle::population::hold_detail`). The global is found from the start-up code that stores
 /// it, and only where that code is what the table names; no title code is changed. Call before the title runs.
 pub fn draw_scale(base: usize) {
-    let scale = winmac_hle::population::draw_scale().unwrap_or(1.0);
-    let Some(store) = winmac_game::hooks::hooks().detail_scale.as_ref() else {
-        tracing::warn!("hook: none in the table (the world detail scale): WINMAC_DRAW_SCALE does nothing");
+    let scale = silvex_hle::population::draw_scale().unwrap_or(1.0);
+    let Some(store) = silvex_game::hooks::hooks().detail_scale.as_ref() else {
+        tracing::warn!("hook: none in the table (the world detail scale): SVX_DRAW_SCALE does nothing");
         return;
     };
     // SAFETY: the image is mapped at `base`; the code's bytes are read.
     let code = unsafe { std::slice::from_raw_parts((base + store.rva) as *const u8, store.code.len()) };
     let Some(at) = (code == store.code).then(|| store.global(code)).flatten() else {
-        tracing::warn!("hook: the code at title+{:#x} is not the code the table names: WINMAC_DRAW_SCALE does nothing", store.rva);
+        tracing::warn!("hook: the code at title+{:#x} is not the code the table names: SVX_DRAW_SCALE does nothing", store.rva);
         return;
     };
     // SAFETY: the f32 global the title's own start-up code stores, in the image mapped for the process's life.
-    unsafe { winmac_hle::population::hold_detail(base + at, scale) };
-    println!("draw distance  the world detail scale starts at {scale} of the title's own (WINMAC_DRAW_SCALE; F10 changes it)");
+    unsafe { silvex_hle::population::hold_detail(base + at, scale) };
+    println!("draw distance  the world detail scale starts at {scale} of the title's own (SVX_DRAW_SCALE; F10 changes it)");
 }
 
 static RENDER_SIZE: AtomicUsize = AtomicUsize::new(0);
@@ -316,7 +316,7 @@ fn scaled_side(output: i32, percent: i32) -> i32 {
 }
 
 // The height: on the same grid, but never a multiple of 64. The Series X profile's two sizes with such a height went wrong
-// (black skin at 1536x960, coloured water at 1332x832; `winmac_loader::upscaler`); not seen on this profile, not risked.
+// (black skin at 1536x960, coloured water at 1332x832; `silvex_loader::upscaler`); not seen on this profile, not risked.
 fn scaled_height(output: i32, percent: i32) -> i32 {
     let near = scaled_side(output, percent);
     if near % 64 != 0 {
@@ -338,7 +338,7 @@ extern "system" fn scaled_size(context: usize, width: *mut i32, height: *mut i32
     let base = RESIZE_BASE.load(Ordering::Acquire);
     let percent = if base != 0 && (x, y) == (1920, 1080) {
         let allocating = width as usize == base + TARGET_WIDTH && height as usize == base + TARGET_WIDTH + 4;
-        winmac_gpu::frame_budget::balanced_size(allocating, || {
+        silvex_gpu::frame_budget::balanced_size(allocating, || {
             // SAFETY: `resize_matches` checked this whole function: it sets the title's resize flag and returns.
             let request: extern "system" fn() = unsafe { std::mem::transmute(base + REQUEST_RESIZE) };
             request();
@@ -472,7 +472,7 @@ fn install_overlaps(base: usize) -> bool {
     OVERLAP_RESUME.store(base + OVERLAP_DONE, Ordering::Release);
     // SAFETY: the two displaced instructions are whole, hold no branch and only their start is branched to;
     // the hook leaves every register the code at `OVERLAP_DONE` reads as the loop does. No title code runs yet.
-    unsafe { winmac_loader::detour(base + OVERLAP_LOOP, &OVERLAP_CODE[..8], &[], overlap_hook as *const () as usize, &OVERLAP_ORIGINAL) }.is_ok()
+    unsafe { silvex_loader::detour(base + OVERLAP_LOOP, &OVERLAP_CODE[..8], &[], overlap_hook as *const () as usize, &OVERLAP_ORIGINAL) }.is_ok()
 }
 
 static RESIZE_BASE: AtomicUsize = AtomicUsize::new(0);
@@ -498,15 +498,15 @@ fn resize_matches(base: usize, image_size: usize) -> bool {
 }
 
 pub fn render_mode(base: usize, image_size: usize) {
-    let Ok(mode) = std::env::var("WINMAC_UPSCALER_MODE") else { return };
+    let Ok(mode) = std::env::var("SVX_UPSCALER_MODE") else { return };
     if matches!(mode.trim(), "" | "quality") {
         return;
     }
     let Some(percent) = render_percent(&mode) else {
-        tracing::warn!("WINMAC_UPSCALER_MODE accepts balanced, quality or 44% through 66%, keeping the title's size");
+        tracing::warn!("SVX_UPSCALER_MODE accepts balanced, quality or 44% through 66%, keeping the title's size");
         return;
     };
-    let size = winmac_game::hooks::Function {
+    let size = silvex_game::hooks::Function {
         rva: 0x28E_F680,
         entry: &[0x41, 0x56, 0x56, 0x57, 0x53],
         rip_relative: &[],
@@ -517,9 +517,9 @@ pub fn render_mode(base: usize, image_size: usize) {
         return;
     }
     if RENDER_PERCENT.set(percent).is_ok() && place_group(base, &group) {
-        if percent == 58 && winmac_gpu::frame_budget::adaptive() {
+        if percent == 58 && silvex_gpu::frame_budget::adaptive() {
             if resize_matches(base, image_size) {
-                if std::env::var("WINMAC_FRAME_BUDGET_OVERLAPS").as_deref() != Ok("0") {
+                if std::env::var("SVX_FRAME_BUDGET_OVERLAPS").as_deref() != Ok("0") {
                     tracing::info!(placed = install_overlaps(base), "render target overlap index");
                 }
                 RESIZE_BASE.store(base, Ordering::Release);
@@ -527,7 +527,7 @@ pub fn render_mode(base: usize, image_size: usize) {
                 tracing::warn!("adaptive resize unavailable for this title build, keeping balanced");
             }
         }
-        tracing::info!("WINMAC_UPSCALER_MODE={mode}: using {percent}% render scale on the FidelityFX path");
+        tracing::info!("SVX_UPSCALER_MODE={mode}: using {percent}% render scale on the FidelityFX path");
     }
 }
 
@@ -544,7 +544,7 @@ extern "C" fn first_person_selecting() {
     if state != 0 {
         // SAFETY: the live object whose view mode the title's own test reads.
         unsafe {
-            winmac_hle::firstperson::selecting(
+            silvex_hle::firstperson::selecting(
                 (state + FIRST_PERSON_MODE_AT.load(Ordering::Acquire)) as *mut u32,
             )
         };
@@ -674,7 +674,7 @@ fn first_person_select_addr() -> usize {
 /// Detours the title's camera selector in the image at `base`, enabling the
 /// `first_person` option (F10 menu or F7) and the first-person FOV hook.
 pub fn first_person(base: usize) {
-    let Some(p) = winmac_game::hooks::hooks().first_person.as_ref() else {
+    let Some(p) = silvex_game::hooks::hooks().first_person.as_ref() else {
         tracing::warn!("hook: none for this build (camera selector): the first-person option does nothing");
         return;
     };
@@ -688,7 +688,7 @@ pub fn first_person(base: usize) {
     FIRST_PERSON_MODE_AT.store(p.view_mode_at, Ordering::Release);
     // SAFETY: verified entry bytes, idle image, hook preserves all registers and stack.
     match unsafe {
-        winmac_loader::detour(
+        silvex_loader::detour(
             base + f.rva,
             f.entry,
             f.rip_relative,
@@ -709,13 +709,13 @@ pub fn first_person(base: usize) {
 }
 
 /// Leaves out the darker vignette when aiming or moving fast when `aim_vignette`
-/// is off (`WINMAC_AIM_VIGNETTE=0` or F10 `settings.ini`).
+/// is off (`SVX_AIM_VIGNETTE=0` or F10 `settings.ini`).
 pub fn aim_vignette(base: usize) {
-    use winmac_hle::settings::options::ScreenEffect;
-    if winmac_hle::settings::screen_effect_kept(ScreenEffect::AimVignette) {
+    use silvex_hle::settings::options::ScreenEffect;
+    if silvex_hle::settings::screen_effect_kept(ScreenEffect::AimVignette) {
         return;
     }
-    let Some(p) = winmac_game::hooks::hooks().aim_vignette.as_ref() else {
+    let Some(p) = silvex_game::hooks::hooks().aim_vignette.as_ref() else {
         return;
     };
     for (rva, bytes) in p.guards {
@@ -730,9 +730,9 @@ pub fn aim_vignette(base: usize) {
     let [(_, a), (_, f)] = p.guards;
     let jne = |g: &[u8]| [g[g.len() - 2], g[g.len() - 1]];
     let jmp = |g: &[u8]| [0xEB, g[g.len() - 1]];
-    let ok = winmac_loader::patch_code(base as u64, aim as u32, &jne(a), &jmp(a))
-        && (winmac_loader::patch_code(base as u64, fast as u32, &jne(f), &jmp(f)) || {
-            winmac_loader::patch_code(base as u64, aim as u32, &jmp(a), &jne(a));
+    let ok = silvex_loader::patch_code(base as u64, aim as u32, &jne(a), &jmp(a))
+        && (silvex_loader::patch_code(base as u64, fast as u32, &jne(f), &jmp(f)) || {
+            silvex_loader::patch_code(base as u64, aim as u32, &jmp(a), &jne(a));
             false
         });
     if ok {
@@ -785,25 +785,25 @@ const SETTINGS_BLOCK: usize = 0x6F8;
 /// occlusion, and 0 or off for the rest.
 const TITLE_SWITCHES: &[(&str, usize, TitleKind)] = &[
     // graphics.gamma: the title's default 15 is a gamma of 2.4 (gamma x 0.0533 + 1.6).
-    ("WINMAC_GAMMA", 0x490, TitleKind::Gamma),
+    ("SVX_GAMMA", 0x490, TitleKind::Gamma),
     // Shadows of see-through surfaces: leaves, fences.
-    ("WINMAC_SEE_THROUGH_SHADOWS", 0x59C, TitleKind::Level),
-    ("WINMAC_TREE_QUALITY", 0x5C8, TitleKind::Level),
+    ("SVX_SEE_THROUGH_SHADOWS", 0x59C, TitleKind::Level),
+    ("SVX_TREE_QUALITY", 0x5C8, TitleKind::Level),
     // The water's wave simulation and how finely its surface is divided.
-    ("WINMAC_WATER_WAVES", 0x608, TitleKind::Level),
-    ("WINMAC_WATER_TESSELLATION", 0x60C, TitleKind::Level),
-    ("WINMAC_LIGHTING_QUALITY", 0x4B4, TitleKind::Level),
+    ("SVX_WATER_WAVES", 0x608, TitleKind::Level),
+    ("SVX_WATER_TESSELLATION", 0x60C, TitleKind::Level),
+    ("SVX_LIGHTING_QUALITY", 0x4B4, TitleKind::Level),
     // Time-of-day effects.
-    ("WINMAC_TIMECYCLE_QUALITY", 0x61C, TitleKind::Level),
+    ("SVX_TIMECYCLE_QUALITY", 0x61C, TitleKind::Level),
     // Parallax occlusion: depth in bricks and road surfaces.
-    ("WINMAC_POM_QUALITY", 0x584, TitleKind::Level),
+    ("SVX_POM_QUALITY", 0x584, TitleKind::Level),
     // The flat stand-ins drawn for far trees.
-    ("WINMAC_IMPOSTER_QUALITY", 0x5D0, TitleKind::Level),
-    ("WINMAC_GRASS_SHADOWS", 0x5A4, TitleKind::Level),
+    ("SVX_IMPOSTER_QUALITY", 0x5D0, TitleKind::Level),
+    ("SVX_GRASS_SHADOWS", 0x5A4, TitleKind::Level),
     // Shadows cast from farther away.
-    ("WINMAC_LONG_SHADOWS", 0x5A8, TitleKind::Flag),
+    ("SVX_LONG_SHADOWS", 0x5A8, TitleKind::Flag),
     // Rounder trunks and branches.
-    ("WINMAC_TREE_TESSELLATION", 0x5CC, TitleKind::Flag),
+    ("SVX_TREE_TESSELLATION", 0x5CC, TitleKind::Flag),
 ];
 
 // Every field lies inside the block, whichever of the three kinds it is.
@@ -909,12 +909,12 @@ extern "system" fn settings_applied(manager: usize, settings: usize, flag: u32) 
     let original: extern "system" fn(usize, usize, u32) -> u64 =
         unsafe { std::mem::transmute(SETTINGS_APPLY.load(Ordering::Acquire)) };
     // SAFETY: the title's manager and settings block, writable on the applying thread.
-    unsafe { winmac_hle::settings::applied(manager, settings as *mut u8, || original(manager, settings, flag)) }
+    unsafe { silvex_hle::settings::applied(manager, settings as *mut u8, || original(manager, settings, flag)) }
 }
 
 extern "system" fn settings_asked(manager: usize) -> u64 {
     // SAFETY: the title's frame settings manager at needs_update entry.
-    unsafe { winmac_hle::settings::asking(manager) };
+    unsafe { silvex_hle::settings::asking(manager) };
     // SAFETY: original function with its own argument.
     let original: extern "system" fn(usize) -> u64 =
         unsafe { std::mem::transmute(SETTINGS_ASK.load(Ordering::Acquire)) };
@@ -925,7 +925,7 @@ static HDR_SUPPORTED: AtomicUsize = AtomicUsize::new(0);
 
 /// Whether the title's screen takes HDR: no while the player has HDR off in the settings menu.
 extern "system" fn hdr_supported() -> u8 {
-    if winmac_hle::settings::hdr_held_off() {
+    if silvex_hle::settings::hdr_held_off() {
         return 0;
     }
     // SAFETY: the original function, which takes nothing.
@@ -938,7 +938,7 @@ extern "system" fn hdr_supported() -> u8 {
 /// and the frame-rate limit (`frame_rate`) reach the title both at startup and live from F10.
 /// The title quality switches ([`TITLE_SWITCHES`]) go into the same block.
 pub fn title_settings(base: usize) {
-    let Some(m) = winmac_game::hooks::hooks().settings.as_ref() else {
+    let Some(m) = silvex_game::hooks::hooks().settings.as_ref() else {
         return;
     };
     let group = [
@@ -949,11 +949,11 @@ pub fn title_settings(base: usize) {
     let names: Vec<&str> = fields.iter().map(|f| f.switch).collect();
     let _ = TITLE_FIELDS.set(fields);
     if group_matches(base, &group) && place_group(base, &group) {
-        winmac_hle::settings::hook_manager(m.current_at, m.pending_flag_at);
-        winmac_hle::settings::hook_hdr_sliders(base + m.hdr_listener, base + m.hdr_paper_white);
+        silvex_hle::settings::hook_manager(m.current_at, m.pending_flag_at);
+        silvex_hle::settings::hook_hdr_sliders(base + m.hdr_listener, base + m.hdr_paper_white);
         let hdr = [("the screen's HDR", &m.hdr_supported, hdr_supported as *const () as usize, &HDR_SUPPORTED)];
         if group_matches(base, &hdr) && place_group(base, &hdr) {
-            winmac_gpu::hdr::title_switches();
+            silvex_gpu::hdr::title_switches();
         }
         tracing::debug!("hook: title frame settings manager detoured (motion blur)");
         if !names.is_empty() {
@@ -964,9 +964,9 @@ pub fn title_settings(base: usize) {
     }
 }
 
-/// Opt-in bounded append guard for the 47,500-entry instance array (`WINMAC_INSTANCE_LIST_GUARD=1`).
+/// Opt-in bounded append guard for the 47,500-entry instance array (`SVX_INSTANCE_LIST_GUARD=1`).
 pub fn install_instance_list_guard(base: usize, size_of_image: usize) {
-    if std::env::var_os("WINMAC_INSTANCE_LIST_GUARD").is_some_and(|v| v == "1") {
+    if std::env::var_os("SVX_INSTANCE_LIST_GUARD").is_some_and(|v| v == "1") {
         instance_list::install(base, size_of_image);
     }
 }
@@ -975,7 +975,7 @@ mod instance_list {
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
     use std::time::Instant;
-    use winmac_game::hooks::InstanceList;
+    use silvex_game::hooks::InstanceList;
 
     const STRIDE: usize = 32;
     const PERMITS: usize = 256;
@@ -1120,7 +1120,7 @@ mod instance_list {
     }
 
     pub(super) fn install(base: usize, size: usize) {
-        let Some(list) = winmac_game::hooks::hooks().instance_list else {
+        let Some(list) = silvex_game::hooks::hooks().instance_list else {
             tracing::warn!("instance list: no guard for this build");
             return;
         };
@@ -1136,10 +1136,10 @@ mod instance_list {
         }
         // SAFETY: before title threads start; loader compares bytes again.
         match unsafe {
-            winmac_loader::detour(layout.add, list.add.entry, list.add.rip_relative, add as *const () as usize, &ORIGINAL)
+            silvex_loader::detour(layout.add, list.add.entry, list.add.rip_relative, add as *const () as usize, &ORIGINAL)
         } {
             Ok(()) => {
-                println!("instance guard on (47,500-entry array; WINMAC_INSTANCE_LIST_GUARD=1)");
+                println!("instance guard on (47,500-entry array; SVX_INSTANCE_LIST_GUARD=1)");
                 tracing::info!("instance list: bounded append guard installed");
             }
             Err(e) => tracing::warn!("instance list: detour failed: {e}"),
@@ -1198,7 +1198,7 @@ fn first_person_stub_preserves_regs_and_embeds_targets() {
 fn the_title_switches_fields_lie_inside_the_block_and_apart() {
     let size = |kind: TitleKind| if matches!(kind, TitleKind::Flag) { 1 } else { 4 };
     for (i, &(switch, at, kind)) in TITLE_SWITCHES.iter().enumerate() {
-        assert!(switch.starts_with("WINMAC_"), "{switch}");
+        assert!(switch.starts_with("SVX_"), "{switch}");
         assert!(at + size(kind) <= SETTINGS_BLOCK, "{switch}");
         for &(other, other_at, other_kind) in &TITLE_SWITCHES[i + 1..] {
             assert_ne!(switch, other);
@@ -1214,23 +1214,23 @@ fn a_title_switch_takes_only_its_range() {
     };
     assert_eq!(set(&[]), vec![]);
     assert_eq!(
-        set(&[("WINMAC_GAMMA", "17"), ("WINMAC_TREE_QUALITY", " 1 "), ("WINMAC_LONG_SHADOWS", "1"), ("WINMAC_TREE_TESSELLATION", "0")]),
+        set(&[("SVX_GAMMA", "17"), ("SVX_TREE_QUALITY", " 1 "), ("SVX_LONG_SHADOWS", "1"), ("SVX_TREE_TESSELLATION", "0")]),
         vec![
-            TitleField { switch: "WINMAC_GAMMA", at: 0x490, value: TitleValue::Exact(17) },
-            TitleField { switch: "WINMAC_TREE_QUALITY", at: 0x5C8, value: TitleValue::AtLeast(1) },
-            TitleField { switch: "WINMAC_LONG_SHADOWS", at: 0x5A8, value: TitleValue::Flag(true) },
-            TitleField { switch: "WINMAC_TREE_TESSELLATION", at: 0x5CC, value: TitleValue::Flag(false) },
+            TitleField { switch: "SVX_GAMMA", at: 0x490, value: TitleValue::Exact(17) },
+            TitleField { switch: "SVX_TREE_QUALITY", at: 0x5C8, value: TitleValue::AtLeast(1) },
+            TitleField { switch: "SVX_LONG_SHADOWS", at: 0x5A8, value: TitleValue::Flag(true) },
+            TitleField { switch: "SVX_TREE_TESSELLATION", at: 0x5CC, value: TitleValue::Flag(false) },
         ]
     );
     // Past the range, not a number, or another switch's kind of value: left as the title has it.
     assert_eq!(
         set(&[
-            ("WINMAC_GAMMA", "31"),
-            ("WINMAC_TREE_QUALITY", "4"),
-            ("WINMAC_WATER_WAVES", "high"),
-            ("WINMAC_LONG_SHADOWS", "2"),
-            ("WINMAC_POM_QUALITY", "-1"),
-            ("WINMAC_LIGHTING_QUALITY", ""),
+            ("SVX_GAMMA", "31"),
+            ("SVX_TREE_QUALITY", "4"),
+            ("SVX_WATER_WAVES", "high"),
+            ("SVX_LONG_SHADOWS", "2"),
+            ("SVX_POM_QUALITY", "-1"),
+            ("SVX_LIGHTING_QUALITY", ""),
         ]),
         vec![]
     );
@@ -1248,11 +1248,11 @@ fn a_title_level_is_raised_and_never_lowered() {
     block[0x5CC] = 1; // tree tessellation
     let before = block.clone();
     let fields = [
-        TitleField { switch: "WINMAC_GAMMA", at: 0x490, value: TitleValue::Exact(17) },
-        TitleField { switch: "WINMAC_TREE_QUALITY", at: 0x5C8, value: TitleValue::AtLeast(2) },
-        TitleField { switch: "WINMAC_WATER_WAVES", at: 0x608, value: TitleValue::AtLeast(2) },
-        TitleField { switch: "WINMAC_LONG_SHADOWS", at: 0x5A8, value: TitleValue::Flag(true) },
-        TitleField { switch: "WINMAC_TREE_TESSELLATION", at: 0x5CC, value: TitleValue::Flag(false) },
+        TitleField { switch: "SVX_GAMMA", at: 0x490, value: TitleValue::Exact(17) },
+        TitleField { switch: "SVX_TREE_QUALITY", at: 0x5C8, value: TitleValue::AtLeast(2) },
+        TitleField { switch: "SVX_WATER_WAVES", at: 0x608, value: TitleValue::AtLeast(2) },
+        TitleField { switch: "SVX_LONG_SHADOWS", at: 0x5A8, value: TitleValue::Flag(true) },
+        TitleField { switch: "SVX_TREE_TESSELLATION", at: 0x5CC, value: TitleValue::Flag(false) },
     ];
     for f in &fields {
         // SAFETY: a block of `SETTINGS_BLOCK` bytes.

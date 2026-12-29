@@ -1,7 +1,7 @@
 //! Streamed resources' physical chunks: written once by the loader, final
 //! from their placement to their release. The mechanism is `crate::finals`;
 //! this module holds what the title's pager says, and the census of what
-//! its pool holds (`WINMAC_STREAM_CENSUS=1`).
+//! its pool holds (`SVX_STREAM_CENSUS=1`).
 //!
 //! Every streamed resource is placed by its store's place function
 //! on the streaming thread, and every place function ends with
@@ -28,7 +28,7 @@
 //! written, the footprint the same after it, the bytes still there), and a
 //! pool page is a page of a Metal buffer besides.
 //!
-//! **The census (ours).** With `WINMAC_STREAM_CENSUS=1` one line follows
+//! **The census (ours).** With `SVX_STREAM_CENSUS=1` one line follows
 //! each Metal frame summary: the title's own count of what its pager has
 //! handed out, against its budget; the physical chunks placed now; and of
 //! those, the bytes textures lie on (`crate::metal::texture::pool_census`).
@@ -39,7 +39,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use crate::finals::Ended;
 
 /// The census's switch.
-pub const CENSUS_SWITCH: &str = "WINMAC_STREAM_CENSUS";
+pub const CENSUS_SWITCH: &str = "SVX_STREAM_CENSUS";
 
 /// The pager's windows, as the title's globals hold them at a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

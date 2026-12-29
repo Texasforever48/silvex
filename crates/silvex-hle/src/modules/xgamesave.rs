@@ -1028,9 +1028,9 @@ mod tests {
     static STEPS: AtomicU32 = AtomicU32::new(0);
 
     /// In a child process of the crash test, stops for good at the step
-    /// `WINMAC_SAVE_STOP` names and says so.
+    /// `SVX_SAVE_STOP` names and says so.
     pub(super) fn crash_point() {
-        let Ok(stop) = std::env::var("WINMAC_SAVE_STOP") else {
+        let Ok(stop) = std::env::var("SVX_SAVE_STOP") else {
             return;
         };
         if stop.parse() == Ok(STEPS.fetch_add(1, Ordering::SeqCst) + 1) {
@@ -1135,8 +1135,8 @@ mod tests {
     #[test]
     fn crash_child() {
         let (Ok(root), Ok(op)) = (
-            std::env::var("WINMAC_SAVE_CHILD"),
-            std::env::var("WINMAC_SAVE_OP"),
+            std::env::var("SVX_SAVE_CHILD"),
+            std::env::var("SVX_SAVE_OP"),
         ) else {
             return;
         };
@@ -1179,9 +1179,9 @@ mod tests {
                         "--nocapture",
                     ])
                     .args(["--test-threads=1"])
-                    .env("WINMAC_SAVE_CHILD", root)
-                    .env("WINMAC_SAVE_OP", op)
-                    .env("WINMAC_SAVE_STOP", stop.to_string())
+                    .env("SVX_SAVE_CHILD", root)
+                    .env("SVX_SAVE_OP", op)
+                    .env("SVX_SAVE_STOP", stop.to_string())
                     .stdout(std::process::Stdio::piped())
                     .spawn()
                     .unwrap();

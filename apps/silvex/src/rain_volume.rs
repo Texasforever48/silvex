@@ -1,5 +1,5 @@
 // WinMac by sahib453 and the WinMac contributors, https://github.com/sahib453/WinMac. GPL-3.0-or-later, credit required: see NOTICE.
-//! Ground fog that does not jump for a frame when the rain's height range changes (`WINMAC_RAIN_RANGE_FIX`, on
+//! Ground fog that does not jump for a frame when the rain's height range changes (`SVX_RAIN_RANGE_FIX`, on
 //! unless `0`).
 //!
 //! The rain phase holds the top and the bottom of the rain volume as two floats that its update writes. When the
@@ -75,7 +75,7 @@ mod title {
     use crate::code_sites;
     use std::cell::Cell;
     use std::sync::atomic::AtomicBool;
-    use winmac_loader::detour;
+    use silvex_loader::detour;
 
     static PREPARED: Prepared = Prepared::new();
     static ORIGINAL_PREPARE: AtomicUsize = AtomicUsize::new(0);
@@ -135,8 +135,8 @@ mod title {
     /// # Safety
     /// `base` is the title's image of `size` bytes, mapped, and none of its threads runs yet.
     pub unsafe fn install(base: usize, size: usize) {
-        if !code_sites::on_unless_zero(std::env::var("WINMAC_RAIN_RANGE_FIX").ok().as_deref()) {
-            println!("rain fog fix   off (WINMAC_RAIN_RANGE_FIX=0)");
+        if !code_sites::on_unless_zero(std::env::var("SVX_RAIN_RANGE_FIX").ok().as_deref()) {
+            println!("rain fog fix   off (SVX_RAIN_RANGE_FIX=0)");
             return;
         }
         // SAFETY: the caller's promise.
@@ -156,7 +156,7 @@ mod title {
         match placed {
             Ok(()) => {
                 WHOLE.store(true, Ordering::Relaxed);
-                println!("rain fog fix   on (the prepared frame's heights; WINMAC_RAIN_RANGE_FIX=0 turns it off)");
+                println!("rain fog fix   on (the prepared frame's heights; SVX_RAIN_RANGE_FIX=0 turns it off)");
             }
             Err(why) => println!("rain fog fix   not applied: {why}"),
         }

@@ -25,7 +25,7 @@ use std::os::windows::io::FromRawHandle;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
-use winmac_formats::bcpack::{self, Tables};
+use silvex_formats::bcpack::{self, Tables};
 
 use super::xasync::{E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_OUTOFMEMORY, E_PENDING};
 use super::xgameruntime::{Guid, HRESULT, Methods, Object, S_OK, add_ref, missing, put, text};
@@ -193,7 +193,7 @@ struct QueueDesc {
 /// [`QueueDesc::options`]: the queue submits only at the title's Submit.
 const AUTO_SUBMIT_DISABLED: u64 = 1;
 
-/// mac: `WINMAC_DSTORAGE_OPTIONS=1` (off by default): a queue created
+/// mac: `SVX_DSTORAGE_OPTIONS=1` (off by default): a queue created
 /// with auto-submit disabled is not submitted half full, only at the
 /// title's Submit (and when it is full while the title waits to enqueue,
 /// which it could not get out of otherwise). Without it every queue
@@ -202,10 +202,10 @@ const AUTO_SUBMIT_DISABLED: u64 = 1;
 fn options_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var_os("WINMAC_DSTORAGE_OPTIONS").is_some_and(|v| v == "1");
+        let on = std::env::var_os("SVX_DSTORAGE_OPTIONS").is_some_and(|v| v == "1");
         if on {
             tracing::info!(
-                "WINMAC_DSTORAGE_OPTIONS=1: DirectStorage queues created with auto-submit disabled wait for the title's Submit"
+                "SVX_DSTORAGE_OPTIONS=1: DirectStorage queues created with auto-submit disabled wait for the title's Submit"
             );
         }
         on
@@ -496,7 +496,7 @@ struct Lanes {
     /// Completed status-batch dispatches per class, used to bound how many
     /// smaller batches can preempt an older large batch.
     batch_completions: [u64; 3],
-    /// `WINMAC_DSTORAGE_BATCH=1` (off by default): drain same-class status
+    /// `SVX_DSTORAGE_BATCH=1` (off by default): drain same-class status
     /// batches shortest-remaining-first with aging instead of per-request
     /// byte round-robin.
     batched: bool,
@@ -510,7 +510,7 @@ struct Lanes {
     pages: u64,
     since: Option<std::time::Instant>,
     /// mac: commands keep the sequence numbers of their enqueue order while
-    /// held ([`order_on`], `WINMAC_DSTORAGE_ORDER=1`).
+    /// held ([`order_on`], `SVX_DSTORAGE_ORDER=1`).
     ordered: bool,
     /// mac: Submits that released held commands after reads queued behind
     /// them were numbered, and the reads and status entries they released
@@ -527,17 +527,17 @@ struct Lanes {
 
 /// mac: whether DirectStorage commands keep the sequence numbers of their
 /// enqueue order while a queue that submitted itself holds them: only with
-/// `WINMAC_DSTORAGE_ORDER=1`. Without it a held read into physical pages,
+/// `SVX_DSTORAGE_ORDER=1`. Without it a held read into physical pages,
 /// and a status entry behind it, are numbered only at the title's Submit:
 /// after plain reads queued later, so held reads start after those, and a
 /// status entry waits for later reads and can report their failure.
 fn order_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var_os("WINMAC_DSTORAGE_ORDER").is_some_and(|v| v != "0");
+        let on = std::env::var_os("SVX_DSTORAGE_ORDER").is_some_and(|v| v != "0");
         if on {
             tracing::info!(
-                "WINMAC_DSTORAGE_ORDER=1: held DirectStorage reads and status entries keep their enqueue order"
+                "SVX_DSTORAGE_ORDER=1: held DirectStorage reads and status entries keep their enqueue order"
             );
         }
         on
@@ -696,10 +696,10 @@ fn scheduler() -> Option<&'static Scheduler> {
             burst_work: Condvar::new(),
             finished: Condvar::new(),
         });
-        // `WINMAC_DSTORAGE_WORKERS`: explicit primary worker count (disables
+        // `SVX_DSTORAGE_WORKERS`: explicit primary worker count (disables
         // burst split); otherwise cap primaries and add `BELOW_NORMAL` burst
         // overflow workers so streaming never starves render or audio.
-        let explicit = std::env::var("WINMAC_DSTORAGE_WORKERS")
+        let explicit = std::env::var("SVX_DSTORAGE_WORKERS")
             .ok()
             .and_then(|v| v.trim().parse::<usize>().ok())
             .filter(|&n| (1..=256).contains(&n));
@@ -799,7 +799,7 @@ fn work(scheduler: &'static Scheduler, burst: bool) {
     } else {
         THREAD_PRIORITY_NORMAL
     };
-    let base = winmac_gpu::thread_order::given(base);
+    let base = silvex_gpu::thread_order::given(base);
     let mut current = base;
     let _ = set_worker_priority(base, burst);
     let mut input = Vec::new();
@@ -840,7 +840,7 @@ fn work(scheduler: &'static Scheduler, burst: bool) {
             current = priority;
         }
         let started = std::time::Instant::now();
-        // `WINMAC_MIPS_ON_CARD`: a mip handle is no memory to
+        // `SVX_MIPS_ON_CARD`: a mip handle is no memory to
         // write; a request that names one fails.
         let result = if names_handle(&job.request) { Err(E_INVALIDARG) } else { execute(&job.request, &mut input) };
         // A read into a mip handle's transient buffer: its bytes are in (or
@@ -850,12 +850,12 @@ fn work(scheduler: &'static Scheduler, burst: bool) {
         // names a level whose upload is not queued. Its hold on the buffer's
         // memory goes with it.
         if let Some(into) = take_hold(&job.request) {
-            winmac_gpu::mips::landed(into, result.is_ok());
+            silvex_gpu::mips::landed(into, result.is_ok());
         }
-        // `WINMAC_PAGER_ARENA`: a read into the
+        // `SVX_PAGER_ARENA`: a read into the
         // allocator's arena has run; a block it named may go back.
-        if winmac_gpu::pager::on() && job.request.options & PAGE_DESTINATION == 0 && !job.request.destination.is_null() {
-            winmac_gpu::pager::read_finished(job.request.destination as usize, job.request.destination_size as usize);
+        if silvex_gpu::pager::on() && job.request.options & PAGE_DESTINATION == 0 && !job.request.destination.is_null() {
+            silvex_gpu::pager::read_finished(job.request.destination as usize, job.request.destination_size as usize);
         }
         if super::read_stats::on() {
             super::read_stats::add(source_name(&job.request), u64::from(job.request.source_size));
@@ -1018,7 +1018,7 @@ impl Lanes {
         if self.staged > 0 && self.staged + staging > self.staging {
             self.starved = true;
             self.refused += 1;
-            // `WINMAC_DSTORAGE_UNSTAGED=1`: the most deserving read that needs no staging (raw, or from
+            // `SVX_DSTORAGE_UNSTAGED=1`: the most deserving read that needs no staging (raw, or from
             // memory) goes ahead of the one that waits for room, rather than the worker sleeping. Such a read
             // never takes room the waiting one needs, so that one still starts as soon as it fits.
             if !unstaged_on() {
@@ -1297,7 +1297,7 @@ impl Lane {
 /// Reads of a lane looked through for one that needs no staging.
 const UNSTAGED_SCAN: usize = 256;
 
-/// `WINMAC_DSTORAGE_BATCH=1` (off by default): drain same-class status batches
+/// `SVX_DSTORAGE_BATCH=1` (off by default): drain same-class status batches
 /// shortest-remaining-first with aging (`MAX_BATCH_BYPASS`) and stage non-full
 /// enqueues in a per-queue mutex off the global scheduler lock.
 fn batch_on() -> bool {
@@ -1307,10 +1307,10 @@ fn batch_on() -> bool {
     {
         static ON: OnceLock<bool> = OnceLock::new();
         *ON.get_or_init(|| {
-            let on = std::env::var_os("WINMAC_DSTORAGE_BATCH").is_some_and(|v| v == "1");
+            let on = std::env::var_os("SVX_DSTORAGE_BATCH").is_some_and(|v| v == "1");
             if on {
                 tracing::info!(
-                    "WINMAC_DSTORAGE_BATCH=1: DirectStorage drains status batches to completion and stages enqueues per queue"
+                    "SVX_DSTORAGE_BATCH=1: DirectStorage drains status batches to completion and stages enqueues per queue"
                 );
             }
             on
@@ -1318,7 +1318,7 @@ fn batch_on() -> bool {
     }
 }
 
-/// `WINMAC_DSTORAGE_UNSTAGED=1`: while a read waits for staging room, reads that need
+/// `SVX_DSTORAGE_UNSTAGED=1`: while a read waits for staging room, reads that need
 /// none start ahead of it ([`Lanes::unstaged`]). Completions are still reported in order. Off unless set.
 fn unstaged_on() -> bool {
     // A test turns it on for its own thread.
@@ -1327,7 +1327,7 @@ fn unstaged_on() -> bool {
     #[cfg(not(test))]
     {
         static ON: OnceLock<bool> = OnceLock::new();
-        *ON.get_or_init(|| std::env::var_os("WINMAC_DSTORAGE_UNSTAGED").is_none_or(|v| v != "0"))
+        *ON.get_or_init(|| std::env::var_os("SVX_DSTORAGE_UNSTAGED").is_none_or(|v| v != "0"))
     }
 }
 
@@ -1353,7 +1353,7 @@ fn staging_bytes(request: &Request) -> u64 {
     input + intermediate
 }
 
-/// Tells `winmac_gpu::mips` that an unrun read into a
+/// Tells `silvex_gpu::mips` that an unrun read into a
 /// mip handle's transient buffer failed, so that its buffer and its open
 /// mip change's count are released (the hold is taken from the table
 /// beside the queue, [`take_hold`]). Must be called without holding the scheduler lock.
@@ -1366,7 +1366,7 @@ fn drop_unrun(command: Command) {
 /// [`drop_unrun`] for a read.
 fn drop_unrun_read(request: &Request) {
     if let Some(into) = take_hold(request) {
-        winmac_gpu::mips::landed(into, false);
+        silvex_gpu::mips::landed(into, false);
     }
 }
 
@@ -1517,21 +1517,21 @@ extern "system" fn enqueue_request(this: QueueRef, request: *const Request) {
         return;
     };
     hold(&request);
-    // `WINMAC_PAGER_ARENA`: the allocator in the
+    // `SVX_PAGER_ARENA`: the allocator in the
     // pager's place is told of a read into its arena, from here to its end.
-    if winmac_gpu::pager::on() && request.options & PAGE_DESTINATION == 0 && !request.destination.is_null() {
-        winmac_gpu::pager::read_enqueued(request.destination as usize, request.destination_size as usize);
+    if silvex_gpu::pager::on() && request.options & PAGE_DESTINATION == 0 && !request.destination.is_null() {
+        silvex_gpu::pager::read_enqueued(request.destination as usize, request.destination_size as usize);
     }
     queue(this, Command::Read(Read::new(request)));
 }
 
-/// `WINMAC_MIPS_ON_CARD` (a table beside the queue, so that a request stays the
+/// `SVX_MIPS_ON_CARD` (a table beside the queue, so that a request stays the
 /// title's plain 0x48 bytes): the holds of the requests whose address
 /// destination lies in a mip handle's transient buffer
-/// (`winmac_gpu::mips::destination`), from their enqueue to their end, by
+/// (`silvex_gpu::mips::destination`), from their enqueue to their end, by
 /// destination and size. Two requests of one destination and size hold the
 /// same bytes, so either's hold serves either.
-type Holds = HashMap<(usize, u32), Vec<winmac_gpu::mips::Destination>>;
+type Holds = HashMap<(usize, u32), Vec<silvex_gpu::mips::Destination>>;
 static HOLDS: Mutex<Option<Holds>> = Mutex::new(None);
 /// Holds in [`HOLDS`]: with none a request's end takes no lock.
 static HELD: AtomicU64 = AtomicU64::new(0);
@@ -1540,7 +1540,7 @@ static HELD: AtomicU64 = AtomicU64::new(0);
 fn address_destination(request: &Request) -> bool {
     // In tests the mip handles are asked without the switch (it is read once
     // per process): a destination none of them knows is title memory.
-    (cfg!(test) || winmac_gpu::mips::on()) && request.options & PAGE_DESTINATION == 0 && !request.destination.is_null()
+    (cfg!(test) || silvex_gpu::mips::on()) && request.options & PAGE_DESTINATION == 0 && !request.destination.is_null()
 }
 
 /// Asks where `request`'s destination lies, at its enqueue: one in a mip
@@ -1552,8 +1552,8 @@ fn hold(request: &Request) {
         return;
     }
     let at = request.destination as usize;
-    let into = winmac_gpu::mips::destination(at, request.destination_size as usize);
-    if matches!(into, winmac_gpu::mips::Destination::Buffer(_)) {
+    let into = silvex_gpu::mips::destination(at, request.destination_size as usize);
+    if matches!(into, silvex_gpu::mips::Destination::Buffer(_)) {
         let mut holds = HOLDS.lock().unwrap_or_else(|e| e.into_inner());
         holds.get_or_insert_with(HashMap::new).entry((at, request.destination_size)).or_default().push(into);
         HELD.fetch_add(1, Ordering::Release);
@@ -1561,7 +1561,7 @@ fn hold(request: &Request) {
 }
 
 /// The hold `request` took at its enqueue, if any.
-fn take_hold(request: &Request) -> Option<winmac_gpu::mips::Destination> {
+fn take_hold(request: &Request) -> Option<silvex_gpu::mips::Destination> {
     if HELD.load(Ordering::Acquire) == 0 || !address_destination(request) {
         return None;
     }
@@ -1581,7 +1581,7 @@ fn take_hold(request: &Request) -> Option<winmac_gpu::mips::Destination> {
 
 /// Whether `request`'s address destination is a mip handle itself.
 fn names_handle(request: &Request) -> bool {
-    address_destination(request) && winmac_gpu::mips::is_handle(request.destination as u64)
+    address_destination(request) && silvex_gpu::mips::is_handle(request.destination as u64)
 }
 
 extern "system" fn enqueue_status(this: QueueRef, array: Array, index: u32) {
@@ -1708,7 +1708,7 @@ fn queue(this: QueueRef, command: Command) {
             continue;
         } else if !lane.auto_submit && !lane.unsubmitted.is_empty() {
             // mac: full of requests that wait for a Submit the title cannot
-            // make while it waits here (`WINMAC_DSTORAGE_OPTIONS`).
+            // make while it waits here (`SVX_DSTORAGE_OPTIONS`).
             static WARNED: AtomicBool = AtomicBool::new(false);
             if !WARNED.swap(true, Ordering::Relaxed) {
                 tracing::warn!("dstorage: a full queue with auto-submit disabled submitted before the title's Submit");
@@ -1785,7 +1785,7 @@ extern "system" fn submit(this: QueueRef) {
         let place = if ordered { "they keep their enqueue order" } else { "they go behind the later reads" };
         tracing::info!(
             "dstorage: {submits} Submits released held commands after later reads: reads reordered {overtaken_reads}, \
-             statuses matched {statuses} (WINMAC_DSTORAGE_ORDER={order}: {place})"
+             statuses matched {statuses} (SVX_DSTORAGE_ORDER={order}: {place})"
         );
     }
 }
@@ -2017,7 +2017,7 @@ fn bcpack_tables() -> Result<&'static Tables, HRESULT> {
     }
 }
 
-/// The tables WinMac ships with, or the file `WINMAC_BCPACK_TABLES` names.
+/// The tables WinMac ships with, or the file `SVX_BCPACK_TABLES` names.
 #[cfg(not(test))]
 fn load_bcpack_tables() -> Result<Tables, String> {
     match Tables::from_user_file()? {
@@ -2154,13 +2154,13 @@ fn writable_protection(protect: u32) -> bool {
         && matches!(base, PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)
 }
 
-/// `WINMAC_DSTORAGE_CHECK`: whether each destination is looked at before it is written. Unset or `1` asks the kernel
-/// (`winmac_gpu::memory_writable`), and Wine only when the kernel says no or does not know: Wine answers under its
+/// `SVX_DSTORAGE_CHECK`: whether each destination is looked at before it is written. Unset or `1` asks the kernel
+/// (`silvex_gpu::memory_writable`), and Wine only when the kernel says no or does not know: Wine answers under its
 /// process-wide memory lock, where the workers would wait for each other and hold up the title's own memory calls.
 /// `wine` asks Wine alone, `verify` asks both and counts where they differ, `0` looks at nothing, as before.
 fn check_mode() -> u8 {
     static MODE: OnceLock<u8> = OnceLock::new();
-    *MODE.get_or_init(|| match std::env::var("WINMAC_DSTORAGE_CHECK").unwrap_or_default().trim() {
+    *MODE.get_or_init(|| match std::env::var("SVX_DSTORAGE_CHECK").unwrap_or_default().trim() {
         "0" => 3,
         "wine" => 0,
         "verify" => 2,
@@ -2179,7 +2179,7 @@ fn destination_state(at: usize, len: usize) -> Destination {
     if mode == 0 {
         return queried_state(at, len);
     }
-    let known = winmac_gpu::memory_writable(at, len) == Some(true);
+    let known = silvex_gpu::memory_writable(at, len) == Some(true);
     if known {
         FAST.fetch_add(1, Ordering::Relaxed);
     }
@@ -2193,7 +2193,7 @@ fn destination_state(at: usize, len: usize) -> Destination {
             asked,
             without_wine = FAST.load(Ordering::Relaxed),
             differ = DIFFER.load(Ordering::Relaxed),
-            "dstorage: destination checks (WINMAC_DSTORAGE_CHECK)"
+            "dstorage: destination checks (SVX_DSTORAGE_CHECK)"
         );
     }
     state
@@ -2254,7 +2254,7 @@ fn into_destination_inner(
     if request.options & PAGE_DESTINATION == 0 {
         // Raw reads land through the kernel, which does not fault into the
         // GPU side's guard on title buffers; open them first.
-        let _writing = winmac_gpu::kernel_will_write(request.destination as usize, len);
+        let _writing = silvex_gpu::kernel_will_write(request.destination as usize, len);
         let at = request.destination as usize;
         match destination_state(at, len) {
             Destination::Writable => {}
@@ -2401,18 +2401,18 @@ mod tests {
         at
     }
 
-    /// The kernel's answer never says writable where Wine says otherwise. Needs the bridge (`WINMAC_METAL_DLL`).
+    /// The kernel's answer never says writable where Wine says otherwise. Needs the bridge (`SVX_METAL_DLL`).
     #[test]
     fn the_kernel_knows_a_writable_destination() {
         use windows_sys::Win32::System::Memory::{MEM_DECOMMIT, MEM_RELEASE, PAGE_READONLY, VirtualFree, VirtualProtect};
         let at = committed(16 * PAGE);
-        let Some(fresh) = winmac_gpu::memory_writable(at, 16 * PAGE) else {
-            assert!(std::env::var_os("WINMAC_METAL_DLL").is_none(), "the bridge gave no answer for Wine's memory");
+        let Some(fresh) = silvex_gpu::memory_writable(at, 16 * PAGE) else {
+            assert!(std::env::var_os("SVX_METAL_DLL").is_none(), "the bridge gave no answer for Wine's memory");
             println!("no bridge: skipped");
             return;
         };
         assert!(fresh);
-        let known = |at, len| winmac_gpu::memory_writable(at, len);
+        let known = |at, len| silvex_gpu::memory_writable(at, len);
         let mut old = 0;
         // SAFETY: our own allocation, changed and freed here.
         unsafe {
@@ -2439,7 +2439,7 @@ mod tests {
         let at = committed(BLOCK);
         for (name, ask) in [
             ("wine", (|at, len| matches!(queried_state(at, len), Destination::Writable)) as fn(usize, usize) -> bool),
-            ("kernel", |at, len| winmac_gpu::memory_writable(at, len) == Some(true)),
+            ("kernel", |at, len| silvex_gpu::memory_writable(at, len) == Some(true)),
         ] {
             for threads in [1usize, 10] {
                 let (mut all, started) = (Vec::new(), Instant::now());
@@ -2995,7 +2995,7 @@ mod tests {
     fn archive_readers_are_reused_per_worker_and_released_with_the_file() {
         use std::os::windows::io::AsRawHandle;
         let path = std::env::temp_dir().join(format!(
-            "winmac-dstorage-pool-{}.bin",
+            "silvex-dstorage-pool-{}.bin",
             std::process::id()
         ));
         std::fs::write(&path, b"hello").unwrap();
@@ -3106,13 +3106,13 @@ mod tests {
     }
 
     thread_local! {
-        /// `WINMAC_DSTORAGE_UNSTAGED` for the tests of the calling thread.
+        /// `SVX_DSTORAGE_UNSTAGED` for the tests of the calling thread.
         pub(super) static UNSTAGED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-        /// `WINMAC_DSTORAGE_BATCH` for the tests of the calling thread.
+        /// `SVX_DSTORAGE_BATCH` for the tests of the calling thread.
         pub(super) static BATCH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
 
-    /// `WINMAC_DSTORAGE_UNSTAGED`.
+    /// `SVX_DSTORAGE_UNSTAGED`.
     #[test]
     fn reads_without_staging_go_ahead_of_one_waiting_for_it() {
         UNSTAGED.with(|u| u.set(true));
@@ -3477,7 +3477,7 @@ mod tests {
         (started, results(), l.overtaken)
     }
 
-    /// mac: with `WINMAC_DSTORAGE_ORDER=1`, the held page read starts ahead of plain read C, queued
+    /// mac: with `SVX_DSTORAGE_ORDER=1`, the held page read starts ahead of plain read C, queued
     /// after it, and each status entry reports its own segment: status 0
     /// `S_OK`, status 1 plain read B's failure.
     #[test]
@@ -3631,7 +3631,7 @@ mod tests {
     // failed, so its transient buffer and its change's count are released.
 
     fn mip_handle_with_buffer(len: u64) -> (u64, *mut u8) {
-        use winmac_gpu::mips;
+        use silvex_gpu::mips;
         let handle = mips::hand_out(&mips::Range {
             kind: mips::Kind::Whole,
             texinfo: 0x1000,
@@ -3651,7 +3651,7 @@ mod tests {
     }
 
     fn assert_mip_read_dropped(handle: u64, ptr: *mut u8, how: &str) {
-        use winmac_gpu::mips;
+        use silvex_gpu::mips;
         assert!(!mips::reads_pending(handle), "{how}: the mip read must land failed");
         assert!(
             matches!(mips::destination(ptr as usize, 64), mips::Destination::Title),

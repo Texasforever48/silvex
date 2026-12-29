@@ -2,7 +2,7 @@
 //! the "Classic PC" profile of earlier GPL-3.0-or-later projects (see NOTICE), for
 //! the title's Default controller scheme: A jumps, L3 sprints, B crouches, X is melee, Y enters and interacts.
 //!
-//! The file is `WINMAC_CONTROLS_FILE`, else `%LOCALAPPDATA%\winmac\data\controls.ini`; it is written with every
+//! The file is `SVX_CONTROLS_FILE`, else `%LOCALAPPDATA%\silvex\data\controls.ini`; it is written with every
 //! line commented out on the first run. A line in it replaces that action's keys; `none` unbinds.
 
 use std::collections::HashMap;
@@ -343,12 +343,12 @@ pub(super) fn set_keys(action: &str, keys: Option<&str>) -> std::io::Result<()> 
 
 /// Resolves the `controls.ini` path, if available.
 pub(super) fn path() -> Option<std::path::PathBuf> {
-    std::env::var_os("WINMAC_CONTROLS_FILE")
+    std::env::var_os("SVX_CONTROLS_FILE")
         .map(std::path::PathBuf::from)
         .or_else(|| {
             std::env::var_os("LOCALAPPDATA").map(|d| {
                 std::path::PathBuf::from(d)
-                    .join("winmac")
+                    .join("silvex")
                     .join("data")
                     .join("controls.ini")
             })

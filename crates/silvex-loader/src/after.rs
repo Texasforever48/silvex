@@ -58,15 +58,15 @@ extern "C" fn leave() -> usize {
 
 #[cfg(target_arch = "x86_64")]
 unsafe extern "C" {
-    fn winmac_after_thunk();
+    fn silvex_after_thunk();
 }
 
 #[cfg(target_arch = "x86_64")]
 std::arch::global_asm!(
     "
-    .globl winmac_after_thunk
-    .def winmac_after_thunk; .scl 2; .type 32; .endef
-winmac_after_thunk:
+    .globl silvex_after_thunk
+    .def silvex_after_thunk; .scl 2; .type 32; .endef
+silvex_after_thunk:
     push rcx
     push rdx
     push r8
@@ -131,7 +131,7 @@ pub unsafe fn call_after(target: usize, old: &[u8; 5], after: fn(usize, usize), 
     code[..2].copy_from_slice(&[0x49, 0xBB]);
     code[2..10].copy_from_slice(&(site as u64).to_le_bytes());
     code[10..12].copy_from_slice(&[0x48, 0xB8]);
-    code[12..20].copy_from_slice(&(winmac_after_thunk as *const () as u64).to_le_bytes());
+    code[12..20].copy_from_slice(&(silvex_after_thunk as *const () as u64).to_le_bytes());
     code[20..22].copy_from_slice(&[0xFF, 0xE0]);
     // SAFETY: a fresh allocation of ours, written and then made executable;
     // the call is replaced as `call_site` requires, by contract.

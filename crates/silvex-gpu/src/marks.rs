@@ -1,15 +1,15 @@
 //! mac (prep115): the switches of the marks translated shaders set
-//! (`winmac_shader::emit`, "Read marks" and "Write marks"), each its own
+//! (`silvex_shader::emit`, "Read marks" and "Write marks"), each its own
 //! part of the shader cache's key (`crate::shader_cache::translation_build`).
 //!
-//! * `WINMAC_READ_MARKS`: `1` or unset, as before: every image read of a
+//! * `SVX_READ_MARKS`: `1` or unset, as before: every image read of a
 //!   texture view a program takes from the heap itself marks the view's
 //!   heap index in the bitmap (`crate::shadow::take_reads`), so that views
 //!   left null until read are made, and the eviction pass sees what is
 //!   used. `0`: none, for measurements only (views left null stay null).
 //!   `host`: a read whose heap index is made of the program's user data,
 //!   constants and title memory the draw names (root constant buffers,
-//!   heap buffer views; `winmac_shader::emit::Options::host_read_marks`)
+//!   heap buffer views; `silvex_shader::emit::Options::host_read_marks`)
 //!   has no mark in the shader. The host keeps the draw's user data, root
 //!   view addresses and heap (`crate::host::HostList::note_host_draw`;
 //!   indices of user data alone are worked out at once,
@@ -27,11 +27,11 @@
 //!   mark binds no bitmap, so a pixel program has no side effects. The
 //!   other reads keep their marks.
 //!   `verify`: as `host`, and the shader also marks those reads, in their
-//!   own bits (`winmac_shader::emit::VIEW_READS_VERIFY`): after each
+//!   own bits (`silvex_shader::emit::VIEW_READS_VERIFY`): after each
 //!   submission the host counts the slots shaders marked there that it did
 //!   not work out within the last two frames ([`check`]; must be 0), and
 //!   takes them as read marks, so the picture is `host`'s.
-//! * `WINMAC_WRITE_MARKS`: `1` or unset, as before: stores and atomics
+//! * `SVX_WRITE_MARKS`: `1` or unset, as before: stores and atomics
 //!   through heap buffer views mark the pages they write, which go back
 //!   into title memory (`crate::shadow::take_marks`; the lander's and the
 //!   relay's write sets read them). `0`: none, for measurements only
@@ -45,7 +45,7 @@
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 
-/// How image reads of heap texture views are marked (`WINMAC_READ_MARKS`).
+/// How image reads of heap texture views are marked (`SVX_READ_MARKS`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ReadMarks {
     /// In the shader, as before.
@@ -58,7 +58,7 @@ pub(crate) enum ReadMarks {
     Verify,
 }
 
-/// `WINMAC_READ_MARKS`'s rule: `0` is [`ReadMarks::Off`], `host` and
+/// `SVX_READ_MARKS`'s rule: `0` is [`ReadMarks::Off`], `host` and
 /// `verify` theirs, anything else (unset, `1`) [`ReadMarks::Gpu`].
 pub(crate) fn read_rule(value: Option<&str>) -> ReadMarks {
     match value.map(str::trim) {
@@ -70,28 +70,28 @@ pub(crate) fn read_rule(value: Option<&str>) -> ReadMarks {
 }
 
 /// Whether translations leave the read marks of user-data indices to the
-/// host (`WINMAC_READ_MARKS=host` or `verify`).
+/// host (`SVX_READ_MARKS=host` or `verify`).
 pub(crate) fn host_on() -> bool {
     matches!(read_marks(), ReadMarks::Host | ReadMarks::Verify)
 }
 
-/// `WINMAC_READ_MARKS`, read once; says so in the log when it changes
+/// `SVX_READ_MARKS`, read once; says so in the log when it changes
 /// anything.
 pub(crate) fn read_marks() -> ReadMarks {
     static MODE: OnceLock<ReadMarks> = OnceLock::new();
     *MODE.get_or_init(|| {
-        let mode = read_rule(std::env::var("WINMAC_READ_MARKS").ok().as_deref());
+        let mode = read_rule(std::env::var("SVX_READ_MARKS").ok().as_deref());
         match mode {
             ReadMarks::Off => tracing::warn!(
-                "WINMAC_READ_MARKS=0: shaders set no read marks (a measurement): texture views left null until a \
+                "SVX_READ_MARKS=0: shaders set no read marks (a measurement): texture views left null until a \
                  shader reads them stay null, and the eviction pass sees no heap reads"
             ),
             ReadMarks::Host => tracing::info!(
-                "WINMAC_READ_MARKS=host: reads of heap texture views at indices made of user data and constants \
+                "SVX_READ_MARKS=host: reads of heap texture views at indices made of user data and constants \
                  are marked by the host at each draw, not in the shader (the line \"read marks by the host\")"
             ),
             ReadMarks::Verify => tracing::info!(
-                "WINMAC_READ_MARKS=verify: as host, and those reads are marked in the shader too, in bits of \
+                "SVX_READ_MARKS=verify: as host, and those reads are marked in the shader too, in bits of \
                  their own, against which the host's are checked (the line \"read marks by the host\": \
                  not worked out must be 0)"
             ),
@@ -101,19 +101,19 @@ pub(crate) fn read_marks() -> ReadMarks {
     })
 }
 
-/// `WINMAC_WRITE_MARKS`'s rule: on unless `0`.
+/// `SVX_WRITE_MARKS`'s rule: on unless `0`.
 pub(crate) fn write_rule(value: Option<&str>) -> bool {
     value.map(str::trim) != Some("0")
 }
 
-/// `WINMAC_WRITE_MARKS`, read once; says so in the log when it is off.
+/// `SVX_WRITE_MARKS`, read once; says so in the log when it is off.
 pub(crate) fn write_marks() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = write_rule(std::env::var("WINMAC_WRITE_MARKS").ok().as_deref());
+        let on = write_rule(std::env::var("SVX_WRITE_MARKS").ok().as_deref());
         if !on {
             tracing::warn!(
-                "WINMAC_WRITE_MARKS=0: shaders set no write marks (a measurement): their writes through heap buffer \
+                "SVX_WRITE_MARKS=0: shaders set no write marks (a measurement): their writes through heap buffer \
                  views go back into title memory only where a list declared them"
             );
         }
@@ -121,13 +121,13 @@ pub(crate) fn write_marks() -> bool {
     })
 }
 
-/// The heap slots `programs` (`winmac_shader::emit::host_slot`) give over
+/// The heap slots `programs` (`silvex_shader::emit::host_slot`) give over
 /// a draw's user-data dwords `user`, those below the heap's size.
 pub(crate) fn host_slots(programs: &[Vec<u32>], user: &[u32]) -> Vec<u32> {
     let mut slots: Vec<u32> = programs
         .iter()
-        .filter_map(|p| winmac_shader::emit::host_slot::run(p, user))
-        .filter(|&slot| slot < winmac_shader::emit::HEAP_VIEWS)
+        .filter_map(|p| silvex_shader::emit::host_slot::run(p, user))
+        .filter(|&slot| slot < silvex_shader::emit::HEAP_VIEWS)
         .collect();
     slots.sort_unstable();
     slots.dedup();
@@ -135,7 +135,7 @@ pub(crate) fn host_slots(programs: &[Vec<u32>], user: &[u32]) -> Vec<u32> {
 }
 
 /// mac (prep115): a draw or dispatch whose host read marks read title
-/// memory (`winmac_shader::emit::host_slot::LOAD_ROOT`, `LOAD_HEAP`):
+/// memory (`silvex_shader::emit::host_slot::LOAD_ROOT`, `LOAD_HEAP`):
 /// what the host works them out from at the submission ([`work_out`]).
 pub(crate) struct HostDraw {
     /// The shader's programs (`HostShader::host_reads`).
@@ -168,7 +168,7 @@ pub(crate) trait Title {
 /// `out`; returns how many programs could not be worked out (a view or
 /// memory not there: their reads are not marked).
 pub(crate) fn work_out(draw: &HostDraw, title: &mut dyn Title, out: &mut Vec<u32>) -> usize {
-    use winmac_shader::emit::host_slot::{Load, run_with};
+    use silvex_shader::emit::host_slot::{Load, run_with};
     let mut failed = 0;
     for program in draw.programs.iter() {
         let mut memory = |load: Load| match load {
@@ -190,7 +190,7 @@ pub(crate) fn work_out(draw: &HostDraw, title: &mut dyn Title, out: &mut Vec<u32
             Load::Stride { offset } => title.stride_word(draw.heap, offset / 4),
         };
         match run_with(program, &draw.user, &mut memory) {
-            Some(slot) if slot < winmac_shader::emit::HEAP_VIEWS => out.push(slot),
+            Some(slot) if slot < silvex_shader::emit::HEAP_VIEWS => out.push(slot),
             Some(_) => {}
             None => failed += 1,
         }
@@ -280,7 +280,7 @@ pub(crate) fn worked(draws: usize, failed: usize, micros: u64) {
 /// submission whose lists the host marked it for (0: never).
 fn worked_out() -> &'static [AtomicU32] {
     static AT: OnceLock<Box<[AtomicU32]>> = OnceLock::new();
-    AT.get_or_init(|| (0..winmac_shader::emit::HEAP_VIEWS).map(|_| AtomicU32::new(0)).collect())
+    AT.get_or_init(|| (0..silvex_shader::emit::HEAP_VIEWS).map(|_| AtomicU32::new(0)).collect())
 }
 
 /// A submission's list marked `slots` as read by the host
@@ -325,7 +325,7 @@ fn stored(frame: u64) -> u32 {
 }
 
 /// Under `verify`, after a submission: `bits`, the verify read marks
-/// (`winmac_shader::emit::VIEW_READS_VERIFY`, one bit a heap slot), are
+/// (`silvex_shader::emit::VIEW_READS_VERIFY`, one bit a heap slot), are
 /// checked against the slots the host worked out within the last two
 /// presented frames, counted, and cleared; returns the slots they name,
 /// which are then taken as read marks.
@@ -354,7 +354,7 @@ pub(crate) fn check(bits: &mut [u32]) -> Vec<u32> {
             tracing::warn!(
                 missed = missed.len(),
                 first = ?&missed[..missed.len().min(8)],
-                "WINMAC_READ_MARKS=verify: shaders read heap texture views the host did not work out (must be 0)"
+                "SVX_READ_MARKS=verify: shaders read heap texture views the host did not work out (must be 0)"
             );
         }
     }
@@ -403,7 +403,7 @@ static MISSED_TOTAL: AtomicU64 = AtomicU64::new(0);
 fn line(frames: f64, counts: [u64; 8], total: u64, verify: bool) -> String {
     let [lists, slots, checks, marked, missed, draws, failed, micros] = counts;
     let mut text = format!(
-        "read marks by the host (WINMAC_READ_MARKS={}): {:.1} slots/frame in {:.1} lists/frame; {:.1} draws/frame \
+        "read marks by the host (SVX_READ_MARKS={}): {:.1} slots/frame in {:.1} lists/frame; {:.1} draws/frame \
          read title memory for theirs at the submission, in {:.2} ms/frame, {failed} programs not worked out \
          (a view or memory not there)",
         if verify { "verify" } else { "host" },
@@ -441,13 +441,13 @@ mod tests {
     /// data, each once, and only those inside the heap.
     #[test]
     fn host_slots_run_the_programs_over_the_user_data() {
-        use winmac_shader::emit::host_slot::{ADD, CONST, LSHR, USER};
+        use silvex_shader::emit::host_slot::{ADD, CONST, LSHR, USER};
         // (user[1] + 64) >> 5, the constant 7, again 7, and one past the heap.
         let programs = vec![
             vec![USER, 1, CONST, 64, ADD, CONST, 5, LSHR],
             vec![CONST, 7],
             vec![CONST, 3, CONST, 4, ADD],
-            vec![CONST, winmac_shader::emit::HEAP_VIEWS],
+            vec![CONST, silvex_shader::emit::HEAP_VIEWS],
         ];
         assert_eq!(host_slots(&programs, &[0, 32 * 100 - 64]), vec![7, 100]);
         // A dword past the user data reads 0, as the host binds it.
@@ -484,7 +484,7 @@ mod tests {
     /// not there is counted and gives no slot.
     #[test]
     fn work_out_reads_the_draws_views() {
-        use winmac_shader::emit::host_slot::{ADD, CONST, LOAD_HEAP, LOAD_ROOT, STRIDE, USER};
+        use silvex_shader::emit::host_slot::{ADD, CONST, LOAD_HEAP, LOAD_ROOT, STRIDE, USER};
         let draw = HostDraw {
             programs: std::sync::Arc::new(vec![
                 // root view 2 at user[0]: 0x2000 + 8 -> 0x802
@@ -515,7 +515,7 @@ mod tests {
     #[test]
     fn the_line_names_its_mode_and_the_misses() {
         let host = line(2.0, [4, 10, 0, 0, 0, 6, 1, 3000], 0, false);
-        assert!(host.contains("WINMAC_READ_MARKS=host") && host.contains("5.0 slots/frame in 2.0 lists"), "{host}");
+        assert!(host.contains("SVX_READ_MARKS=host") && host.contains("5.0 slots/frame in 2.0 lists"), "{host}");
         assert!(host.contains("3.0 draws/frame") && host.contains("1.50 ms/frame, 1 programs"), "{host}");
         assert!(!host.contains("verify:"), "{host}");
         let verify = line(1.0, [1, 3, 2, 3, 1, 0, 0, 0], 4, true);

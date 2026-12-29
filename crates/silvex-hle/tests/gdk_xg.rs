@@ -6,16 +6,16 @@
 //!
 //! `xg_xs.dll` is the user's own copy, from the Microsoft GDK
 //! (`GXDK/bin/Scarlett`); it is only loaded, never copied. Run with
-//! `WINMAC_GDK_BIN=<that folder> tools/macos/test-wine.sh -p winmac-hle
-//! --test gdk_xg -- --ignored --nocapture`. `WINMAC_XG_HARDWARE` picks the
-//! console (5 Series X, the default; 4 Series S); `WINMAC_XG_REPORT=<file>`
+//! `SVX_GDK_BIN=<that folder> tools/macos/test-wine.sh -p silvex-hle
+//! --test gdk_xg -- --ignored --nocapture`. `SVX_XG_HARDWARE` picks the
+//! console (5 Series X, the default; 4 Series S); `SVX_XG_REPORT=<file>`
 //! writes every difference there, one per line.
 #![cfg(windows)]
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 
-use winmac_hle::modules::xg::{
+use silvex_hle::modules::xg::{
     LayoutOut, MipOut, PlaneOut, ResourceDesc, XGCreateTextureComputer, XGSuggestSwizzleMode,
 };
 
@@ -41,10 +41,10 @@ struct Library {
 }
 
 fn sdk() -> Library {
-    let folder = std::env::var_os("WINMAC_GDK_BIN").expect("WINMAC_GDK_BIN");
+    let folder = std::env::var_os("SVX_GDK_BIN").expect("SVX_GDK_BIN");
     let path = std::path::Path::new(&folder).join("xg_xs.dll");
     let name: Vec<u16> = path.to_string_lossy().encode_utf16().chain([0]).collect();
-    let hardware = std::env::var("WINMAC_XG_HARDWARE").map_or(5, |v| v.parse().unwrap());
+    let hardware = std::env::var("SVX_XG_HARDWARE").map_or(5, |v| v.parse().unwrap());
     // SAFETY: plain Win32 calls with NUL-terminated names; the exports have
     // the signatures above (the SDK's xg_xs.h).
     unsafe {
@@ -288,7 +288,7 @@ fn name(d: &ResourceDesc) -> String {
 /// we make no compression metadata planes (CMASK for targets, HTILE for
 /// depth: the SDK's sizes, alignments and later planes' offsets differ for
 /// those), and we cannot copy the XOR and tiled-resource 64 KiB modes on
-/// the CPU (`winmac_formats::texture`, `Error::Unsupported`).
+/// the CPU (`silvex_formats::texture`, `Error::Unsupported`).
 fn known(d: &ResourceDesc, kind: &str) -> bool {
     let metadata = d.flags & (RT | DS) != 0
         && (kind.starts_with("resource size")
@@ -312,7 +312,7 @@ struct Findings {
 impl Findings {
     fn add(&mut self, d: &ResourceDesc, kind: impl Into<String>, case: String) {
         let kind = kind.into();
-        if let Some(path) = std::env::var_os("WINMAC_XG_REPORT") {
+        if let Some(path) = std::env::var_os("SVX_XG_REPORT") {
             use std::io::Write as _;
             let mut file = std::fs::OpenOptions::new()
                 .create(true)
@@ -386,7 +386,7 @@ fn compare_copy(
 }
 
 #[test]
-#[ignore = "needs xg_xs.dll from your own Microsoft GDK (WINMAC_GDK_BIN)"]
+#[ignore = "needs xg_xs.dll from your own Microsoft GDK (SVX_GDK_BIN)"]
 fn our_layouts_match_the_sdk_library() {
     let (sdk_lib, our_lib) = (sdk(), ours());
     let mut f = Findings::default();

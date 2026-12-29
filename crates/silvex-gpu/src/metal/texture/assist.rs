@@ -11,7 +11,7 @@ pub(super) fn pool() -> Option<&'static Helpers> {
     static HELPERS: OnceLock<Option<Helpers>> = OnceLock::new();
     HELPERS
         .get_or_init(|| {
-            if !crate::switch::on("WINMAC_UPLOAD_ASSIST") {
+            if !crate::switch::on("SVX_UPLOAD_ASSIST") {
                 return None;
             }
             Helpers::new(3)

@@ -1,6 +1,6 @@
-//! Indirect execution on the native side ([`winmac_metal_proto::Cmd::ClampIndirect`]):
+//! Indirect execution on the native side ([`silvex_metal_proto::Cmd::ClampIndirect`]):
 //! The title's records bounded on the GPU before Metal reads them, as
-//! WinMac's own clamp does on the D3D12 path (`winmac-gpu`'s
+//! WinMac's own clamp does on the D3D12 path (`silvex-gpu`'s
 //! `indirect-clamp.hlsl`, the same bounds), by a kernel Metal compiles at
 //! run time (no toolchain). Metal's indirect argument layouts are D3D12's
 //! for draws (`MTLDrawPrimitivesIndirectArguments`), indexed draws
@@ -73,7 +73,7 @@ static uint clamped(device const uint *a, device uint *d, uint kind, uint widest
     d[2] = g.z;
     return g.x * g.y * g.z * per;
 }
-kernel void winmac_clamp_indirect(device const uchar *args [[buffer(0)]],
+kernel void silvex_clamp_indirect(device const uchar *args [[buffer(0)]],
                                    device uchar *dest [[buffer(1)]],
                                    device atomic_uint *budget [[buffer(2)]],
                                    device const uint *count [[buffer(3)]],
@@ -132,7 +132,7 @@ kernel void winmac_clamp_indirect(device const uchar *args [[buffer(0)]],
 // order against the same budget.
 struct Entry { ulong args; ulong dest; uint kind; uint pad; };
 struct Run { uint n; uint widest; };
-kernel void winmac_clamp_indirect_run(device const Entry *e [[buffer(0)]],
+kernel void silvex_clamp_indirect_run(device const Entry *e [[buffer(0)]],
                                        device atomic_uint *budget [[buffer(2)]],
                                        constant Run &p [[buffer(4)]],
                                        uint lane [[thread_index_in_threadgroup]]) {
@@ -172,7 +172,7 @@ kernel void winmac_clamp_indirect_run(device const Entry *e [[buffer(0)]],
 }
 "#;
 
-/// An entry of a run (`winmac_clamp_indirect_run`'s `Entry`).
+/// An entry of a run (`silvex_clamp_indirect_run`'s `Entry`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Entry {
@@ -217,7 +217,7 @@ mod tests {
     /// budget after.
     fn clamp(words: &[u32], p: Params, count: u32, spent: u32) -> Option<(Vec<u32>, u32)> {
         let device = objc2_metal::MTLCreateSystemDefaultDevice()?;
-        let pipeline = compile(&device, CLAMP, "winmac_clamp_indirect").unwrap();
+        let pipeline = compile(&device, CLAMP, "silvex_clamp_indirect").unwrap();
         let shared = MTLResourceOptions::StorageModeShared;
         let buf = |w: &[u32]| unsafe {
             device
@@ -295,7 +295,7 @@ mod tests {
         let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
             return;
         };
-        let pipeline = compile(&device, CLAMP, "winmac_clamp_indirect_run").unwrap();
+        let pipeline = compile(&device, CLAMP, "silvex_clamp_indirect_run").unwrap();
         let shared = MTLResourceOptions::StorageModeShared;
         let n = 300usize;
         // Records of 5 words, kinds in turn.

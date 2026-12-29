@@ -1,5 +1,5 @@
 // WinMac by sahib453 and the WinMac contributors, https://github.com/sahib453/WinMac. GPL-3.0-or-later, credit required: see NOTICE.
-//! The title's range allocator, made safe for two workers at once (`WINMAC_RANGE_FIX`, on unless `0`).
+//! The title's range allocator, made safe for two workers at once (`SVX_RANGE_FIX`, on unless `0`).
 //!
 //! One function of the title makes sure that a slot has room. It reads the slot's sizes first and takes the
 //! allocator's lock only inside the helpers that change something, so two workers can both find the slot too small,
@@ -58,7 +58,7 @@ mod title {
     use super::*;
     use crate::code_sites;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use winmac_loader::detour;
+    use silvex_loader::detour;
 
     type EnsureRoom = unsafe extern "system" fn(usize, u32, usize) -> usize;
     type LockCall = unsafe extern "system" fn(usize);
@@ -84,8 +84,8 @@ mod title {
     /// # Safety
     /// `base` is the title's image of `size` bytes, mapped, and none of its threads runs yet.
     pub unsafe fn install(base: usize, size: usize) {
-        if !code_sites::on_unless_zero(std::env::var("WINMAC_RANGE_FIX").ok().as_deref()) {
-            println!("allocator fix  off (WINMAC_RANGE_FIX=0)");
+        if !code_sites::on_unless_zero(std::env::var("SVX_RANGE_FIX").ok().as_deref()) {
+            println!("allocator fix  off (SVX_RANGE_FIX=0)");
             return;
         }
         // SAFETY: the caller's promise.
@@ -102,7 +102,7 @@ mod title {
         }
         // SAFETY: one conditional jump for another of the same length and target.
         match unsafe { detour::patch(base + LIST_END_BRANCH, &IF_EQUAL, &IF_NOT_BELOW) } {
-            Ok(()) => println!("allocator fix  on (one worker at a time in a slot; WINMAC_RANGE_FIX=0 turns it off)"),
+            Ok(()) => println!("allocator fix  on (one worker at a time in a slot; SVX_RANGE_FIX=0 turns it off)"),
             Err(why) => println!("allocator fix  on in part: a link of -1 still counts as free ({why})"),
         }
     }

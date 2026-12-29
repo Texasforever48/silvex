@@ -1,5 +1,5 @@
 //! Ported from earlier GPL-3.0-or-later projects (see NOTICE). Used by the
-//! direct mouse look (`winmac_hle::title_controls`).
+//! direct mouse look (`silvex_hle::title_controls`).
 //!
 //! Small hooks in the title's code: a `call rel32` redirected to a thunk
 //! (call-site redirect), or a function entry turned into a jump to one

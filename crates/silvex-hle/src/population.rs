@@ -1,15 +1,15 @@
 //! How much of the world the title fills and draws, turned down to lighten a
 //! dense scene: its crowd and traffic densities
-//! (`winmac_game::hooks::Population`) and its world detail distance scale
-//! (`winmac_game::hooks::ScaleStore`).
+//! (`silvex_game::hooks::Population`) and its world detail distance scale
+//! (`silvex_game::hooks::ScaleStore`).
 //!
-//! **Densities** (`WINMAC_CROWD_DENSITY`, `WINMAC_TRAFFIC_DENSITY`, 0 to
+//! **Densities** (`SVX_CROWD_DENSITY`, `SVX_TRAFFIC_DENSITY`, 0 to
 //! 1.5). The title's density getters each return a `f32` multiplier in
 //! `xmm0`; a detour multiplies the answer (`apps/silvex` `hooks.rs`). A
 //! group is detoured only in a run started with its switch set, and whole
 //! or not at all: with neither set no title code is touched.
 //!
-//! **Draw distance** (`WINMAC_DRAW_SCALE`, 0.2 to 1.5). The title keeps one
+//! **Draw distance** (`SVX_DRAW_SCALE`, 0.2 to 1.5). The title keeps one
 //! scale for the distance its world's detail is drawn to, and stores its
 //! own value over it as it starts and again later in a run. The value
 //! found there is taken as the title's own, and the title's own times the
@@ -143,10 +143,10 @@ impl PopulationState {
     }
 }
 
-/// Reads `WINMAC_CROWD_DENSITY` and `WINMAC_TRAFFIC_DENSITY`. Call before the hooks are placed.
+/// Reads `SVX_CROWD_DENSITY` and `SVX_TRAFFIC_DENSITY`. Call before the hooks are placed.
 pub fn read_switches() {
-    STATE.set_crowd(switch("WINMAC_CROWD_DENSITY", 0.0, MAX_DENSITY_SCALE));
-    STATE.set_traffic(switch("WINMAC_TRAFFIC_DENSITY", 0.0, MAX_DENSITY_SCALE));
+    STATE.set_crowd(switch("SVX_CROWD_DENSITY", 0.0, MAX_DENSITY_SCALE));
+    STATE.set_traffic(switch("SVX_TRAFFIC_DENSITY", 0.0, MAX_DENSITY_SCALE));
 }
 
 /// The scales the detours multiply by: statics of the program's own, so each detour loads
@@ -176,32 +176,32 @@ pub fn traffic() -> f32 {
     STATE.traffic()
 }
 
-/// Whether `WINMAC_CROWD_DENSITY` had a value when [`read_switches`] ran.
+/// Whether `SVX_CROWD_DENSITY` had a value when [`read_switches`] ran.
 pub fn crowd_asked() -> bool {
     STATE.crowd_asked.load(Ordering::Acquire)
 }
 
-/// The same for `WINMAC_TRAFFIC_DENSITY`.
+/// The same for `SVX_TRAFFIC_DENSITY`.
 pub fn traffic_asked() -> bool {
     STATE.traffic_asked.load(Ordering::Acquire)
 }
 
-/// What `WINMAC_DRAW_SCALE` asks for; `None` unset or out of range.
+/// What `SVX_DRAW_SCALE` asks for; `None` unset or out of range.
 pub fn draw_scale() -> Option<f32> {
-    switch("WINMAC_DRAW_SCALE", DRAW_SCALE_RANGE.0, DRAW_SCALE_RANGE.1)
+    switch("SVX_DRAW_SCALE", DRAW_SCALE_RANGE.0, DRAW_SCALE_RANGE.1)
 }
 
-/// The scale the settings menu asks for (its bits; 0: what `WINMAC_DRAW_SCALE` says).
+/// The scale the settings menu asks for (its bits; 0: what `SVX_DRAW_SCALE` says).
 static DETAIL_ASKED: AtomicU32 = AtomicU32::new(0);
 
 /// Asks for a world detail distance of `scale` times the title's own, at once where the hold runs
-/// ([`hold_detail`]); `None` goes back to `WINMAC_DRAW_SCALE`.
+/// ([`hold_detail`]); `None` goes back to `SVX_DRAW_SCALE`.
 pub fn ask_detail(scale: Option<f32>) {
     let scale = scale.filter(|s| (DRAW_SCALE_RANGE.0..=DRAW_SCALE_RANGE.1).contains(s));
     DETAIL_ASKED.store(scale.map_or(0, f32::to_bits), Ordering::Release);
 }
 
-/// The scale held now, given what `WINMAC_DRAW_SCALE` says.
+/// The scale held now, given what `SVX_DRAW_SCALE` says.
 fn detail_scale(launched: f32) -> f32 {
     match DETAIL_ASKED.load(Ordering::Acquire) {
         0 => launched,
@@ -253,8 +253,8 @@ fn live_scale(else_scale: f32) -> f32 {
 /// not placed stays at 1 whatever is asked.
 pub fn live(draw: Option<f32>, traffic: Option<f32>, crowd: Option<f32>) {
     LIVE_DRAW.store(draw.map_or(0, f32::to_bits), Ordering::Release);
-    STATE.set_crowd(crowd.or_else(|| switch("WINMAC_CROWD_DENSITY", 0.0, MAX_DENSITY_SCALE)));
-    STATE.set_traffic(traffic.or_else(|| switch("WINMAC_TRAFFIC_DENSITY", 0.0, MAX_DENSITY_SCALE)));
+    STATE.set_crowd(crowd.or_else(|| switch("SVX_CROWD_DENSITY", 0.0, MAX_DENSITY_SCALE)));
+    STATE.set_traffic(traffic.or_else(|| switch("SVX_TRAFFIC_DENSITY", 0.0, MAX_DENSITY_SCALE)));
 }
 
 /// Holds the `f32` at `at` (the title's world detail distance scale, in the mapped image) at
@@ -265,7 +265,7 @@ pub fn live(draw: Option<f32>, traffic: Option<f32>, crowd: Option<f32>) {
 /// `at` is a readable and writable, aligned `f32` of the title's that lives as long as the
 /// process.
 pub unsafe fn hold_detail(at: usize, launched: f32) {
-    let spawned = std::thread::Builder::new().name("winmac-detail".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("silvex-detail".into()).spawn(move || {
         let mut hold = DetailHold::default();
         let mut said = 0u32;
         loop {
@@ -283,7 +283,7 @@ pub unsafe fn hold_detail(at: usize, launched: f32) {
         }
     });
     if let Err(e) = spawned {
-        tracing::warn!("draw distance: the hold's thread did not start ({e}): WINMAC_DRAW_SCALE and the menu's distance do nothing");
+        tracing::warn!("draw distance: the hold's thread did not start ({e}): SVX_DRAW_SCALE and the menu's distance do nothing");
     }
 }
 

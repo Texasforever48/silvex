@@ -1,4 +1,4 @@
-//! mac: `WINMAC_RAIN_LAYER=1` (off unless set): falling rain goes over the finished picture, not through the upscaler.
+//! mac: `SVX_RAIN_LAYER=1` (off unless set): falling rain goes over the finished picture, not through the upscaler.
 //!
 //! The title draws a raindrop or a splash in three steps into the scene at render size: its depth, then its refraction
 //! (a shifted copy of what is behind it), then its own colour. A drop is somewhere else in every frame and has no motion
@@ -17,7 +17,7 @@
 //! the layer over the output: `output * alpha + colour`, read between the layer's pixels and with the upscaler's jitter
 //! taken out. A frame without drops has no such pass. The title makes splashes only in a rectangle before the camera, whose
 //! far side is a straight line across the road; once rain is seen, so is that line, so splashes grow faint toward it
-//! (`WINMAC_RAIN_LAYER_EDGE`).
+//! (`SVX_RAIN_LAYER_EDGE`).
 //!
 //! The scene must be upscaled at the size the drops are drawn at: where the last frames had no upscale (a menu, another
 //! view) the title's draws stay as they are.
@@ -66,10 +66,10 @@ pub(crate) struct Shape {
     pub(crate) stencil: Option<Attachment>,
 }
 
-/// `WINMAC_RAIN_SPREAD`: how often a drop is drawn, 1 to 4 ([`repeats`]).
+/// `SVX_RAIN_SPREAD`: how often a drop is drawn, 1 to 4 ([`repeats`]).
 fn spread() -> u32 {
     static V: OnceLock<u32> = OnceLock::new();
-    *V.get_or_init(|| std::env::var("WINMAC_RAIN_SPREAD").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1))
+    *V.get_or_init(|| std::env::var("SVX_RAIN_SPREAD").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1))
 }
 
 /// Where the title's draw of the drops is repeated, in render pixels from its place (without the draw itself): a streak
@@ -169,24 +169,24 @@ pub(crate) fn draw(s: &mut Stream, caps: &[Capture], of: Shape) {
     }
     s.end_pass();
     if PASSES.fetch_add(1, Ordering::Relaxed) == 0 {
-        tracing::info!(size = ?of.size, "WINMAC_RAIN_LAYER: the first drops are in the layer");
+        tracing::info!(size = ?of.size, "SVX_RAIN_LAYER: the first drops are in the layer");
     }
 }
 
-/// `WINMAC_RAIN_LAYER_EDGE=<metres>`: how far from the camera the title makes splashes (20, measured in its picture); they
+/// `SVX_RAIN_LAYER_EDGE=<metres>`: how far from the camera the title makes splashes (20, measured in its picture); they
 /// grow faint toward it. 0: not.
 fn edge() -> f32 {
     static V: OnceLock<f32> = OnceLock::new();
-    *V.get_or_init(|| std::env::var("WINMAC_RAIN_LAYER_EDGE").ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(20.0))
+    *V.get_or_init(|| std::env::var("SVX_RAIN_LAYER_EDGE").ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(20.0))
 }
 
-/// `WINMAC_RAIN_LAYER_LOOK="<shine> <dark>"`: how much of what drops and splashes make brighter, and of what they make
+/// `SVX_RAIN_LAYER_LOOK="<shine> <dark>"`: how much of what drops and splashes make brighter, and of what they make
 /// darker, counts (0 to 1; `1 1`: as the title draws them). The title lights them with the probes a few metres before the
 /// camera; a camera high in the air has none there, and the splashes turn black.
 fn look() -> [f32; 2] {
     static V: OnceLock<[f32; 2]> = OnceLock::new();
     *V.get_or_init(|| {
-        let text = std::env::var("WINMAC_RAIN_LAYER_LOOK").unwrap_or_default();
+        let text = std::env::var("SVX_RAIN_LAYER_LOOK").unwrap_or_default();
         let mut w = text.split_whitespace().map(|v| v.parse::<f32>().ok().filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0)));
         [1.0; 2].map(|all| w.next().flatten().unwrap_or(all))
     })

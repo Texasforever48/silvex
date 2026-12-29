@@ -3,12 +3,12 @@
 //! reported as median (p10-p90) per pass; a pass is `iters` copies of every
 //! selected mip.
 //!
-//! cargo test --release -p winmac-formats --test detile_bench -- --ignored --nocapture
+//! cargo test --release -p silvex-formats --test detile_bench -- --ignored --nocapture
 
 use std::hint::black_box;
 use std::time::Instant;
 
-use winmac_formats::texture::{Desc, Dimension, Layout, Swizzle};
+use silvex_formats::texture::{Desc, Dimension, Layout, Swizzle};
 
 const REPEATS: usize = 15;
 
@@ -154,7 +154,7 @@ fn detile_bands_medians() {
         let m = layout.mips[0];
         let row = m.width as usize * d.element_bytes as usize;
         let mut linear = vec![0u8; row * m.height as usize];
-        // As `winmac-gpu`'s Metal upload splits them.
+        // As `silvex-gpu`'s Metal upload splits them.
         let band_rows = (m.height.div_ceil(4) + 1) & !1;
         let mut v = [0f64; REPEATS];
         for r in v.iter_mut() {

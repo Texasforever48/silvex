@@ -3,7 +3,7 @@
 //! arrows, Enter, Escape, Tab and the page keys (`crate::modules::gameinput`
 //! gives the buttons held at each of its polls). While it is open, and
 //! on the closing poll, the title gets neutral input. GameInput filters
-//! individual held controls after that. Drawn by `winmac_gpu::overlay`.
+//! individual held controls after that. Drawn by `silvex_gpu::overlay`.
 //!
 //! mac: a pad's View and Menu buttons together toggle it too
 //! (`crate::modules::gameinput`).
@@ -11,7 +11,7 @@
 use std::time::{Duration, Instant};
 
 use super::options::{Page, Target, When};
-use winmac_gpu::overlay::{self, Band, Panel, Row, Span, Tone};
+use silvex_gpu::overlay::{self, Band, Panel, Row, Span, Tone};
 
 use super::{Pick, State, file, save_choice, state};
 
@@ -50,7 +50,7 @@ pub(super) struct Menu {
     open: bool,
     page: usize,
     dualsense: bool,
-    usb: winmac_gpu::dualsense::UsbStatus,
+    usb: silvex_gpu::dualsense::UsbStatus,
     speaker: u32,
     /// Per page: the option the cursor is on and the first one shown (on the keys page, the first line shown).
     cursor: [usize; ALL_PAGES],
@@ -256,7 +256,7 @@ fn tabs(pages: &[Option<Page>], page: usize) -> Vec<(u16, String, bool)> {
 
 /// The options of page `page`, by index into the state's.
 fn on_page(s: &State, page: usize) -> Vec<usize> {
-    use winmac_gpu::dualsense::{Control, Observer};
+    use silvex_gpu::dualsense::{Control, Observer};
     (0..s.opts.len())
         .filter(|&i| Some(s.opts[i].def.page) == PAGES[page])
         .filter(|&i| {
@@ -264,7 +264,7 @@ fn on_page(s: &State, page: usize) -> Vec<usize> {
                 super::Target::DualSense(Control::Limiter) => Observer::Limiter.ready(),
                 // Without HDR10 output they would change nothing.
                 super::Target::Hdr(tune) => {
-                    tune == winmac_gpu::hdr::Tune::Output || winmac_gpu::hdr::standing() == winmac_gpu::hdr::Standing::Hdr
+                    tune == silvex_gpu::hdr::Tune::Output || silvex_gpu::hdr::standing() == silvex_gpu::hdr::Standing::Hdr
                 }
                 super::Target::TestSpeaker
                 | super::Target::DualSense(Control::Speaker | Control::Scanner | Control::SpeakerLevel) => Observer::Speaker.ready(),
@@ -293,7 +293,7 @@ pub fn input(held: u32) -> bool {
     if !s.drawn {
         return false;
     }
-    poll(s, held, winmac_gpu::dualsense::available())
+    poll(s, held, silvex_gpu::dualsense::available())
 }
 
 fn poll(s: &mut State, held: u32, dualsense: bool) -> bool {
@@ -372,8 +372,8 @@ fn poll(s: &mut State, held: u32, dualsense: bool) -> bool {
     // Audio device discovery completes asynchronously after applying a
     // choice. Refresh the status even if the user hasn't moved the cursor.
     if s.menu.open {
-        let usb = winmac_gpu::dualsense::usb_status();
-        let speaker = winmac_gpu::dualsense::speaker_status();
+        let usb = silvex_gpu::dualsense::usb_status();
+        let speaker = silvex_gpu::dualsense::speaker_status();
         if act != 0 || (PAGES[s.menu.page] == Some(Page::DualSense) && (usb != s.menu.usb || speaker != s.menu.speaker)) {
             if speaker != s.menu.speaker {
                 s.menu.note = None;
@@ -398,7 +398,7 @@ fn close(s: &mut State) {
 // Keep the saved strength intact if driving support was disabled or could
 // not start for this build. Only an installed observer can apply live edits.
 fn inactive(target: Target) -> bool {
-    use winmac_gpu::dualsense::{Control, Observer};
+    use silvex_gpu::dualsense::{Control, Observer};
     target == Target::DualSense(Control::Resistance) && !Observer::Vehicle.ready()
 }
 
@@ -479,9 +479,9 @@ fn act_on(s: &mut State, act: u32) {
             return;
         }
         if s.opts[o].def.target == Target::TestSpeaker {
-            if winmac_gpu::dualsense::test_speaker() {
+            if silvex_gpu::dualsense::test_speaker() {
                 s.menu.note = Some("Test started. Listen for two rising notes on the controller.".into());
-            } else if winmac_gpu::dualsense::speaker_status() == 4 {
+            } else if silvex_gpu::dualsense::speaker_status() == 4 {
                 s.menu.note = Some("Speaker busy. Wait a moment and try again.".into());
             }
         } else {
@@ -558,8 +558,8 @@ fn rule() -> Row {
 
 /// When a change of `def` takes effect in this run: HDR can only be turned off and on again at once where the title began with it.
 fn when_of(def: &super::options::Setting) -> When {
-    let started = winmac_gpu::hdr::standing() == winmac_gpu::hdr::Standing::Hdr;
-    if def.target == Target::Hdr(winmac_gpu::hdr::Tune::Output) && !started { When::NextLaunch } else { def.when }
+    let started = silvex_gpu::hdr::standing() == silvex_gpu::hdr::Standing::Hdr;
+    if def.target == Target::Hdr(silvex_gpu::hdr::Tune::Output) && !started { When::NextLaunch } else { def.when }
 }
 
 fn when_text(when: When) -> (&'static str, Tone) {
@@ -569,8 +569,8 @@ fn when_text(when: When) -> (&'static str, Tone) {
     }
 }
 
-fn dualsense_heading(usb: winmac_gpu::dualsense::UsbStatus, temporary_volume: bool) -> (&'static str, Tone) {
-    if usb != winmac_gpu::dualsense::UsbStatus::SilentOutput {
+fn dualsense_heading(usb: silvex_gpu::dualsense::UsbStatus, temporary_volume: bool) -> (&'static str, Tone) {
+    if usb != silvex_gpu::dualsense::UsbStatus::SilentOutput {
         ("Native DualSense feedback. Changes take effect at once.", Tone::Dim)
     } else if temporary_volume {
         ("USB silent. Check controller mute, volume and headphone jack.", Tone::Later)
@@ -597,7 +597,7 @@ fn show(s: &State) {
         Some(Page::Controls) => ("The mouse; changes take effect at once.", Tone::Dim),
         Some(Page::DualSense) => dualsense_heading(
             s.menu.usb,
-            std::env::var("WINMAC_DUALSENSE_USB_VOLUME").as_deref() == Ok("1"),
+            std::env::var("SVX_DUALSENSE_USB_VOLUME").as_deref() == Ok("1"),
         ),
         None if keys_editable(s) => ("Your keys. Enter rebinds; a change works when you close this menu.", Tone::Dim),
         None => ("Default keys; controls.ini in the save folder changes them.", Tone::Dim),
@@ -750,7 +750,7 @@ mod page_tests {
 
     #[test]
     fn silent_usb_hint_fits_and_clears_on_recovery() {
-        use winmac_gpu::dualsense::UsbStatus::*;
+        use silvex_gpu::dualsense::UsbStatus::*;
         let normal = dualsense_heading(Off, false);
         for allowed in [false, true] {
             let (hint, tone) = dualsense_heading(SilentOutput, allowed);
@@ -778,7 +778,7 @@ mod page_tests {
         s.menu.route(true);
         act_on(&mut s, PREV_PAGE);
         assert!(inactive(def.target));
-        assert!(!inactive(Target::DualSense(winmac_gpu::dualsense::Control::Grip)));
+        assert!(!inactive(Target::DualSense(silvex_gpu::dualsense::Control::Grip)));
         act_on(&mut s, CONFIRM);
         assert!(s.menu.edit.is_none());
         assert_eq!(s.opts[0].wanted, saved);
@@ -808,7 +808,7 @@ mod page_tests {
 
     #[test]
     fn dualsense_tab_disconnect_cancels_edits_and_keeps_other_settings() {
-        let path = std::env::temp_dir().join(format!("winmac-pad-{}.ini", std::process::id()));
+        let path = std::env::temp_dir().join(format!("silvex-pad-{}.ini", std::process::id()));
         let original = "[picture]\nupscaler = spatial\n; keep this\n[controls]\nmouse_speed = 1x\n";
         let mut s = State {
             path: path.clone(),
@@ -837,7 +837,7 @@ mod page_tests {
         assert_eq!(list.len(), 11);
         #[cfg(windows)]
         let list = {
-            use winmac_gpu::dualsense::{Control, Observer, ask, limiter_enabled};
+            use silvex_gpu::dualsense::{Control, Observer, ask, limiter_enabled};
             ask(Control::Limiter, Some(1));
             assert!(!limiter_enabled()); // a saved preference cannot install the hook
             Observer::Limiter.installed();

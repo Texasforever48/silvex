@@ -1,8 +1,8 @@
 //! Screen effects left out of the title's post-processing at the switches' request, after
-//! earlier GPL-3.0-or-later projects (see NOTICE): `WINMAC_DEPTH_OF_FIELD=0`, `WINMAC_VIGNETTE=0`,
-//! `WINMAC_DARK_EDGES=0` and `WINMAC_HEAT_HAZE=0`. Each effect is kept unless its switch is
+//! earlier GPL-3.0-or-later projects (see NOTICE): `SVX_DEPTH_OF_FIELD=0`, `SVX_VIGNETTE=0`,
+//! `SVX_DARK_EDGES=0` and `SVX_HEAT_HAZE=0`. Each effect is kept unless its switch is
 //! `0` (or `off`, `false`, `no`). The translator patches only the programs of exactly the
-//! shapes it looks for (`winmac_shader::emit::postfx_strips_for`): in the cache of the
+//! shapes it looks for (`silvex_shader::emit::postfx_strips_for`): in the cache of the
 //! supported build 13 vignette, 7 dark-edge (six composites and the local-exposure grid),
 //! 12 depth of field and 6 heat haze programs. Those are translated under keys of their own
 //! ([`key`]); every other program keeps its translation and its key.
@@ -10,7 +10,7 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use winmac_shader::emit::Strips;
+use silvex_shader::emit::Strips;
 
 /// Optional overrides set from `settings.ini` before shader translation starts.
 /// Bits 0..=3: vignette, dark_edges, depth_of_field, heat_haze (1 = leave out).
@@ -18,7 +18,7 @@ use winmac_shader::emit::Strips;
 static SETTINGS_STRIPS: AtomicU8 = AtomicU8::new(0);
 
 /// Publishes saved `settings.ini` post-processing strip preferences before
-/// shader translation starts. Explicit `WINMAC_*` environment variables still
+/// shader translation starts. Explicit `SVX_*` environment variables still
 /// take precedence over saved preferences.
 pub fn set_settings_strips(
     vignette_off: bool,
@@ -50,10 +50,10 @@ pub(crate) fn asked() -> Strips {
             _ => has_saved && (saved & (1 << bit) != 0),
         };
         let strips = Strips {
-            vignette: off("WINMAC_VIGNETTE", 0),
-            gradient: off("WINMAC_DARK_EDGES", 1),
-            dof: off("WINMAC_DEPTH_OF_FIELD", 2),
-            heat_haze: off("WINMAC_HEAT_HAZE", 3),
+            vignette: off("SVX_VIGNETTE", 0),
+            gradient: off("SVX_DARK_EDGES", 1),
+            dof: off("SVX_DEPTH_OF_FIELD", 2),
+            heat_haze: off("SVX_HEAT_HAZE", 3),
         };
         if strips.any() {
             tracing::info!(
@@ -74,7 +74,7 @@ pub(crate) fn strips(container: &[u8]) -> Strips {
     if !asked.any() {
         return Strips::default();
     }
-    winmac_shader::emit::postfx_strips_for(container, asked)
+    silvex_shader::emit::postfx_strips_for(container, asked)
 }
 
 /// The translation key of a program with `strips` left out, over the key `build` it has

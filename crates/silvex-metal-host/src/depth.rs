@@ -1,4 +1,4 @@
-//! Depth and stencil states ([`winmac_metal_proto::Cmd::MakeDepthStencil`]):
+//! Depth and stencil states ([`silvex_metal_proto::Cmd::MakeDepthStencil`]):
 //! D3D12's depth and stencil descriptions as `MTLDepthStencilState`s, one per
 //! id (the PE side sends each distinct description once).
 
@@ -9,7 +9,7 @@ use objc2_metal::{
     MTLStencilDescriptor, MTLStencilOperation,
 };
 use std::collections::HashMap;
-use winmac_metal_proto::DepthStencilDesc;
+use silvex_metal_proto::DepthStencilDesc;
 
 pub type State = Retained<ProtocolObject<dyn MTLDepthStencilState>>;
 

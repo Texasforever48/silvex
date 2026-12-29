@@ -1,5 +1,5 @@
 //! `DispatchX` counted in threads (`draw::State::dispatch_x`) with a BVH
-//! builder pipeline under `WINMAC_BVH_BUILDER=1` (`builder::forms`): a
+//! builder pipeline under `SVX_BVH_BUILDER=1` (`builder::forms`): a
 //! title compute pipeline made from a console container whose bytes lie in
 //! the builder's image, dispatched through a list's state, and what it
 //! wrote read back. The container and the read-back are the test
@@ -8,7 +8,7 @@
 
 use super::{Counted, ComputeHead, Bytecode, PIPELINE_IIDS, builder, counted, create_compute, make, pipeline};
 use crate::object::{S_OK, This, guid, slot};
-use winmac_shader::{FourCC, RootType, emit};
+use silvex_shader::{FourCC, RootType, emit};
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32G32B32A32_FLOAT;
 use windows::core::Interface;
@@ -52,7 +52,7 @@ fn texel_per_thread_container() -> Vec<u8> {
         0xBF81_0000, // s_endpgm
     ];
     let code: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
-    let text: Vec<String> = winmac_shader::gfx10::decode(&code)
+    let text: Vec<String> = silvex_shader::gfx10::decode(&code)
         .unwrap()
         .iter()
         .map(|i| i.text(true))
@@ -107,7 +107,7 @@ fn texel_per_thread_container() -> Vec<u8> {
     out
 }
 
-/// Under `WINMAC_BVH_BUILDER=1` a builder compute pipeline gets its forms:
+/// Under `SVX_BVH_BUILDER=1` a builder compute pipeline gets its forms:
 /// its dispatches of groups run its plain form, and `DispatchX` with the
 /// flag that its counts are threads (0x20) runs the thread form in the
 /// groups that hold them: 70 threads in groups of 64 run two groups, and

@@ -453,7 +453,7 @@ pub extern "system" fn AcpHalReleaseShapeContexts() -> HRESULT {
 // buffer is ignored (titles copy it between consecutive contexts of one
 // voice); keep decoder state there if a title's seams turn out audible.
 
-use winmac_formats::xma;
+use silvex_formats::xma;
 
 const ENABLE_XMA: u32 = 5;
 const ENABLE_XMAS: u32 = 6;
@@ -927,13 +927,13 @@ fn decode(context: Context, voice: &mut Voice) -> bool {
     true
 }
 
-/// `WINMAC_XMA_DUMP=<dir>`: saves the context words (`<n>-<index>.ctx`)
+/// `SVX_XMA_DUMP=<dir>`: saves the context words (`<n>-<index>.ctx`)
 /// and input buffer 0 (`.xma`) of the first 32 voices enabled, to test
 /// the decoder on a title's streams outside the title.
 #[cfg(feature = "diagnostics")]
 fn dump_input(index: u32, context: Context) {
     static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let Some(dir) = std::env::var_os("WINMAC_XMA_DUMP") else {
+    let Some(dir) = std::env::var_os("SVX_XMA_DUMP") else {
         return;
     };
     let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -974,7 +974,7 @@ fn wake_decoder_slot(index: u32) {
         let mut handles = Vec::with_capacity(WORKERS);
         for worker in 0..WORKERS {
             let count = std::sync::Arc::clone(&workers);
-            let name = format!("winmac XMA decoder {worker}");
+            let name = format!("silvex XMA decoder {worker}");
             if let Ok(handle) = std::thread::Builder::new().name(name).spawn(move || {
                 #[cfg(windows)]
                 super::apu::promote_audio_thread(if worker == 0 {

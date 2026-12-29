@@ -704,7 +704,7 @@ mod kernels {
 
         pub(super) fn configured() -> Self {
             static KERNELS: OnceLock<Kernels> = OnceLock::new();
-            *KERNELS.get_or_init(|| Self::select(std::env::var("WINMAC_XMA_SIMD").ok().as_deref()))
+            *KERNELS.get_or_init(|| Self::select(std::env::var("SVX_XMA_SIMD").ok().as_deref()))
         }
 
         pub(super) fn select(_setting: Option<&str>) -> Self {
@@ -1854,7 +1854,7 @@ mod tests {
 
     /// Release benchmark of one inverse transform per subframe size, tabled
     /// against untabled:
-    /// `cargo test --release -p winmac-formats imdct_throughput -- --ignored --nocapture`.
+    /// `cargo test --release -p silvex-formats imdct_throughput -- --ignored --nocapture`.
     #[test]
     #[ignore = "benchmark"]
     fn imdct_throughput() {
@@ -2222,14 +2222,14 @@ mod tests {
         }
     }
 
-    /// Walks and decodes saved input buffers (`WINMAC_XMA_STREAMS=<dir>` of
+    /// Walks and decodes saved input buffers (`SVX_XMA_STREAMS=<dir>` of
     /// `*.xma` files with their `*.ctx` context words, made outside the
     /// repository): the frames walked from the first packet must be the
     /// frames the packet headers count, and every frame must decode.
     #[test]
     #[ignore = "needs streams outside the repository"]
     fn walks_saved_streams() {
-        let dir = std::env::var("WINMAC_XMA_STREAMS").unwrap();
+        let dir = std::env::var("SVX_XMA_STREAMS").unwrap();
         let mut bad = 0;
         let mut streams = 0;
         for entry in std::fs::read_dir(dir).unwrap() {
@@ -2263,18 +2263,18 @@ mod tests {
             );
             bad += u32::from(walked != counted || errors > 0);
         }
-        assert!(streams > 0, "WINMAC_XMA_STREAMS contains no .xma files");
+        assert!(streams > 0, "SVX_XMA_STREAMS contains no .xma files");
         assert_eq!(bad, 0);
     }
 
     /// Decodes a stream's packets and compares with a reference decode of
-    /// the same file (16-bit PCM): `WINMAC_XMA_REFERENCE=<dir>` holding
+    /// the same file (16-bit PCM): `SVX_XMA_REFERENCE=<dir>` holding
     /// `mono.xmadata`/`mono.ref` and `stereo.xmadata`/`stereo.ref` (made
     /// outside the repository).
     #[test]
     #[ignore = "needs reference files outside the repository"]
     fn matches_a_reference_decoder() {
-        let dir = std::path::PathBuf::from(std::env::var("WINMAC_XMA_REFERENCE").unwrap());
+        let dir = std::path::PathBuf::from(std::env::var("SVX_XMA_REFERENCE").unwrap());
         for (name, channels) in [("mono", 1), ("stereo", 2)] {
             let data = std::fs::read(dir.join(format!("{name}.xmadata"))).unwrap();
             let reference: Vec<i16> = std::fs::read(dir.join(format!("{name}.ref")))
@@ -2344,7 +2344,7 @@ mod tests {
         assert_eq!(auto, scalar);
         assert_eq!(
             Kernels::configured(),
-            Kernels::select(std::env::var("WINMAC_XMA_SIMD").ok().as_deref())
+            Kernels::select(std::env::var("SVX_XMA_SIMD").ok().as_deref())
         );
     }
 

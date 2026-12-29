@@ -1,9 +1,9 @@
 //! Background worker for heap-indexed texture creation and detiling
-//! (`WINMAC_HEAP_WORKER=1`, off by default).
+//! (`SVX_HEAP_WORKER=1`, off by default).
 //!
 //! Moves host texture creation, staging allocation, memory comparison/hashing,
 //! and CPU detiling for bindless heap-indexed textures off `Host::execute` onto
-//! a single dedicated thread (`winmac-heap`).
+//! a single dedicated thread (`silvex-heap`).
 //!
 //! D3DMetal / single-queue invariants:
 //! - No second D3D12 command queue: the worker never submits commands and never
@@ -38,20 +38,20 @@ use crate::texture::{Staging, Upload, WorkerRefresh};
 
 #[cfg(test)]
 thread_local! {
-    /// Test-only per-thread override for [`on`]: `None` uses `WINMAC_HEAP_WORKER`,
+    /// Test-only per-thread override for [`on`]: `None` uses `SVX_HEAP_WORKER`,
     /// `Some(b)` forces `b` on this thread without disturbing parallel tests.
     static TEST_ON: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// Whether background heap-indexed texture uploads are enabled
-/// (`WINMAC_HEAP_WORKER=1`).
+/// (`SVX_HEAP_WORKER=1`).
 pub(crate) fn on() -> bool {
     #[cfg(test)]
     if let Some(v) = TEST_ON.get() {
         return v;
     }
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_HEAP_WORKER"))
+    *ON.get_or_init(|| crate::switch::on("SVX_HEAP_WORKER"))
 }
 
 /// Frame-log counters since the last report:
@@ -288,7 +288,7 @@ pub(crate) fn take_ready() -> ReadyDrain {
     ReadyDrain { batches }
 }
 
-/// In-progress batch built on `winmac-heap`.
+/// In-progress batch built on `silvex-heap`.
 struct Batch {
     heap: This,
     uploads: Vec<ReadyUpload>,
@@ -414,17 +414,17 @@ pub(crate) fn kick(heap: &Heap) -> bool {
             wake: Condvar::new(),
         });
         match std::thread::Builder::new()
-            .name("winmac-heap".into())
+            .name("silvex-heap".into())
             .spawn(worker)
         {
             Ok(_) => {
                 tracing::info!(
-                    "heap-indexed textures staged on background thread (WINMAC_HEAP_WORKER)"
+                    "heap-indexed textures staged on background thread (SVX_HEAP_WORKER)"
                 );
                 true
             }
             Err(e) => {
-                tracing::warn!(error = %e, "could not start winmac-heap worker thread");
+                tracing::warn!(error = %e, "could not start silvex-heap worker thread");
                 false
             }
         }
@@ -460,14 +460,14 @@ pub(crate) fn make_way() -> bool {
     URGENT.load(Relaxed)
 }
 
-/// Periodic frame-log summary for `WINMAC_HEAP_WORKER`.
+/// Periodic frame-log summary for `SVX_HEAP_WORKER`.
 #[cfg(feature = "diagnostics")]
 pub(crate) fn log(frames: f64) {
     let [busy, detiling, batches, shown, stale, skipped] =
         std::array::from_fn::<f64, 6, _>(|i| STATS[i].swap(0, Relaxed) as f64 / frames);
     if busy > 0.0 || batches > 0.0 || shown > 0.0 {
         tracing::info!(
-            "heap worker (WINMAC_HEAP_WORKER), per frame: {:.1} ms busy ({:.1} ms detiling); \
+            "heap worker (SVX_HEAP_WORKER), per frame: {:.1} ms busy ({:.1} ms detiling); \
              {batches:.1} batches, {shown:.0} slots published, {stale:.1} overwritten before publish, \
              {skipped:.1} skipped (host/GPU written or evicted)",
             busy / 1e6,

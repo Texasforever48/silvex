@@ -1,5 +1,5 @@
 [package]
-name = "winmac-shader"
+name = "silvex-shader"
 description = "Console shader containers (DXBC/DXIL + precompiled GFX10) to host shaders."
 version.workspace = true
 edition.workspace = true
@@ -43,8 +43,8 @@ windows = { workspace = true, features = [
 # The emitter's DXIL through Metal Shader Converter (`emit::msc_tests`), where
 # it is installed.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-winmac-metal-host = { path = "../silvex-metal-host" }
-winmac-metal-proto = { path = "../silvex-metal-proto" }
+silvex-metal-host = { path = "../silvex-metal-host" }
+silvex-metal-proto = { path = "../silvex-metal-proto" }
 
 [lints]
 workspace = true

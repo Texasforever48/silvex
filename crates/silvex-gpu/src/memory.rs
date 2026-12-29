@@ -1,5 +1,5 @@
 //! Title memory at raw GPU addresses (decision 0005, the unified-memory
-//! item; the contract is `winmac_shader::emit`'s "Title memory").
+//! item; the contract is `silvex_shader::emit`'s "Title memory").
 //! Translated shaders that read or write memory at addresses they compute
 //! look each address up in a page table: per 64 KiB page below 2^40, the
 //! heap index of a pair of raw views (SRV, UAV) of the host copy holding
@@ -35,7 +35,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use winmac_formats::pagetable::{self, BLOCK, CAPACITY, LEVEL1};
+use silvex_formats::pagetable::{self, BLOCK, CAPACITY, LEVEL1};
 use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
 
 use crate::descriptor::host::HostHeap;
@@ -66,7 +66,7 @@ pub(crate) struct Map {
     /// The list's page bitmap's host GPU address (the root UAV).
     pub(crate) dirty: u64,
     /// The native page table's and bitmap's GPU addresses ([`Native`]),
-    /// for native argument buffers (`WINMAC_METAL_ARGS=1`).
+    /// for native argument buffers (`SVX_METAL_ARGS=1`).
     pub(crate) native: Option<NativeMap>,
     /// Ranges that go back byte for byte instead (root UAVs, see
     /// [`Map::precise`]).
@@ -99,7 +99,7 @@ struct Layout {
     bits: Vec<Option<u32>>,
     blocks: Vec<usize>,
     owner: Vec<Option<usize>>,
-    /// mac (`WINMAC_LANDER=2`): what its programs can write ([`reach`]),
+    /// mac (`SVX_LANDER=2`): what its programs can write ([`reach`]),
     /// made at the first ask.
     reach: std::sync::OnceLock<Arc<Vec<(usize, usize)>>>,
 }
@@ -223,7 +223,7 @@ struct Shared {
     native: Option<Native>,
 }
 
-/// The native copy of a heap's page table (`WINMAC_METAL_ARGS=1` with a
+/// The native copy of a heap's page table (`SVX_METAL_ARGS=1` with a
 /// mirrored heap): the same layout, but natively there are no host copies,
 /// since the GPU reads title memory itself; so each entry names a pair of
 /// native-only slots viewing the registry run that holds the page
@@ -255,7 +255,7 @@ struct Native {
     walked: HashMap<(u64, u64), Walked>,
 }
 
-/// A list's native page bitmap (`WINMAC_METAL_ARGS=1`): where its native
+/// A list's native page bitmap (`SVX_METAL_ARGS=1`): where its native
 /// shaders mark the pages they write, as the host's bitmap, laid out by the
 /// heap's native page table. Zeroed, taken from [`NATIVE_MARKS`] for a list
 /// and given back zeroed when the list is reset.
@@ -568,17 +568,17 @@ pub(crate) fn note_submission(missed: bool) {
     if missed {
         MISSED_IN.store(FRAMES.load(Relaxed), Relaxed);
     }
-    // Mac (`WINMAC_NULL_PAGE=1`): a list's check let a null-page read pass.
+    // Mac (`SVX_NULL_PAGE=1`): a list's check let a null-page read pass.
     if pointer_pages::take_spared() {
         SPARED_IN.store(FRAMES.load(Relaxed), Relaxed);
     }
 }
 
-/// Mac (`WINMAC_NULL_PAGE=1`): the last frame in which a list's miss check
+/// Mac (`SVX_NULL_PAGE=1`): the last frame in which a list's miss check
 /// let a null-page read pass ([`MISS_NEVER`] if none has).
 static SPARED_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(MISS_NEVER);
 
-/// Mac (`WINMAC_NULL_PAGE=1`): whether the writes of lists using title
+/// Mac (`SVX_NULL_PAGE=1`): whether the writes of lists using title
 /// memory go back now only because null-page reads are no miss: no
 /// [`withholding`], but there would be if they were one (for the frame
 /// line's "MB of views no longer kept").
@@ -659,12 +659,12 @@ pub(crate) fn log_frame() {
             over_budget,
             held_mb,
             unallocated,
-            "title memory reached by pointers this frame (WINMAC_POINTER_PAGES): copies asked for missed pages and regions, and misses left with none (not committed)"
+            "title memory reached by pointers this frame (SVX_POINTER_PAGES): copies asked for missed pages and regions, and misses left with none (not committed)"
         );
     }
-    // mac: with `WINMAC_AB` only (`crate::ab`): the frame's side and number.
+    // mac: with `SVX_AB` only (`crate::ab`): the frame's side and number.
     let ab = crate::ab::label().map_or(String::new(), |side| format!("; ab={side} frame={}", crate::queue::presented()));
-    // mac: with `WINMAC_NULL_PAGE=1` (or `WINMAC_POINTER_PAGES=2`) only.
+    // mac: with `SVX_NULL_PAGE=1` (or `SVX_POINTER_PAGES=2`) only.
     let null = if pointer_pages::null_page_free() {
         let (reads, spared) = pointer_pages::take_null();
         format!(
@@ -762,7 +762,7 @@ impl Shared {
                     slot
                 }
             };
-            // mac: `WINMAC_ALIAS_PHYSICAL=verify`: the pair `=gpu` would
+            // mac: `SVX_ALIAS_PHYSICAL=verify`: the pair `=gpu` would
             // make of the view in the copy's place.
             let (start, len) = c.range();
             crate::alias_verify::check(crate::alias_verify::Bind::PageTable, &c, start, len);
@@ -853,7 +853,7 @@ pub(crate) fn prepare(key: usize, mut add: impl FnMut(&Arc<Shadow>, usize, usize
 /// Past this many ranges, [`reach`] joins across the smallest gaps.
 const REACH_MOST: usize = 4096;
 
-/// mac (`WINMAC_LANDER=2`, `crate::host::relay`; 30 November): what the
+/// mac (`SVX_LANDER=2`, `crate::host::relay`; 30 November): what the
 /// programs of a list using view heap `key`'s page table can write in title
 /// memory, as the table stands (a flight's plan at its hand-over; the table
 /// is rewritten in place only once no flight with such programs is in the
@@ -915,13 +915,13 @@ fn has_missed(marks: &[u32], l: &Layout) -> bool {
             let entry = w * 32 + bits.trailing_zeros() as usize;
             bits &= bits - 1;
             let block = entry / BLOCK;
-            // Mac (`WINMAC_NULL_PAGE=1`, `WINMAC_POINTER_PAGES=2`): the
+            // Mac (`SVX_NULL_PAGE=1`, `SVX_POINTER_PAGES=2`): the
             // null page is no miss.
             if pointer_pages::null_page_free() && pointer_pages::is_null_page(&l.blocks, entry, BLOCK) {
                 pointer_pages::note_spared_check();
                 continue;
             }
-            // Mac (`WINMAC_POINTER_PAGES=3`): memory no one allocated is no
+            // Mac (`SVX_POINTER_PAGES=3`): memory no one allocated is no
             // miss either.
             if pointer_pages::unallocated_free() {
                 let missed = match l.blocks.get(block) {
@@ -998,7 +998,7 @@ pub(crate) fn bind(list: &HostList, key: usize) -> Option<Map> {
             unsafe { std::slice::from_raw_parts_mut(pooled.data() as *mut u32, BITMAP_WORDS) };
         let (mut pages, mut regions, mut missed) = (0, 0, Vec::new());
         let mut writes = Vec::new();
-        // Mac (`WINMAC_POINTER_PAGES=1`): every miss, for copies of them.
+        // Mac (`SVX_POINTER_PAGES=1`): every miss, for copies of them.
         let learning = pointer_pages::on();
         let null_free = pointer_pages::null_page_free();
         let unallocated = pointer_pages::unallocated_free();
@@ -1048,13 +1048,13 @@ pub(crate) fn bind(list: &HostList, key: usize) -> Option<Map> {
         // not the console's: it does not go into title memory, where it broke
         // The title's own data (garbage pointers in title threads, run c1),
         // nor while any list using title memory misses ([`withholding`]).
-        // mac (`WINMAC_LANDER=verify2`): the pages its programs wrote,
+        // mac (`SVX_LANDER=verify2`): the pages its programs wrote,
         // checked against the relay's plan of them (`relay::verify_landed`).
         if crate::host::relay::verifying() {
             crate::host::relay::verify_by_table(writes.iter().map(|&(_, at)| at as usize));
         }
         let withheld = if pages + regions > 0 || withholding() { writes.len() as u64 } else { 0 };
-        // mac (`WINMAC_RELAY_TEXTURES_AHEAD`): the pages that go back, for
+        // mac (`SVX_RELAY_TEXTURES_AHEAD`): the pages that go back, for
         // the texture refreshes gone ahead of this landing.
         if withheld == 0 {
             crate::host::relay::textures_ahead::by_table(writes.iter().map(|&(_, at)| at as usize));
@@ -1075,7 +1075,7 @@ pub(crate) fn bind(list: &HostList, key: usize) -> Option<Map> {
             );
             written += 1;
         }
-        // mac (`WINMAC_LANDER`): these pages are not in the landing's write
+        // mac (`SVX_LANDER`): these pages are not in the landing's write
         // set (counted on the `lander:` line, must be 0).
         crate::host::lander::landed_outside(written);
         // The copies come after this list's copy-backs: a page that has one
@@ -1103,7 +1103,7 @@ pub(crate) fn bind(list: &HostList, key: usize) -> Option<Map> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winmac_formats::pagetable::table;
+    use silvex_formats::pagetable::table;
 
     /// A native page bitmap's marks name 64 KiB pages of the table's
     /// blocks (joined when adjacent, across blocks too) and whole 256 MiB
@@ -1139,7 +1139,7 @@ mod tests {
     fn memory_stats_follow_the_frame_report_filter() {
         use tracing_subscriber::layer::SubscriberExt;
 
-        for (filter, expected) in [("warn,winmac_gpu::host=info", false), ("info", true)] {
+        for (filter, expected) in [("warn,silvex_gpu::host=info", false), ("info", true)] {
             let subscriber =
                 tracing_subscriber::registry().with(tracing_subscriber::EnvFilter::new(filter));
             tracing::subscriber::with_default(subscriber, || {
@@ -1159,7 +1159,7 @@ mod tests {
         assert!(!withheld_in(9, 7));
     }
 
-    /// The shader's lookup (`winmac_shader` lowering) over a table's
+    /// The shader's lookup (`silvex_shader` lowering) over a table's
     /// dwords: the view index and the byte offset in that view.
     fn look_up(dwords: &[u32], address: u64) -> (u32, u32) {
         let (lo, hi) = (address as u32, (address >> 32) as u32);
@@ -1262,7 +1262,7 @@ mod tests {
         assert!(has_missed(&marks, &l));
     }
 
-    /// `WINMAC_POINTER_PAGES=2`: a read of the null page (region 0's
+    /// `SVX_POINTER_PAGES=2`: a read of the null page (region 0's
     /// first page, in a block) is no miss; any other page still is.
     #[test]
     fn the_null_page_is_no_miss_under_pointer_pages_2() {
@@ -1665,7 +1665,7 @@ void main() {
         drop(copy);
     }
 
-    /// `WINMAC_POINTER_PAGES=1`: memory a shader reaches only by address,
+    /// `SVX_POINTER_PAGES=1`: memory a shader reaches only by address,
     /// in a 256 MiB region no copy is in, reads 0; once a list marked it
     /// missed, it has a copy, and the next submission reads its bytes.
     #[test]

@@ -2,7 +2,7 @@
 //! form (the `RTS0` container part, root signature version 1.1).
 //!
 //! The D3D12 host path builds its root signature from the same parameters
-//! (winmac-gpu pipeline/host.rs). Apple's Metal shader converter reads a
+//! (silvex-gpu pipeline/host.rs). Apple's Metal shader converter reads a
 //! root signature from the shader's DXIL container, so the Metal backend
 //! (mac) puts [`RootLayout::serialize`] of each stage's
 //! [`RootLayout::for_stage`] into that stage's container

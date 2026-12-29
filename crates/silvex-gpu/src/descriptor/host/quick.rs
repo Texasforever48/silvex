@@ -1,5 +1,5 @@
 //! mac: a heap sync's changed slots made the quick way
-//! (`WINMAC_QUICK_SYNC`, `crate::mac_switches::quick_sync`; on under Wine).
+//! (`SVX_QUICK_SYNC`, `crate::mac_switches::quick_sync`; on under Wine).
 //!
 //! [`HostHeap::sync_slots`] hands every slot whose record changed to
 //! [`HostHeap::mirror`], 25,000 to 40,000 times a world frame on the
@@ -204,10 +204,10 @@ impl HostHeap {
             HashMap::with_capacity_and_hasher(stale.len(), Hashing::new(true));
         let mut resolved: Vec<Resolved> = Vec::new();
         // mac: the census updates of the slots made here, entered a batch
-        // at a time with `WINMAC_CENSUS_FAST=1` (at once without it).
+        // at a time with `SVX_CENSUS_FAST=1` (at once without it).
         let mut census = self.viewed.batch();
         // mac: and those of the slots `mirror` makes here
-        // (`WINMAC_CENSUS_BATCH=1`; inside `make_stale`'s pass, its).
+        // (`SVX_CENSUS_BATCH=1`; inside `make_stale`'s pass, its).
         let pass = self.viewed.pass();
         for &index in stale {
             let handle = at(index);
@@ -247,7 +247,7 @@ impl HostHeap {
     /// with nothing done, if the title has written another record there
     /// meanwhile (`mirror` then makes the slot from that one). The census
     /// update goes to `census` (mac: entered later with
-    /// `WINMAC_CENSUS_FAST=1`).
+    /// `SVX_CENSUS_FAST=1`).
     fn show(
         &self,
         host: &Host,
@@ -414,7 +414,7 @@ mod tests {
         release(resource);
     }
 
-    /// mac (`WINMAC_CENSUS_BATCH=1`): the census updates a heap sync makes
+    /// mac (`SVX_CENSUS_BATCH=1`): the census updates a heap sync makes
     /// through `mirror` (unordered views, a view the host refuses, views of
     /// other kinds) and `make_null` (cleared records) are held by its pass,
     /// and when `make_stale` returns every slot it made is in the census as

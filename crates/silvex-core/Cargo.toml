@@ -1,5 +1,5 @@
 [package]
-name = "winmac-core"
+name = "silvex-core"
 description = "Shared plumbing: configuration, paths, the asset-policy guard, logging."
 version.workspace = true
 edition.workspace = true
@@ -19,7 +19,7 @@ tracing-subscriber.workspace = true
 tempfile.workspace = true
 
 [features]
-# Lets `WINMAC_LOG` enable debug and trace output.
+# Lets `SVX_LOG` enable debug and trace output.
 diagnostics = []
 
 [lints]

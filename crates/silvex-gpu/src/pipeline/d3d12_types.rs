@@ -4,7 +4,7 @@
 //! Field names, field ordering, and `#[derive(Debug)]` outputs match
 //! `windows 0.62.2` byte-for-byte so `GraphicsState::describe()`,
 //! `early-pipelines.txt`, and `prebuilt-metal-pipelines.txt` keys are
-//! identical between native macOS `winmac` and Wine `winmac.exe`.
+//! identical between native macOS `silvex` and Wine `silvex.exe`.
 #![allow(non_snake_case, non_camel_case_types, dead_code)]
 
 use std::ffi::CStr;

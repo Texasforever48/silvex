@@ -26,7 +26,7 @@
 //!   never end), screen passes wait as the others do until every queued one
 //!   is made: a stuck compile costs one long frame, not every frame.
 //!
-//! `WINMAC_SCREEN_PASS_WAIT=<seconds>` sets the wait (at most 25); `0`
+//! `SVX_SCREEN_PASS_WAIT=<seconds>` sets the wait (at most 25); `0`
 //! turns all of this off: no pipeline is a screen pass then, and no extra
 //! worker starts.
 //!
@@ -44,10 +44,10 @@ const DEFAULT: Duration = Duration::from_secs(15);
 const LONGEST: Duration = Duration::from_secs(25);
 
 /// How long the title may wait for screen passes between two presents;
-/// `None` when `WINMAC_SCREEN_PASS_WAIT=0` turns them off.
+/// `None` when `SVX_SCREEN_PASS_WAIT=0` turns them off.
 pub(super) fn budget() -> Option<Duration> {
     static BUDGET: OnceLock<Option<Duration>> = OnceLock::new();
-    *BUDGET.get_or_init(|| parse(std::env::var("WINMAC_SCREEN_PASS_WAIT").ok().as_deref()))
+    *BUDGET.get_or_init(|| parse(std::env::var("SVX_SCREEN_PASS_WAIT").ok().as_deref()))
 }
 
 /// The budget a value of the variable stands for (whole seconds; anything
@@ -147,7 +147,7 @@ pub(super) fn ran_out() {
             being_made = waits.open,
             queued_so_far = waits.total,
             "the wait for screen-pass pipelines ran out: their draws are dropped, and they wait as \
-             the others do until all are made (WINMAC_SCREEN_PASS_WAIT)"
+             the others do until all are made (SVX_SCREEN_PASS_WAIT)"
         );
     }
 }

@@ -1,5 +1,5 @@
 //! Presented frames written to PNG files, to see what reaches the screen:
-//! with `WINMAC_CAPTURE=<folder>`, every frame whose number is a power of
+//! with `SVX_CAPTURE=<folder>`, every frame whose number is a power of
 //! two (the frames the log reports) is saved as `frame-<n>.png`, at half
 //! size. Only in builds with diagnostics.
 
@@ -12,17 +12,17 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 pub(crate) fn folder() -> Option<&'static PathBuf> {
     static FOLDER: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     FOLDER
-        .get_or_init(|| std::env::var_os("WINMAC_CAPTURE").map(PathBuf::from))
+        .get_or_init(|| std::env::var_os("SVX_CAPTURE").map(PathBuf::from))
         .as_ref()
 }
 
-/// Frames listed in `WINMAC_CAPTURE_FRAMES` (comma-separated): saved
-/// too, and their draws traced at debug level. `WINMAC_CAPTURE_WORLD`
+/// Frames listed in `SVX_CAPTURE_FRAMES` (comma-separated): saved
+/// too, and their draws traced at debug level. `SVX_CAPTURE_WORLD`
 /// lists frames counted from the first one that ran 500 draws (the world's
 /// first, whose number depends on how fast the title loaded).
 pub(crate) fn listed(n: u64) -> bool {
     static LIST: std::sync::OnceLock<Vec<u64>> = std::sync::OnceLock::new();
-    LIST.get_or_init(|| numbers("WINMAC_CAPTURE_FRAMES")).contains(&n)
+    LIST.get_or_init(|| numbers("SVX_CAPTURE_FRAMES")).contains(&n)
         || WORLD
             .get()
             .is_some_and(|&w| world_offsets().iter().any(|&k| w + k == n))
@@ -37,7 +37,7 @@ fn numbers(var: &str) -> Vec<u64> {
 
 fn world_offsets() -> &'static [u64] {
     static OFFSETS: std::sync::OnceLock<Vec<u64>> = std::sync::OnceLock::new();
-    OFFSETS.get_or_init(|| numbers("WINMAC_CAPTURE_WORLD"))
+    OFFSETS.get_or_init(|| numbers("SVX_CAPTURE_WORLD"))
 }
 
 /// The first frame that ran 500 draws on the host.
@@ -51,7 +51,7 @@ pub(crate) fn presented(n: u64) {
     let draws = drawn - LAST.swap(drawn, Relaxed).min(drawn);
     if draws >= 500 && WORLD.get().is_none() && !world_offsets().is_empty() {
         let _ = WORLD.set(n);
-        tracing::info!(frame = n, draws, "the world's first frame (WINMAC_CAPTURE_WORLD counts from it)");
+        tracing::info!(frame = n, draws, "the world's first frame (SVX_CAPTURE_WORLD counts from it)");
     }
 }
 
@@ -224,8 +224,8 @@ pub(crate) fn save_read_back(
     }
 }
 
-/// With `WINMAC_DUMP_TARGETS` set: title textures the frames listed in
-/// `WINMAC_CAPTURE_FRAMES` render to or write, in first-use order, saved
+/// With `SVX_DUMP_TARGETS` set: title textures the frames listed in
+/// `SVX_CAPTURE_FRAMES` render to or write, in first-use order, saved
 /// at that frame's present as `frame-<n>-<i>-<resource>-<w>x<h>-f<format>.png`
 /// (what each holds at the end of the frame; formats normalized to show
 /// structure: floats scaled by their largest value, depth by its range).
@@ -233,7 +233,7 @@ pub(crate) fn save_read_back(
 /// frame is presented.
 /// Each with the first pipeline that wrote it as an unordered-access view
 /// (`-by-<pipeline>` in the name; `-black` when its colour is all zeros).
-/// `WINMAC_DUMP_WRITERS` (shader hashes) adds, in any frame, the textures
+/// `SVX_DUMP_WRITERS` (shader hashes) adds, in any frame, the textures
 /// a pipeline with one of them writes, the first frame it runs.
 #[allow(clippy::type_complexity)]
 static TARGETS: std::sync::Mutex<
@@ -254,10 +254,10 @@ pub(crate) fn binding(pipeline: &str) {
 
 pub(crate) fn dump_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| folder().is_some() && crate::switch::on("WINMAC_DUMP_TARGETS"))
+    *ON.get_or_init(|| folder().is_some() && crate::switch::on("SVX_DUMP_TARGETS"))
 }
 
-/// `WINMAC_DUMP_WRITERS`' hashes not dumped yet.
+/// `SVX_DUMP_WRITERS`' hashes not dumped yet.
 static WRITERS: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
 
 /// Buffers such a pipeline writes: title memory, its bytes when first
@@ -266,7 +266,7 @@ static WRITERS: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(No
 #[allow(clippy::type_complexity)]
 static BUFFERS: std::sync::Mutex<Vec<(usize, Vec<u8>, String)>> = std::sync::Mutex::new(Vec::new());
 
-/// `WINMAC_PRESENT_TARGET=<width>x<height>:<format>[:<n>]`: present the
+/// `SVX_PRESENT_TARGET=<width>x<height>:<format>[:<n>]`: present the
 /// `n`-th (first-use order, default 0) texture of that size and DXGI format
 /// the frame renders to or writes, in place of what the title presents, to
 /// see a pass the final image does not show (e.g. the G-buffer while lighting
@@ -276,7 +276,7 @@ static BUFFERS: std::sync::Mutex<Vec<(usize, Vec<u8>, String)>> = std::sync::Mut
 fn present_spec() -> Option<(u64, u32, i32, usize)> {
     static SPEC: std::sync::OnceLock<Option<(u64, u32, i32, usize)>> = std::sync::OnceLock::new();
     *SPEC.get_or_init(|| {
-        let v = std::env::var("WINMAC_PRESENT_TARGET").ok()?;
+        let v = std::env::var("SVX_PRESENT_TARGET").ok()?;
         let spec = parse_present_spec(&v);
         match spec {
             Some(spec) => tracing::info!(
@@ -285,7 +285,7 @@ fn present_spec() -> Option<(u64, u32, i32, usize)> {
             ),
             None => tracing::warn!(
                 value = v.as_str(),
-                "WINMAC_PRESENT_TARGET is not <width>x<height>:<format>[:<n>]: ignored"
+                "SVX_PRESENT_TARGET is not <width>x<height>:<format>[:<n>]: ignored"
             ),
         }
         spec
@@ -329,9 +329,9 @@ fn note_present(resource: crate::object::This) {
         ONCE.call_once(|| {
             tracing::warn!(
                 format,
-                "WINMAC_PRESENT_TARGET names a format the window cannot show (it shows 9 to 14, \
+                "SVX_PRESENT_TARGET names a format the window cannot show (it shows 9 to 14, \
                  23 to 25, 27 to 32, 87, 90 and 91): the title's image is shown; dump the target \
-                 instead (WINMAC_DUMP_TARGETS)"
+                 instead (SVX_DUMP_TARGETS)"
             );
         });
         return;
@@ -374,7 +374,7 @@ pub(crate) fn note_target(list: &crate::host::HostList, resource: crate::object:
     if !listed(crate::queue::presented() + 1) {
         let mut writers = WRITERS.lock().unwrap_or_else(|e| e.into_inner());
         let writers = writers.get_or_insert_with(|| {
-            let list = std::env::var("WINMAC_DUMP_WRITERS").unwrap_or_default();
+            let list = std::env::var("SVX_DUMP_WRITERS").unwrap_or_default();
             list.split(',').map(|h| h.trim().to_owned()).filter(|h| !h.is_empty()).collect()
         });
         if by.is_empty() || !writers.iter().any(|h| by.contains(h.as_str())) {
@@ -486,13 +486,13 @@ pub(crate) fn dump_submission(sub: u64, targets: &[(usize, String)]) {
     }
 }
 
-/// `WINMAC_PEEK=<address>[:<bytes>],...` (hex addresses, 16 bytes by
+/// `SVX_PEEK=<address>[:<bytes>],...` (hex addresses, 16 bytes by
 /// default): those bytes of title memory, as dwords and floats, after each
 /// submission of a listed frame.
 fn peek(when: &str) {
     static LIST: std::sync::OnceLock<Vec<(u64, usize)>> = std::sync::OnceLock::new();
     let list = LIST.get_or_init(|| {
-        std::env::var("WINMAC_PEEK")
+        std::env::var("SVX_PEEK")
             .unwrap_or_default()
             .split(',')
             .filter_map(|e| {
@@ -601,7 +601,7 @@ pub(crate) fn read_indirect(
             let total: u64 = (0..records).map(work).sum();
             let shown: Vec<&[u32]> = (0..records.min(4)).map(first).collect();
             tracing::info!(
-                target: "winmac_gpu::trace",
+                target: "silvex_gpu::trace",
                 "indirect kind {kind} max {max} count {n:?}: {busy} of {records} records with work, {total} in all; first {shown:?} {name} frame {frame}"
             );
             buffer.0.Unmap(0, None);
@@ -662,7 +662,7 @@ fn dump_one(
         // A 24-bit depth plane copies out as 32-bit words (`R32_TYPELESS`):
         // decode it as depth, not as floats (all denormals, shown black).
         let format = if matches!(d.Format.0, 44..=47) { d.Format.0 } else { f.Format.0 };
-        // A texture a traced pipeline reads (`WINMAC_TRACE_READS`): its
+        // A texture a traced pipeline reads (`SVX_TRACE_READS`): its
         // values are logged (the "target values" line before this one),
         // nothing is saved: it may be one of the title's own textures.
         if by.starts_with("read ") {
@@ -1060,7 +1060,7 @@ pub(crate) fn recent_levels() -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    /// `WINMAC_PRESENT_TARGET`: size, format and an optional index; anything
+    /// `SVX_PRESENT_TARGET`: size, format and an optional index; anything
     /// else is no value at all.
     #[test]
     fn present_target_values_are_read() {

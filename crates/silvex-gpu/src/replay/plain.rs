@@ -48,7 +48,7 @@ pub enum At {
     Frame(u64),
     /// The frame a number of presents after the world's first frame (the
     /// first that ran [`WORLD_DRAWS`] draws on the host), as
-    /// `WINMAC_CAPTURE_WORLD` counts them.
+    /// `SVX_CAPTURE_WORLD` counts them.
     World(u64),
     /// When a file named `go` appears in the folder (this works in the
     /// other cases too).
@@ -67,7 +67,7 @@ pub(super) const LEAD: u64 = 8;
 /// predecessor's lists were all recorded.
 pub(super) const PATIENCE: u64 = 4;
 
-/// `WINMAC_RECORD_AT`: seconds, `f<frame>`, or `w<frames after the
+/// `SVX_RECORD_AT`: seconds, `f<frame>`, or `w<frames after the
 /// world's first>`; anything else waits for the file.
 pub(super) fn parse_at(text: &str) -> At {
     let text = text.trim();

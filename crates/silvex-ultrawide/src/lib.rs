@@ -77,7 +77,7 @@ fn resolve_options(custom: Option<(u32, u32)>, ini: impl FnOnce() -> options::Op
 /// Applies ultrawide / 16:10 / arbitrary-resolution patches synchronously to
 /// the title image mapped at `base`, before any title thread runs.
 ///
-/// With an explicit `custom` resolution (e.g. from `WINMAC_OUTPUT=2560x1600`),
+/// With an explicit `custom` resolution (e.g. from `SVX_OUTPUT=2560x1600`),
 /// `uw-options.ini` is neither read nor created and only the resolution,
 /// aspect, UI, and pool patches for that size are applied. Without `custom`,
 /// reads (or creates) `uw-options.ini` in `dir`.
@@ -90,11 +90,11 @@ pub fn apply_to_image(
     let _ = std::fs::create_dir_all(&dir);
     let _ = sys::DIR.set(dir.clone());
     if let Some(game) = game_dir
-        && std::env::var_os("WINMAC_GAME_DIR").is_none()
+        && std::env::var_os("SVX_GAME_DIR").is_none()
     {
         unsafe {
             sys::SetEnvironmentVariableW(
-                sys::wide("WINMAC_GAME_DIR").as_ptr(),
+                sys::wide("SVX_GAME_DIR").as_ptr(),
                 sys::wide(&game.to_string_lossy()).as_ptr(),
             );
         }

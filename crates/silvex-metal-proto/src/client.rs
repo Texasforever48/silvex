@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
 use windows_sys::Win32::System::Threading::{Sleep, SwitchToThread};
 
-/// A connection to `winmac-metal-host`.
+/// A connection to `silvex-metal-host`.
 pub struct Client {
     shared: Shared,
     fence: u64,
@@ -40,7 +40,7 @@ impl Client {
         while shared.header().alive.load(Ordering::Acquire) == 0 {
             if start.elapsed() > timeout {
                 return Err(format!(
-                    "no answer from winmac-metal-host after {timeout:?} (is it injected?)"
+                    "no answer from silvex-metal-host after {timeout:?} (is it injected?)"
                 ));
             }
             // SAFETY: plain call.

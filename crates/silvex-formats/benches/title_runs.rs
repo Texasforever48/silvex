@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::hint::black_box;
 use std::time::Instant;
 
-use winmac_formats::extents::Extents;
+use silvex_formats::extents::Extents;
 
 const COPIES: usize = 9_000;
 const REGIONS: u64 = 40;
@@ -67,7 +67,7 @@ fn windows(lcg: &mut Lcg) -> Vec<(usize, usize)> {
         .collect()
 }
 
-/// winmac-gpu's `Ranges`, the three ops the batch uses.
+/// silvex-gpu's `Ranges`, the three ops the batch uses.
 #[derive(Default)]
 struct Ranges(Vec<(usize, usize)>);
 

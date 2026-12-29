@@ -1,15 +1,15 @@
-//! mac: the recorder's `format reads` reason (`WINMAC_METAL_RECORD`), worked
+//! mac: the recorder's `format reads` reason (`SVX_METAL_RECORD`), worked
 //! out per bind instead of per shader (docs/metal/COMPATIBILITY.md, "Native
 //! compatibility metrics"). Counting only: nothing here changes what runs.
 //!
 //! The reason used to be a static flag of the shader (`Translated::format`:
 //! its console code has a buffer access with a format), so it stopped every
 //! list with such a bind whether or not the Mac side served the typed views
-//! the bind reads. With `WINMAC_METAL_TYPED=1` each bind is checked slot by
+//! the bind reads. With `SVX_METAL_TYPED=1` each bind is checked slot by
 //! slot: the buffer views its shader reads through tables, in the mirror of
 //! the heap they lie in ([`slot`]). A typed view whose texture buffer view
 //! the Mac side served (the entry names it; a view that needs a fold the
-//! shaders do not add stays unfinished, `winmac_metal_proto::texel::entry`)
+//! shaders do not add stays unfinished, `silvex_metal_proto::texel::entry`)
 //! clears the reason for that bind; every other typed view keeps it, counted
 //! by why ([`FormatBlock`]).
 //!
@@ -45,9 +45,9 @@ pub(crate) enum Slot {
     Plain,
     /// A typed buffer with its texture buffer view (`textureViewID`).
     Served,
-    /// A typed buffer without one: not asked (`WINMAC_METAL_TYPED` off, a
+    /// A typed buffer without one: not asked (`SVX_METAL_TYPED` off, a
     /// format Metal has no texel format for), refused, or left unfinished
-    /// for needing a fold (`WINMAC_METAL_TYPED_FOLD` off).
+    /// for needing a fold (`SVX_METAL_TYPED_FOLD` off).
     Unserved,
 }
 
@@ -72,7 +72,7 @@ pub(crate) enum FormatBlock {
     NoTable = 0,
     /// A table outside the bound heaps, or in a heap with no host copy.
     NoHeap = 1,
-    /// The heap has no mirror (`WINMAC_METAL_MIRROR` off).
+    /// The heap has no mirror (`SVX_METAL_MIRROR` off).
     NoMirror = 2,
     /// A typed view with no texture buffer view ([`Slot::Unserved`]).
     NotServed = 3,
@@ -123,7 +123,7 @@ pub(crate) fn line() -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "native Metal format-read binds (per-bind check, WINMAC_METAL_TYPED): {} draws and dispatches of shaders with format accesses, {} cleared ({} typed views served in them; {} of them are of shaders that index the heap themselves, whose other views are not checked); stopped by: {by}",
+        "native Metal format-read binds (per-bind check, SVX_METAL_TYPED): {} draws and dispatches of shaders with format accesses, {} cleared ({} typed views served in them; {} of them are of shaders that index the heap themselves, whose other views are not checked); stopped by: {by}",
         n[0], n[1], n[3], n[2]
     )
 }
@@ -131,7 +131,7 @@ pub(crate) fn line() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winmac_metal_proto::texel;
+    use silvex_metal_proto::texel;
 
     #[test]
     fn an_entry_says_what_the_slot_holds() {

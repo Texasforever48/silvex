@@ -1,11 +1,11 @@
-//! mac (`WINMAC_HEAP_PROFILE=1`, a diagnostic, off unless set): who holds the heap of our own
+//! mac (`SVX_HEAP_PROFILE=1`, a diagnostic, off unless set): who holds the heap of our own
 //! code. The binary's global allocator ([`HeapProfile`]) passes every call to the system
 //! allocator; with the switch on it also counts the bytes and blocks alive (by power-of-two
 //! size class too) and samples the call stacks of allocations, one every [`interval`] bytes
 //! allocated, so that the bytes each call site still holds can be told. A line every ten
 //! seconds names the sites that hold the most and those that grew the most since the last
-//! line, as `winmac.exe+0x...` addresses (`tools/macos/symbolize-profile.sh` names them).
-//! `WINMAC_HEAP_PROFILE=<KiB>` sets the sampling interval (64 KiB with `1`).
+//! line, as `silvex.exe+0x...` addresses (`tools/macos/symbolize-profile.sh` names them).
+//! `SVX_HEAP_PROFILE=<KiB>` sets the sampling interval (64 KiB with `1`).
 //!
 //! Nothing here allocates on the allocator's own paths: the tables are static, and a sampled
 //! block is found again at its free by its address. Off, a call costs one relaxed load.
@@ -278,7 +278,7 @@ pub(crate) fn on() -> bool {
 
 /// Reads the switch: called first in `main`, before the threads start.
 pub fn init() {
-    let Ok(v) = std::env::var("WINMAC_HEAP_PROFILE") else { return };
+    let Ok(v) = std::env::var("SVX_HEAP_PROFILE") else { return };
     let kib = match v.trim().parse::<u64>() {
         Ok(0) | Err(_) => return,
         Ok(1) => 64,
@@ -286,10 +286,10 @@ pub fn init() {
     };
     INTERVAL.store(kib << 10, Relaxed);
     ON.store(true, Relaxed);
-    tracing::info!("WINMAC_HEAP_PROFILE: our heap is counted, and a call stack sampled every {kib} KiB allocated; a line every 10 s (\"heap profile:\")");
+    tracing::info!("SVX_HEAP_PROFILE: our heap is counted, and a call stack sampled every {kib} KiB allocated; a line every 10 s (\"heap profile:\")");
 }
 
-/// Our image's range, to tell its addresses as `winmac.exe+0x...`.
+/// Our image's range, to tell its addresses as `silvex.exe+0x...`.
 #[cfg(windows)]
 fn image() -> (usize, usize) {
     // SAFETY: the executable's own module, whose headers are mapped while the process lives.
@@ -371,7 +371,7 @@ pub(crate) fn tick() {
             .iter()
             .map(|f| f.load(Relaxed))
             .take_while(|f| *f != 0)
-            .map(|f| if base != 0 && (base..base + size).contains(&f) { format!("winmac.exe+{:#x}", f - base) } else { format!("{f:#x}") })
+            .map(|f| if base != 0 && (base..base + size).contains(&f) { format!("silvex.exe+{:#x}", f - base) } else { format!("{f:#x}") })
             .collect();
         tracing::info!(
             "heap profile: {what} {rank}: {:.1} MiB alive ({:+.1} MiB) in {} sampled blocks, {:.0} MiB made: {}",

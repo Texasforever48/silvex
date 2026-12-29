@@ -1,7 +1,7 @@
 //! Host pipelines for title pipelines (decision 0007, step 3): the
 //! title's graphics state with the translated shaders, under a root
 //! signature of our own that the translated shaders' bindings define
-//! (`winmac_shader::emit`): per stage one block of root constants for the
+//! (`silvex_shader::emit`): per stage one block of root constants for the
 //! user data, root views for the title's root views, static samplers for
 //! the immediate samplers, and directly indexed heaps.
 
@@ -10,7 +10,7 @@ use std::ffi::{CStr, CString};
 use std::sync::Arc;
 
 #[cfg(windows)]
-use winmac_shader::emit::root::{ParamKind, RootLayout, Visibility};
+use silvex_shader::emit::root::{ParamKind, RootLayout, Visibility};
 #[cfg(windows)]
 use windows::Win32::Graphics::Direct3D::ID3DBlob;
 #[cfg(windows)]
@@ -188,7 +188,7 @@ pub(super) fn host_blend(blend: &D3D12_BLEND_DESC, targets: &D3D12_RT_FORMAT_ARR
 }
 
 impl GraphicsState {
-    /// mac (`WINMAC_NO_DEPTH_WRITE`, `super::no_depth_write`): the
+    /// mac (`SVX_NO_DEPTH_WRITE`, `super::no_depth_write`): the
     /// depth-stencil state, to change before the pipeline is made.
     pub(super) fn depth_mut(&mut self) -> &mut D3D12_DEPTH_STENCIL_DESC {
         &mut self.depth
@@ -431,7 +431,7 @@ pub(crate) struct HostPipeline {
     /// Vertex, then pixel stage, or the compute stage.
     pub(crate) stages: Vec<Stage>,
     /// A graphics pipeline of the console's rectangle lists whose geometry
-    /// shader completes each rectangle (`winmac_shader::emit::rectangle_gs`):
+    /// shader completes each rectangle (`silvex_shader::emit::rectangle_gs`):
     /// it draws them as triangles, one per rectangle.
     pub(crate) rectangles: bool,
     /// The vertex buffer slots it reads (bit per slot).
@@ -441,7 +441,7 @@ pub(crate) struct HostPipeline {
     pub(crate) name: String,
     /// Our root parameters of the view-mark table and the buffer views'
     /// written-pages bitmap, if a stage marks its writes through views
-    /// (`winmac_shader::emit`, "Write marks").
+    /// (`silvex_shader::emit`, "Write marks").
     pub(crate) marks: Option<(u32, u32)>,
     /// The native backend's top-level argument buffer of its root
     /// signature (`native_metal::args::layout`).
@@ -453,15 +453,15 @@ pub(crate) struct HostPipeline {
     pub(crate) native_depth: Option<&'static crate::native_metal::DepthStencil>,
     /// Its rasterizer state as native encoder settings (graphics only).
     #[allow(dead_code)] // read by the native recorder's render passes (M3)
-    pub(crate) native_raster: Option<winmac_metal_proto::Raster>,
+    pub(crate) native_raster: Option<silvex_metal_proto::Raster>,
 }
 
-/// For `winmac replay --retranslate` (`crate::replay::play::retranslate`):
+/// For `silvex replay --retranslate` (`crate::replay::play::retranslate`):
 /// the DXIL each stage of a pipeline of the title's containers `stages`
 /// (stage and container) gets from this build with this run's switches, as
 /// [`HostPipeline::new`] chooses it: the stage's own translation or, for a
 /// mesh pipeline over the output mark, the one made for the pair
-/// (`super::translate_linked`, with `WINMAC_MERGE_MESH_ROWS` as this run
+/// (`super::translate_linked`, with `SVX_MERGE_MESH_ROWS` as this run
 /// has it); and whether it is one made for the pipeline alone.
 #[cfg(windows)]
 pub(crate) fn retranslated(stages: &[(&'static str, &[u8])]) -> Vec<(Result<Vec<u8>, String>, bool)> {
@@ -472,7 +472,7 @@ pub(crate) fn retranslated(stages: &[(&'static str, &[u8])]) -> Vec<(Result<Vec<
     let find = |stage| shaders.iter().find(|s| s.stage == stage);
     // The same test and the same call as in `HostPipeline::new`.
     let linked = find("mesh").filter(|_| super::link_mesh_outputs()).and_then(|ms| {
-        let bytes = winmac_shader::emit::mesh_outputs(&ms.translated()?.host.dxil)?.bytes();
+        let bytes = silvex_shader::emit::mesh_outputs(&ms.translated()?.host.dxil)?.bytes();
         if bytes <= super::link_mesh_over() {
             return None;
         }
@@ -553,7 +553,7 @@ impl HostPipeline {
         // limit are re-translated together with their paired pixel shader,
         // pruning outputs the pixel shader never reads.
         let linked = mesh.filter(|_| super::link_mesh_outputs()).and_then(|ms| {
-            let bytes = winmac_shader::emit::mesh_outputs(&ms.translated()?.host.dxil)?.bytes();
+            let bytes = silvex_shader::emit::mesh_outputs(&ms.translated()?.host.dxil)?.bytes();
             if bytes <= super::link_mesh_over() {
                 return None;
             }
@@ -576,21 +576,21 @@ impl HostPipeline {
             // the packed count puts under the limit (34,816 bytes aligned)
             // still hang the queue.
             // mac: where a linked pair's rows are merged
-            // (`WINMAC_MERGE_MESH_ROWS`, the default under Wine), the count
+            // (`SVX_MERGE_MESH_ROWS`, the default under Wine), the count
             // is the measured rule's (`MeshOutputs::metal_bytes`), which
             // the rows were ordered by: the aligned layout above models the
             // clip distances differently and would refuse pairs that fit
             // and draw.
-            && let Some(bytes) = winmac_shader::emit::mesh_outputs(&t.host.dxil)
+            && let Some(bytes) = silvex_shader::emit::mesh_outputs(&t.host.dxil)
                 .map(|o| if super::merge_mesh_rows() != 0 { o.metal_bytes() } else { o.bytes() })
                 .max(metal_mesh_bytes(&t.host.dxil).filter(|_| super::merge_mesh_rows() == 0))
-            && bytes > winmac_shader::emit::METAL_MESH_OUTPUT_BYTES
+            && bytes > silvex_shader::emit::METAL_MESH_OUTPUT_BYTES
         {
             tracing::warn!(
                 ?shaders,
                 bytes,
                 "mesh outputs over Metal's 32 KiB after linking: pipeline refused \
-                 (WINMAC_MESH_OVER_LIMIT=1 makes it)"
+                 (SVX_MESH_OVER_LIMIT=1 makes it)"
             );
             return refuse(
                 "the mesh shader's outputs take more than the host GPU allows",
@@ -603,10 +603,10 @@ impl HostPipeline {
             let Some(t) = s.translated() else {
                 return false;
             };
-            winmac_shader::Container::parse(&t.host.dxil)
+            silvex_shader::Container::parse(&t.host.dxil)
                 .ok()
                 .and_then(|c| {
-                    c.part(winmac_shader::FourCC::SFI0)?
+                    c.part(silvex_shader::FourCC::SFI0)?
                         .data
                         .get(..4)?
                         .try_into()
@@ -631,7 +631,7 @@ impl HostPipeline {
             D3D12_SHADER_VISIBILITY_MESH => Visibility::Mesh,
             _ => Visibility::All,
         };
-        let translated: Vec<(&winmac_shader::emit::HostShader, Visibility)> = stages
+        let translated: Vec<(&silvex_shader::emit::HostShader, Visibility)> = stages
             .iter()
             .map(|(s, v)| Some((&s.translated()?.host, visibility(*v))))
             .collect::<Option<_>>()?;
@@ -696,7 +696,7 @@ impl HostPipeline {
             tracing::info!(?shaders, "host pipeline");
             crate::host::name(&pso, || format!("{shaders:?}"));
             // The native Metal backend's copy, made on the Mac side from the
-            // same DXIL and root signature (`WINMAC_METAL=1`, M2).
+            // same DXIL and root signature (`SVX_METAL=1`, M2).
             if let Some(t) = stages.first().and_then(|(s, _)| s.translated()) {
                 crate::native_metal::compute_pipeline(pso.as_raw() as usize, &params, &samplers, &t.host.dxil);
             }
@@ -725,7 +725,7 @@ impl HostPipeline {
         // A pixel shader reading non-provoking vertex values takes
         // them from a geometry shader made for the vertex shader.
         let ps = stages.get(1).and_then(|(s, _)| s.translated());
-        let deltas = ps.is_some_and(|ps| winmac_shader::emit::needs_vertex_deltas(&ps.host.dxil));
+        let deltas = ps.is_some_and(|ps| silvex_shader::emit::needs_vertex_deltas(&ps.host.dxil));
         if mesh.is_some() && deltas {
             return refuse("non-provoking vertex values in a mesh pipeline", shaders);
         }
@@ -737,17 +737,17 @@ impl HostPipeline {
                 &state,
             );
             let ms = Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS, code(0));
-            // Diagnostics (WINMAC_MESH_SIZE_LOG=1): one mesh pipeline at a
+            // Diagnostics (SVX_MESH_SIZE_LOG=1): one mesh pipeline at a
             // time, its outputs logged before it is made, so a D3DMetal
             // "Total mesh size" line can be matched to its mesh shader.
             static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-            let _serial = crate::switch::on("WINMAC_MESH_SIZE_LOG").then(|| {
+            let _serial = crate::switch::on("SVX_MESH_SIZE_LOG").then(|| {
                 let guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
                 let elements = (|| {
                     // Register and column mask of each vertex output element.
                     let bytes = code_bytes(&code(0));
-                    let c = winmac_shader::Container::parse(&bytes).ok()?;
-                    let d = c.part(winmac_shader::FourCC::OSG1)?.data;
+                    let c = silvex_shader::Container::parse(&bytes).ok()?;
+                    let d = c.part(silvex_shader::FourCC::OSG1)?.data;
                     let word = |at: usize| Some(u32::from_le_bytes(d.get(at..at + 4)?.try_into().ok()?));
                     let (count, base) = (word(0)?, word(4)?);
                     (0..count as usize)
@@ -830,7 +830,7 @@ impl HostPipeline {
                 if host_topology(g) != D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE {
                     return refuse("non-provoking vertex values of points or lines", shaders);
                 }
-                match winmac_shader::emit::vertex_delta_gs(&vs.host.dxil, &ps.host.dxil) {
+                match silvex_shader::emit::vertex_delta_gs(&vs.host.dxil, &ps.host.dxil) {
                     Ok(gs) => gs,
                     Err(e) => {
                         tracing::warn!(error = %e, ?shaders, "no vertex value geometry shader");
@@ -838,7 +838,7 @@ impl HostPipeline {
                     }
                 }
             }
-            (RECTANGLES, Some(vs), _) => match winmac_shader::emit::rectangle_gs(&vs.host.dxil) {
+            (RECTANGLES, Some(vs), _) => match silvex_shader::emit::rectangle_gs(&vs.host.dxil) {
                 Ok(gs) => gs,
                 Err(e) => {
                     tracing::warn!(error = %e, ?shaders, "no rectangle geometry shader");

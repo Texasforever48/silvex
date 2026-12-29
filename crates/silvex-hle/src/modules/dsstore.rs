@@ -1,4 +1,4 @@
-//! Persistent on-disk DirectStorage decode store (`WINMAC_DSTORAGE_STORE=1`,
+//! Persistent on-disk DirectStorage decode store (`SVX_DSTORAGE_STORE=1`,
 //! off by default).
 //!
 //! Caches decoded BCPack (including zlib+BCPack) and plain-ZLIB file-backed
@@ -6,8 +6,8 @@
 //! repeat runs skip Rosetta 2 CPU decompression. Uses a 16-shard `RwLock`
 //! in-memory index, BLAKE3 keys, CRC32 payload verification, batched background
 //! writes (`WRITE_BATCH_MAX = 32` or `16 MiB`), and per-kind byte caps (default
-//! 4 GiB each, configurable via `WINMAC_DSTORAGE_STORE_BCPACK_MB` and
-//! `WINMAC_DSTORAGE_STORE_ZLIB_MB`).
+//! 4 GiB each, configurable via `SVX_DSTORAGE_STORE_BCPACK_MB` and
+//! `SVX_DSTORAGE_STORE_ZLIB_MB`).
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::collections::HashMap;
@@ -197,7 +197,7 @@ impl Store {
         let worker_shared = shared.clone();
         let initial_offset = data_writer.metadata()?.len();
         let _ = thread::Builder::new()
-            .name("winmac-dsstore".into())
+            .name("silvex-dsstore".into())
             .spawn(move || {
                 writer_loop(rx, worker_shared, data_writer, index_file, initial_offset);
             });
@@ -425,17 +425,17 @@ fn parse_cap(var: &str) -> u64 {
 }
 
 fn store_dir() -> Option<PathBuf> {
-    winmac_core::Config::load()
+    silvex_core::Config::load()
         .ok()?
         .cache_subdir("dstorage-store")
         .ok()
 }
 
-/// `WINMAC_DSTORAGE_STORE=1` (off by default): persistent on-disk decode store
+/// `SVX_DSTORAGE_STORE=1` (off by default): persistent on-disk decode store
 /// for BCPack and plain-ZLIB DirectStorage payloads.
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WINMAC_DSTORAGE_STORE").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var_os("SVX_DSTORAGE_STORE").is_some_and(|v| v == "1"))
 }
 
 pub(crate) fn global() -> Option<&'static Store> {
@@ -446,15 +446,15 @@ pub(crate) fn global() -> Option<&'static Store> {
     STORE
         .get_or_init(|| {
             let dir = store_dir()?;
-            let bcpack_cap = parse_cap("WINMAC_DSTORAGE_STORE_BCPACK_MB");
-            let zlib_cap = parse_cap("WINMAC_DSTORAGE_STORE_ZLIB_MB");
+            let bcpack_cap = parse_cap("SVX_DSTORAGE_STORE_BCPACK_MB");
+            let zlib_cap = parse_cap("SVX_DSTORAGE_STORE_ZLIB_MB");
             match Store::open(&dir, bcpack_cap, zlib_cap) {
                 Ok(store) => {
                     tracing::info!(
                         dir = %dir.display(),
                         bcpack_mb = bcpack_cap >> 20,
                         zlib_mb = zlib_cap >> 20,
-                        "WINMAC_DSTORAGE_STORE=1: persistent DirectStorage decode store enabled"
+                        "SVX_DSTORAGE_STORE=1: persistent DirectStorage decode store enabled"
                     );
                     Some(store)
                 }

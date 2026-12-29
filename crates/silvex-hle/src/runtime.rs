@@ -237,7 +237,7 @@ pub fn use_console_timers() {
         PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE,
         ProcessPowerThrottling, SetProcessInformation,
     };
-    // With `WINMAC_PROCESS_PRIORITY=1`, also opt out of the OS's efficiency
+    // With `SVX_PROCESS_PRIORITY=1`, also opt out of the OS's efficiency
     // mode (reduced clocks, slow cores when unfocused): a console has uniform
     // cores and no such mode.
     let ahead = process_priority_on();
@@ -262,11 +262,11 @@ pub fn use_console_timers() {
     }
 }
 
-/// `WINMAC_PROCESS_PRIORITY=1`: the process above normal priority and out of
+/// `SVX_PROCESS_PRIORITY=1`: the process above normal priority and out of
 /// the efficiency mode; unset or `0`, both as the host chooses.
 #[cfg(windows)]
 fn process_priority_on() -> bool {
-    std::env::var_os("WINMAC_PROCESS_PRIORITY").is_some_and(|v| v == "1")
+    std::env::var_os("SVX_PROCESS_PRIORITY").is_some_and(|v| v == "1")
 }
 
 /// Raises the process priority class above normal so low-priority title
@@ -280,7 +280,7 @@ fn ahead_of_other_programs() {
     let set = unsafe { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) } != 0;
     tracing::info!(
         set,
-        "process runs above normal priority (WINMAC_PROCESS_PRIORITY=1)"
+        "process runs above normal priority (SVX_PROCESS_PRIORITY=1)"
     );
 }
 

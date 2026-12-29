@@ -1,5 +1,5 @@
 //! Title memory shaders reach only through pointers gets copies
-//! (`WINMAC_POINTER_PAGES=1`, off by default,
+//! (`SVX_POINTER_PAGES=1`, off by default,
 //! section 7).
 //!
 //! The page table names the host copies that draws and dispatches made
@@ -27,7 +27,7 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// `WINMAC_POINTER_PAGES=1` (or `2`, [`null_page_free`]): missed pages
+/// `SVX_POINTER_PAGES=1` (or `2`, [`null_page_free`]): missed pages
 /// get copies. Unset or anything else: off.
 pub(crate) fn on() -> bool {
     #[cfg(test)]
@@ -39,17 +39,17 @@ pub(crate) fn on() -> bool {
         let on = matches!(level(), 1..=3);
         if on {
             tracing::info!(
-                "WINMAC_POINTER_PAGES=1: title memory shaders reach by address with no copy gets one from the next submission on"
+                "SVX_POINTER_PAGES=1: title memory shaders reach by address with no copy gets one from the next submission on"
             );
         }
         on
     })
 }
 
-/// `WINMAC_POINTER_PAGES`'s value: 0 (off), 1 or 2.
+/// `SVX_POINTER_PAGES`'s value: 0 (off), 1 or 2.
 fn level() -> u8 {
     static LEVEL: OnceLock<u8> = OnceLock::new();
-    *LEVEL.get_or_init(|| match std::env::var("WINMAC_POINTER_PAGES").as_deref().map(str::trim) {
+    *LEVEL.get_or_init(|| match std::env::var("SVX_POINTER_PAGES").as_deref().map(str::trim) {
         Ok("1") => 1,
         Ok("2") => 2,
         Ok("3") => 3,
@@ -57,7 +57,7 @@ fn level() -> u8 {
     })
 }
 
-/// `WINMAC_POINTER_PAGES=2`: also, a read of the null page (an address
+/// `SVX_POINTER_PAGES=2`: also, a read of the null page (an address
 /// below 64 KiB, which no copy can hold) is no miss: the list's writes are
 /// not withheld for it.
 ///
@@ -71,7 +71,7 @@ fn level() -> u8 {
 /// lanes of empty slots, which read zeros there too). Its writes are still
 /// dropped.
 ///
-/// `WINMAC_NULL_PAGE=1` (unset or `0`: off) turns on this alone, without
+/// `SVX_NULL_PAGE=1` (unset or `0`: off) turns on this alone, without
 /// the copies of `=1`. The frame line then counts the reads let pass ([`note_null_read`]) and the
 /// MB of views that went back into title memory only because of it
 /// ([`note_spared`]).
@@ -82,10 +82,10 @@ pub(crate) fn null_page_free() -> bool {
     }
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let alone = crate::switch::on("WINMAC_NULL_PAGE");
+        let alone = crate::switch::on("SVX_NULL_PAGE");
         let on = level() >= 2 || alone;
         if on {
-            let by = if alone { "WINMAC_NULL_PAGE=1" } else { "WINMAC_POINTER_PAGES=2" };
+            let by = if alone { "SVX_NULL_PAGE=1" } else { "SVX_POINTER_PAGES=2" };
             tracing::info!("{by}: reads of the null page are no miss (the list's writes are not withheld for them)");
         }
         on
@@ -133,7 +133,7 @@ pub(crate) fn take_null() -> (u64, u64) {
     (NULL_READS.swap(0, Ordering::Relaxed), SPARED_BYTES.swap(0, Ordering::Relaxed))
 }
 
-/// `WINMAC_POINTER_PAGES=3` (includes 2): also, a read of memory no one
+/// `SVX_POINTER_PAGES=3` (includes 2): also, a read of memory no one
 /// allocated (`MEM_FREE` in the host's memory map: a page, or a whole
 /// 256 MiB region with no block) is no miss.
 ///
@@ -154,7 +154,7 @@ pub(crate) fn unallocated_free() -> bool {
     *ON.get_or_init(|| {
         let on = level() == 3;
         if on {
-            tracing::info!("WINMAC_POINTER_PAGES=3: reads of memory no one allocated are no miss (the list's writes are not withheld for them)");
+            tracing::info!("SVX_POINTER_PAGES=3: reads of memory no one allocated are no miss (the list's writes are not withheld for them)");
         }
         on
     })
@@ -295,7 +295,7 @@ static HELD: std::sync::Mutex<(std::collections::BTreeSet<(u64, u64)>, u64)> =
 /// ([`budget`]), since the last [`take_over`].
 static OVER: AtomicU64 = AtomicU64::new(0);
 
-/// `WINMAC_POINTER_PAGES_MB`: how many MB of copies pointer misses may
+/// `SVX_POINTER_PAGES_MB`: how many MB of copies pointer misses may
 /// make in all (default 4,096); past it a miss gets no copy and reads 0, as
 /// without the switch.
 ///
@@ -310,7 +310,7 @@ static OVER: AtomicU64 = AtomicU64::new(0);
 fn budget() -> u64 {
     static MB: OnceLock<u64> = OnceLock::new();
     *MB.get_or_init(|| {
-        std::env::var("WINMAC_POINTER_PAGES_MB")
+        std::env::var("SVX_POINTER_PAGES_MB")
             .ok()
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or(4096)
@@ -365,7 +365,7 @@ pub(crate) fn learn(missed: &[Missed]) {
         // against the budget. The window or buffer a new copy would take is
         // known only once made: a copy past the budget is made, and stays
         // (views may take it), but nothing more is made after it.
-        // mac: a view of a piece of a reservation (`WINMAC_ALIAS_PHYSICAL=gpu`)
+        // mac: a view of a piece of a reservation (`SVX_ALIAS_PHYSICAL=gpu`)
         // copies nothing, and is no part of the budget.
         let view = made.is_some_and(|at| crate::alias_physical::piece_at(at as usize).is_some());
         if made.is_some() && !view {
@@ -389,7 +389,7 @@ pub(crate) fn learn(missed: &[Missed]) {
                     tracing::warn!(
                         held_mb = held.1 >> 20,
                         budget_mb = budget() >> 20,
-                        "WINMAC_POINTER_PAGES: the copies pointer misses made fill the budget (WINMAC_POINTER_PAGES_MB); later misses get none"
+                        "SVX_POINTER_PAGES: the copies pointer misses made fill the budget (SVX_POINTER_PAGES_MB); later misses get none"
                     );
                 }
             }
@@ -431,7 +431,7 @@ fn describe_once(missed: Missed) {
         page = matches!(missed, Missed::Page(_)),
         ?here,
         ?first,
-        "title memory reached by a pointer has no committed memory to copy (WINMAC_POINTER_PAGES)"
+        "title memory reached by a pointer has no committed memory to copy (SVX_POINTER_PAGES)"
     );
 }
 

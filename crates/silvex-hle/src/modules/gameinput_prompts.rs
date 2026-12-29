@@ -2,7 +2,7 @@
 //! The UI callback reads one atomic. It never polls a controller or takes a hub lock.
 use super::{KeyState, PADS, PadState};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use winmac_game::prompts::{self, Style};
+use silvex_game::prompts::{self, Style};
 
 static AUTO: AtomicBool = AtomicBool::new(false);
 static LAST: AtomicU8 = AtomicU8::new(0);
@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn prompts_follow_the_enabled_keyboard_and_mouse_bindings() {
-        use winmac_core::pad::PadControl::*;
+        use silvex_core::pad::PadControl::*;
         let bindings = super::super::bind::Bindings::parse(include_str!("controls-defaults.txt"));
         let pc_keys = |control, mouse| {
             super::super::prompt_keys(&bindings, false, mouse).into_iter().find(|p| p.0 == control).unwrap().1

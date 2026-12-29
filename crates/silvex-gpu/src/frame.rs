@@ -48,7 +48,7 @@ pub(crate) fn timing_tests() -> std::sync::MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A frame-rate limit the player chose (F10's `frame_rate`, `WINMAC_FRAME_RATE`): the layer writes it into the
+/// A frame-rate limit the player chose (F10's `frame_rate`, `SVX_FRAME_RATE`): the layer writes it into the
 /// title's own frame-rate setting, from which the title makes both the interval it asks for and the least step
 /// of its game clock, so the world keeps its speed at any limit. The clock takes the limit at once, and for
 /// [`CAP_WINDOW`] frames after a change it ignores what the title asks (it reads its old value just before it
@@ -111,7 +111,7 @@ fn restart(clock: &mut Option<Clock>, interval: Duration) {
     *clock = Some(Clock { start: Instant::now(), interval, first });
 }
 
-/// `WINMAC_FRAME_HZ=<n>` gives the frame clock
+/// `SVX_FRAME_HZ=<n>` gives the frame clock
 /// `n` ticks a second whatever interval the title asks for, in every build
 /// (it was the diagnostics build's alone). Unset, the title's interval.
 fn test_interval(requested: Duration, hz: Option<&str>) -> Duration {
@@ -136,7 +136,7 @@ pub(crate) extern "system" fn set_interval(
         us => Duration::from_micros(u64::from(us)),
     };
     let capped = capped_interval(*cap(), requested, current());
-    let interval = test_interval(capped, std::env::var("WINMAC_FRAME_HZ").ok().as_deref());
+    let interval = test_interval(capped, std::env::var("SVX_FRAME_HZ").ok().as_deref());
     if interval != requested {
         tracing::info!(?interval, ?requested, "frame interval override");
     } else {

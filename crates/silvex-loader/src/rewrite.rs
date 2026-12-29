@@ -47,10 +47,10 @@ struct Site {
 /// Sites by address; `None` for one left to trap.
 static SITES: Mutex<BTreeMap<usize, Option<Site>>> = Mutex::new(BTreeMap::new());
 
-/// `WINMAC_REWRITE_TRAPS=1`: off here until it is measured in the title; on in this crate's tests.
+/// `SVX_REWRITE_TRAPS=1`: off here until it is measured in the title; on in this crate's tests.
 fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("WINMAC_REWRITE_TRAPS").map_or(cfg!(test), |v| v != "0"))
+    *ON.get_or_init(|| std::env::var("SVX_REWRITE_TRAPS").map_or(cfg!(test), |v| v != "0"))
 }
 
 /// Gives a thread that trapped at a rewritten site, on its old bytes or the

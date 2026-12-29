@@ -1,6 +1,6 @@
-//! mac: native HDR10 output (`WINMAC_HDR=1`, native Metal only, off by default).
+//! mac: native HDR10 output (`SVX_HDR=1`, native Metal only, off by default).
 //!
-//! With `WINMAC_HDR=1` and a screen that has extended dynamic range (EDR)
+//! With `SVX_HDR=1` and a screen that has extended dynamic range (EDR)
 //! headroom, `XDisplayTryEnableHdrMode` answers enabled with the screen's
 //! luminance (`[least, most, most over the whole screen]` in nits). The title
 //! then renders its scene plane in HDR10 (`DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020`,
@@ -37,13 +37,13 @@ fn decided() -> Option<Hdr> {
             return None;
         }
         if !crate::metal::on() {
-            tracing::warn!("WINMAC_HDR: HDR10 output needs the native Metal backend (WINMAC_GPU=metal); staying SDR");
+            tracing::warn!("SVX_HDR: HDR10 output needs the native Metal backend (SVX_GPU=metal); staying SDR");
             return None;
         }
         // The bridge decides by the same choice, so it has the menu's first.
         crate::metal::hdr_tell();
         let Some(d) = crate::metal::hdr_display() else {
-            tracing::warn!("WINMAC_HDR: no Metal backend to ask the screen; staying SDR");
+            tracing::warn!("SVX_HDR: no Metal backend to ask the screen; staying SDR");
             return None;
         };
         if d.on == 0 {
@@ -51,11 +51,11 @@ fn decided() -> Option<Hdr> {
             tracing::warn!(
                 headroom_now = d.headroom_now,
                 headroom_most = d.headroom_most,
-                "WINMAC_HDR: no screen has extended dynamic range headroom over SDR white (more than 1.0); staying SDR"
+                "SVX_HDR: no screen has extended dynamic range headroom over SDR white (more than 1.0); staying SDR"
             );
             return None;
         }
-        let asked = std::env::var("WINMAC_HDR_MAX_NITS").ok();
+        let asked = std::env::var("SVX_HDR_MAX_NITS").ok();
         let nits = luminance(d.max_nits as f32, asked.as_deref());
         tracing::info!(
             headroom_now = d.headroom_now,
@@ -64,7 +64,7 @@ fn decided() -> Option<Hdr> {
             min_nits = nits[0],
             max_nits = nits[1],
             paper_white = d.paper_white,
-            "WINMAC_HDR: HDR10 output on (BT.2020 PQ layer); the title is told these nits"
+            "SVX_HDR: HDR10 output on (BT.2020 PQ layer); the title is told these nits"
         );
         Some(Hdr { nits, paper_white: d.paper_white as f32 })
     })
@@ -85,10 +85,10 @@ pub fn display_info() -> Option<[f32; 3]> {
 /// HDR10 output as the settings menu asks for it: 0 not at all, 1 off, 2 on.
 static OUTPUT: AtomicU32 = AtomicU32::new(0);
 
-/// Whether HDR10 output is asked for: by the settings menu, else by `WINMAC_HDR`.
+/// Whether HDR10 output is asked for: by the settings menu, else by `SVX_HDR`.
 pub fn wanted() -> bool {
     match OUTPUT.load(Ordering::Acquire) {
-        0 => crate::switch::on("WINMAC_HDR"),
+        0 => crate::switch::on("SVX_HDR"),
         v => v == 2,
     }
 }
@@ -97,7 +97,7 @@ pub fn wanted() -> bool {
 static SWITCHES: AtomicBool = AtomicBool::new(false);
 
 /// Said once the title is hooked so that it draws SDR when HDR is turned off, and HDR10 when it is turned on again
-/// (`winmac_hle::settings::hdr_held_off`). Without it the bridge holds the HDR10 picture to what SDR has.
+/// (`silvex_hle::settings::hdr_held_off`). Without it the bridge holds the HDR10 picture to what SDR has.
 pub fn title_switches() {
     SWITCHES.store(true, Ordering::Release);
 }
@@ -127,20 +127,20 @@ pub fn standing() -> Standing {
 #[cfg(windows)]
 static REFUSED: AtomicBool = AtomicBool::new(false);
 
-/// The paper white the title's own curve runs at now, in nits (`winmac_hle::settings` reads it from the title): what the HUD's
-/// and the picture's brightness count from. `WINMAC_HDR_TITLE_WHITE` wins.
+/// The paper white the title's own curve runs at now, in nits (`silvex_hle::settings` reads it from the title): what the HUD's
+/// and the picture's brightness count from. `SVX_HDR_TITLE_WHITE` wins.
 pub fn title_white(nits: i32) {
     static LAST: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
     if (100..=1000).contains(&nits)
         && LAST.swap(nits, Ordering::AcqRel) != nits
-        && std::env::var_os("WINMAC_HDR_TITLE_WHITE").is_none()
+        && std::env::var_os("SVX_HDR_TITLE_WHITE").is_none()
     {
         ask(Tune::TitleWhite, Some(f64::from(nits)));
-        tracing::info!(nits, "WINMAC_HDR: the paper white the title draws HDR at");
+        tracing::info!(nits, "SVX_HDR: the paper white the title draws HDR at");
     }
 }
 
-/// Diffuse white of SDR pictures on the HDR10 layer, in nits (`WINMAC_HDR_PAPER_WHITE`,
+/// Diffuse white of SDR pictures on the HDR10 layer, in nits (`SVX_HDR_PAPER_WHITE`,
 /// 80 to 500, 203 unless set); `None` for SDR. The photo mode's PNG maps PQ back with it.
 pub fn paper_white() -> Option<f32> {
     #[cfg(windows)]
@@ -186,18 +186,18 @@ impl Tune {
     /// The environment variable that says it where the settings menu does not.
     pub const fn environment(self) -> &'static str {
         match self {
-            Tune::Cap => "WINMAC_HDR_CAP",
-            Tune::ToneMap => "WINMAC_HDR_TONE_MAP",
-            Tune::Hud => "WINMAC_HDR_HUD",
-            Tune::TitleWhite => "WINMAC_HDR_TITLE_WHITE",
-            Tune::Peak => "WINMAC_HDR_PEAK",
-            Tune::PaperWhite => "WINMAC_HDR_SCENE_WHITE",
-            Tune::Black => "WINMAC_HDR_BLACK",
-            Tune::Saturation => "WINMAC_HDR_SATURATION",
-            Tune::Preset => "WINMAC_HDR_PRESET",
-            Tune::Split => "WINMAC_HDR_SPLIT",
-            Tune::Shadows => "WINMAC_HDR_SHADOWS",
-            Tune::Output => "WINMAC_HDR",
+            Tune::Cap => "SVX_HDR_CAP",
+            Tune::ToneMap => "SVX_HDR_TONE_MAP",
+            Tune::Hud => "SVX_HDR_HUD",
+            Tune::TitleWhite => "SVX_HDR_TITLE_WHITE",
+            Tune::Peak => "SVX_HDR_PEAK",
+            Tune::PaperWhite => "SVX_HDR_SCENE_WHITE",
+            Tune::Black => "SVX_HDR_BLACK",
+            Tune::Saturation => "SVX_HDR_SATURATION",
+            Tune::Preset => "SVX_HDR_PRESET",
+            Tune::Split => "SVX_HDR_SPLIT",
+            Tune::Shadows => "SVX_HDR_SHADOWS",
+            Tune::Output => "SVX_HDR",
         }
     }
 }
@@ -245,7 +245,7 @@ pub(crate) fn take() -> Vec<(u64, u32)> {
 }
 
 /// macOS reports no separate full-screen ceiling, so the title is given the
-/// peak for both most and most over the whole screen. `WINMAC_HDR_MAX_NITS`
+/// peak for both most and most over the whole screen. `SVX_HDR_MAX_NITS`
 /// replaces the peak, held to 200 to 10000 nits (what HDR10 can carry).
 #[cfg(any(windows, test))]
 fn luminance(display: f32, asked: Option<&str>) -> [f32; 3] {

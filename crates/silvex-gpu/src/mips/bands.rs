@@ -5,7 +5,7 @@
 use std::sync::{Mutex, OnceLock};
 
 use rayon::{ThreadPool, ThreadPoolBuilder};
-use winmac_formats::texture::{Error, Layout};
+use silvex_formats::texture::{Error, Layout};
 
 const MIN_BYTES: usize = 2 << 20;
 static POOL: OnceLock<Option<ThreadPool>> = OnceLock::new();
@@ -13,7 +13,7 @@ static BUSY: Mutex<()> = Mutex::new(());
 
 pub(super) fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_MIP_BANDS"))
+    *ON.get_or_init(|| crate::switch::on("SVX_MIP_BANDS"))
 }
 
 /// Only the tight, single-image staging slices of rows_of. None means
@@ -42,7 +42,7 @@ pub(super) fn try_detile(
         .get_or_init(|| {
             ThreadPoolBuilder::new()
                 .num_threads(3)
-                .thread_name(|i| format!("winmac mip {i}"))
+                .thread_name(|i| format!("silvex mip {i}"))
                 .build()
                 .map_err(|e| tracing::warn!(%e, "mip helpers unavailable, detiling inline"))
                 .ok()
@@ -75,7 +75,7 @@ pub(super) fn try_detile(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winmac_formats::texture::{Desc, Dimension, Swizzle};
+    use silvex_formats::texture::{Desc, Dimension, Swizzle};
 
     fn layout(width: u32, height: u32, depth: u32, block: u32) -> Layout {
         Layout::new(&Desc {

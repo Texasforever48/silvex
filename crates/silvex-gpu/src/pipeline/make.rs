@@ -43,14 +43,14 @@ pub(crate) struct Pending {
     /// Queued by [`early`] and not since asked for: on Metal it is made only
     /// if the bridge's IR cache holds its programs.
     early: AtomicBool,
-    /// The first title frame a use waited for it (`WINMAC_LIVE_BUDGET`); `u64::MAX` before.
+    /// The first title frame a use waited for it (`SVX_LIVE_BUDGET`); `u64::MAX` before.
     first_wait_frame: AtomicU64,
     made: OnceLock<Option<HostPipeline>>,
-    /// The Metal pipeline (`WINMAC_GPU=metal`), made where `made` is.
+    /// The Metal pipeline (`SVX_GPU=metal`), made where `made` is.
     metal: OnceLock<Option<super::metal::MetalPipeline>>,
     /// A pass over the screen (see [`screen`]).
     screen: bool,
-    /// Its shader named by `WINMAC_SKIP_PIPELINES`, if one is: it has no
+    /// Its shader named by `SVX_SKIP_PIPELINES`, if one is: it has no
     /// host pipeline and is never queued.
     #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
     pub(super) skipped_shader: Option<String>,
@@ -220,7 +220,7 @@ pub(crate) fn log_built(key: &str) {
     }
 }
 
-/// `WINMAC_PIPELINE_LOG=<file>` (diagnostics): a line per title pipeline
+/// `SVX_PIPELINE_LOG=<file>` (diagnostics): a line per title pipeline
 /// key created (`created`, its shaders, its state as described) and first
 /// drawn or dispatched with (`used`), and its host pipeline's library name
 /// once made or loaded (`built`, also from the pre-build), to compare what
@@ -231,7 +231,7 @@ fn log(what: &str, key: &str, rest: impl FnOnce() -> String) {
     use std::io::Write;
     static LOG: Mutex<Option<(std::fs::File, HashSet<String>)>> = Mutex::new(None);
     static PATH: OnceLock<Option<std::ffi::OsString>> = OnceLock::new();
-    let Some(path) = PATH.get_or_init(|| std::env::var_os("WINMAC_PIPELINE_LOG")) else {
+    let Some(path) = PATH.get_or_init(|| std::env::var_os("SVX_PIPELINE_LOG")) else {
         return;
     };
     let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
@@ -250,12 +250,12 @@ static DONE: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
 /// Waiting allowed per title frame, over all threads.
 const BUDGET: Duration = Duration::from_millis(500);
 
-/// `WINMAC_LIVE_BUDGET=1`: once the title is past its first 300 frames, a
+/// `SVX_LIVE_BUDGET=1`: once the title is past its first 300 frames, a
 /// use waits for a pipeline that is still being made by these budgets instead of [`BUDGET`]'s half second, and
 /// is skipped for that frame past them (the frame line's `skipped`). A pipeline's first waited frame, with at
 /// most [`BURST_QUEUE`] pipelines queued, waits longer, so one new pipeline or a few are there within the frame;
 /// a burst of them, or a slow one's later frames, wait only the short time, and the workers make them behind the
-/// frames. `WINMAC_GRAPHICS_BUDGET_MS` and `WINMAC_COMPUTE_BUDGET_MS` give the time outright (and turn this on).
+/// frames. `SVX_GRAPHICS_BUDGET_MS` and `SVX_COMPUTE_BUDGET_MS` give the time outright (and turn this on).
 const GRAPHICS_QUIET_MS: u64 = 80;
 const COMPUTE_QUIET_MS: u64 = 100;
 const GRAPHICS_BURST_MS: u64 = 12;
@@ -264,19 +264,19 @@ const BURST_QUEUE: u64 = 8;
 
 fn live_budget_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| crate::switch::on("WINMAC_LIVE_BUDGET"))
+    *ON.get_or_init(|| crate::switch::on("SVX_LIVE_BUDGET"))
 }
 
-/// `WINMAC_GRAPHICS_BUDGET_MS`: the wait for a graphics pipeline past the first 300 frames.
+/// `SVX_GRAPHICS_BUDGET_MS`: the wait for a graphics pipeline past the first 300 frames.
 fn graphics_budget_override() -> Option<u64> {
     static MS: OnceLock<Option<u64>> = OnceLock::new();
-    *MS.get_or_init(|| std::env::var("WINMAC_GRAPHICS_BUDGET_MS").ok().and_then(|s| s.trim().parse::<u64>().ok()))
+    *MS.get_or_init(|| std::env::var("SVX_GRAPHICS_BUDGET_MS").ok().and_then(|s| s.trim().parse::<u64>().ok()))
 }
 
-/// `WINMAC_COMPUTE_BUDGET_MS`: the same for a compute pipeline.
+/// `SVX_COMPUTE_BUDGET_MS`: the same for a compute pipeline.
 fn compute_budget_override() -> Option<u64> {
     static MS: OnceLock<Option<u64>> = OnceLock::new();
-    *MS.get_or_init(|| std::env::var("WINMAC_COMPUTE_BUDGET_MS").ok().and_then(|s| s.trim().parse::<u64>().ok()))
+    *MS.get_or_init(|| std::env::var("SVX_COMPUTE_BUDGET_MS").ok().and_then(|s| s.trim().parse::<u64>().ok()))
 }
 
 /// A frame's wait budget for a pipeline that is no screen pass.
@@ -360,7 +360,7 @@ fn compute_wait(p: &Pending) -> Option<Duration> {
         return None;
     }
     let ms = *MS.get_or_init(|| {
-        std::env::var("WINMAC_COMPUTE_WAIT_MS")
+        std::env::var("SVX_COMPUTE_WAIT_MS")
             .ok()
             .and_then(|value| value.trim().parse().ok())
             .unwrap_or(100)
@@ -386,7 +386,7 @@ fn wait_compute(waits: &Mutex<(u64, Duration)>, p: &Pending, frame: u64, allowan
     }
 }
 
-/// The Metal pipeline (`WINMAC_GPU=metal`), queued on first use and waited for
+/// The Metal pipeline (`SVX_GPU=metal`), queued on first use and waited for
 /// within the per-frame budget just like [`ready`].
 pub(crate) fn ready_metal(p: &Arc<Pending>) -> Option<&super::metal::MetalPipeline> {
     let _ = ready(p);
@@ -443,10 +443,10 @@ pub(crate) fn early(p: &Arc<Pending>) {
 }
 
 /// Whether a worker makes `p` from the bridge's IR cache only: an early
-/// start no draw has asked for yet. `WINMAC_EARLY_CACHED=0`: never.
+/// start no draw has asked for yet. `SVX_EARLY_CACHED=0`: never.
 fn cached_only(p: &Pending) -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    let on = *ON.get_or_init(|| std::env::var("WINMAC_EARLY_CACHED").as_deref() != Ok("0"));
+    let on = *ON.get_or_init(|| std::env::var("SVX_EARLY_CACHED").as_deref() != Ok("0"));
     p.early.swap(false, Ordering::Relaxed) && !p.now.load(Ordering::Relaxed) && on
 }
 
@@ -561,7 +561,7 @@ fn queue(p: Arc<Pending>, now: bool) {
             let max_workers = if crate::metal::on() { 12 } else { 8 };
             std::thread::available_parallelism().map_or(2, |n| (n.get() * 2 / 3).clamp(2, max_workers))
         };
-        let name = if p.screen { "winmac-pipelines-screen" } else { "winmac-pipelines" };
+        let name = if p.screen { "silvex-pipelines-screen" } else { "silvex-pipelines" };
         (0..n)
             .filter(|i| {
                 let spawned = std::thread::Builder::new()
@@ -675,7 +675,7 @@ fn drained() {
 mod tests {
     use super::*;
 
-    /// `WINMAC_LIVE_BUDGET`: off, half a second always; on, the first 300 frames keep it,
+    /// `SVX_LIVE_BUDGET`: off, half a second always; on, the first 300 frames keep it,
     /// a quiet first use waits longer than a burst or a slow pipeline's later frames, and an override is taken as given.
     #[test]
     fn adaptive_live_budget_waits_longer_on_quiet_first_use_and_drops_on_bursts_or_repeats() {

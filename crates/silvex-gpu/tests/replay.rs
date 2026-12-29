@@ -1,5 +1,5 @@
 //! The frame recorder and replayer on this machine's own GPU (skipped
-//! without one): a made-up frame (`winmac_gpu::replay::testing`) runs
+//! without one): a made-up frame (`silvex_gpu::replay::testing`) runs
 //! through the host layer with the recorder on, as a title's frames do, one
 //! frame of it is captured, and the capture is run again without the host
 //! layer, in every way a replay can be sent. Every run must leave the
@@ -8,9 +8,9 @@
 //! One process, one device, one recorder: everything in one test.
 #![cfg(windows)]
 
-use winmac_gpu::replay::play::{self, Detail, Options, Player, Waits};
-use winmac_gpu::replay::record;
-use winmac_gpu::replay::testing::{self, RESULTS, SIZE, TARGET};
+use silvex_gpu::replay::play::{self, Detail, Options, Player, Waits};
+use silvex_gpu::replay::record;
+use silvex_gpu::replay::testing::{self, RESULTS, SIZE, TARGET};
 
 #[test]
 fn a_frame_recorded_through_the_host_layer_is_replayed() {
@@ -19,8 +19,8 @@ fn a_frame_recorded_through_the_host_layer_is_replayed() {
     // device is made; five frames after the world's first.
     // SAFETY: no other thread of this process reads the environment yet.
     unsafe {
-        std::env::set_var("WINMAC_RECORD", dir.path());
-        std::env::set_var("WINMAC_RECORD_AT", "w5");
+        std::env::set_var("SVX_RECORD", dir.path());
+        std::env::set_var("SVX_RECORD_AT", "w5");
     }
     let Some(made) = testing::run(14, 4) else {
         eprintln!("skipped: no host GPU");

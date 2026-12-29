@@ -1,8 +1,8 @@
-//! Texture refreshes and the eviction pass made cheaper (`WINMAC_NMT_TEX`, off by
+//! Texture refreshes and the eviction pass made cheaper (`SVX_NMT_TEX`, off by
 //! default), and a line beside the `serial path`
 //! one that splits their time.
 //!
-//! `WINMAC_NMT_TEX`, a comma list of these words (any of them counts too):
+//! `SVX_NMT_TEX`, a comma list of these words (any of them counts too):
 //!
 //! - unset, `0` or `off`: as before, no line.
 //! - `count`: as before, and the line every five seconds: the texture
@@ -18,9 +18,9 @@
 //!   subresource; past that, hashed as before.
 //! - `micro`: whole
 //!   256-byte micro tiles are detiled one at a time
-//!   (`winmac_formats::texture::set_microtiles`).
+//!   (`silvex_formats::texture::set_microtiles`).
 //! - `evict` (a sweep once a second): the eviction pass gives up textures and copies at most
-//!   every [`evict_ms`] (`WINMAC_NMT_EVICT_MS`, default 1000), and every
+//!   every [`evict_ms`] (`SVX_NMT_EVICT_MS`, default 1000), and every
 //!   frame while the last full pass found the card or the computer short of
 //!   memory. The use stamps it takes from the heaps' read marks are still
 //!   taken every frame (the upload list brings up only textures read
@@ -43,7 +43,7 @@ const MICRO: u8 = 4;
 const EVICT: u8 = 8;
 const ALL: u8 = COUNT | COMPARE | MICRO | EVICT;
 
-/// `WINMAC_NMT_TEX`'s rule: the parts it switches on. Words it does not
+/// `SVX_NMT_TEX`'s rule: the parts it switches on. Words it does not
 /// know are left out.
 fn rule(value: Option<&str>) -> u8 {
     let mut mode = 0;
@@ -82,14 +82,14 @@ fn mode() -> u8 {
     }
     static MODE: OnceLock<u8> = OnceLock::new();
     *MODE.get_or_init(|| {
-        let mode = rule(std::env::var("WINMAC_NMT_TEX").ok().as_deref());
+        let mode = rule(std::env::var("SVX_NMT_TEX").ok().as_deref());
         #[cfg(windows)]
-        winmac_formats::texture::set_microtiles(mode & MICRO != 0);
+        silvex_formats::texture::set_microtiles(mode & MICRO != 0);
         if mode != 0 {
             tracing::info!(
                 mode = %name(mode),
                 evict_ms = (mode & EVICT != 0).then(evict_ms),
-                "WINMAC_NMT_TEX: textures refreshed and the eviction pass paced (count: counted \
+                "SVX_NMT_TEX: textures refreshed and the eviction pass paced (count: counted \
                  only; compare: kept bytes compared instead of hashes; micro: whole micro tiles detiled; evict: \
                  textures and copies given up at most every evict_ms, use stamps every frame)"
             );
@@ -120,10 +120,10 @@ pub(crate) fn evict() -> bool {
 }
 
 /// The longest the paced pass waits between two full passes, in ms
-/// (`WINMAC_NMT_EVICT_MS`, 0 to 60,000; 1,000 by default).
+/// (`SVX_NMT_EVICT_MS`, 0 to 60,000; 1,000 by default).
 pub(crate) fn evict_ms() -> u64 {
     static MS: OnceLock<u64> = OnceLock::new();
-    *MS.get_or_init(|| evict_ms_from(std::env::var("WINMAC_NMT_EVICT_MS").ok().as_deref()))
+    *MS.get_or_init(|| evict_ms_from(std::env::var("SVX_NMT_EVICT_MS").ok().as_deref()))
 }
 
 fn evict_ms_from(value: Option<&str>) -> u64 {
@@ -287,7 +287,7 @@ pub(crate) fn changed(kept: &mut Option<Kept>, trusted: bool, bytes: &[u8]) -> O
 fn micro_detiles() -> u64 {
     #[cfg(windows)]
     {
-        winmac_formats::texture::take_microtile_count()
+        silvex_formats::texture::take_microtile_count()
     }
     #[cfg(not(windows))]
     {
@@ -305,7 +305,7 @@ fn line(mode: u8, texture_ms: f64, texture_mb: f64, n: &[u64; N], kept: usize, m
     let ms = |c: C| f(c) / 1e6;
     let mb = |c: C| f(c) / 1e6;
     let mut out = format!(
-        "textures (WINMAC_NMT_TEX={}): refreshes {texture_ms:.1} ms of thread time for {texture_mb:.1} MB read a \
+        "textures (SVX_NMT_TEX={}): refreshes {texture_ms:.1} ms of thread time for {texture_mb:.1} MB read a \
          frame ({:.2} ms/MB; one measurement: 14 ms for 92 MB); of it, by the clock on the threads that refresh: read \
          {:.1} ms ({:.1} MB), hashed {:.1} ms ({:.1} MB), compared with kept bytes {:.1} ms ({:.1} MB: {:.0} equal, \
          {:.0} changed, {:.0} without room, hashed), untracked read and compared {:.1} ms ({:.1} MB), detiled {:.1} ms \
@@ -465,7 +465,7 @@ pub(crate) mod tests {
         n[C::EvictFull as usize] = 1;
         n[C::EvictStamped as usize] = 4;
         let l = line(COUNT | COMPARE, 52.0, 54.0, &n, 3_000_000, 10, 5.0);
-        assert!(l.starts_with("textures (WINMAC_NMT_TEX=compare): refreshes 52.0 ms of thread time for 54.0 MB"), "{l}");
+        assert!(l.starts_with("textures (SVX_NMT_TEX=compare): refreshes 52.0 ms of thread time for 54.0 MB"), "{l}");
         assert!(l.contains("read 10.0 ms (50.0 MB), hashed 20.0 ms"), "{l}");
         assert!(l.contains("5 equal"), "{l}");
         assert!(l.contains("2 subresources by whole micro tiles"), "{l}");

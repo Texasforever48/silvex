@@ -240,7 +240,7 @@ extern "system" fn node_count(_: This) -> u32 {
 /// they return `E_NOTIMPL`, the title takes the error branch, and the path that
 /// would register its subsystem (the one the assert checks) never runs.
 ///
-/// By default this is unchanged (`E_NOTIMPL`). With `WINMAC_STUB_DEVICE_QUERY`
+/// By default this is unchanged (`E_NOTIMPL`). With `SVX_STUB_DEVICE_QUERY`
 /// set, in a diagnostics build, it answers `S_OK` with a null `out` so the
 /// title takes the success branch: the assert then no longer fires, which
 /// confirms these slots gate it. (Init still stops later,
@@ -261,7 +261,7 @@ extern "system" fn query_feature_x(
     out: *mut usize,
 ) -> HRESULT {
     #[cfg(feature = "diagnostics")]
-    if *STUB_DEVICE_QUERY.get_or_init(|| std::env::var_os("WINMAC_STUB_DEVICE_QUERY").is_some()) {
+    if *STUB_DEVICE_QUERY.get_or_init(|| std::env::var_os("SVX_STUB_DEVICE_QUERY").is_some()) {
         if !out.is_null() {
             // SAFETY: the title passes a writable out pointer.
             unsafe { *out = 0 };
@@ -272,7 +272,7 @@ extern "system" fn query_feature_x(
     E_NOTIMPL
 }
 
-/// mac: [`query_feature_x`] by slot, counted (`WINMAC_SYNC_CENSUS`).
+/// mac: [`query_feature_x`] by slot, counted (`SVX_SYNC_CENSUS`).
 extern "system" fn derived_pipeline_x(this: This, a: usize, iid: *const Iid, out: *mut usize) -> HRESULT {
     crate::sync_census::note(crate::sync_census::Site::DeviceQuery, 0x1b8, 0, 0, 0);
     query_feature_x(this, a, iid, out)
@@ -290,7 +290,7 @@ extern "system" fn deserialize_compute_x(this: This, a: usize, iid: *const Iid, 
     query_feature_x(this, a, iid, out)
 }
 
-/// Whether `WINMAC_STUB_DEVICE_QUERY` is set (read once).
+/// Whether `SVX_STUB_DEVICE_QUERY` is set (read once).
 #[cfg(feature = "diagnostics")]
 static STUB_DEVICE_QUERY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 

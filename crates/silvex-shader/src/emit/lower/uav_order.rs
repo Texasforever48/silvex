@@ -26,9 +26,9 @@
 //! programs found are an upper bound on those that race.
 //!
 //! The count is always made and logged once per translation
-//! ([`take_halves_order`], `winmac_gpu`'s "UAV order across 32-lane
+//! ([`take_halves_order`], `silvex_gpu`'s "UAV order across 32-lane
 //! halves" line); the barriers only with `emit::Options::halves_order`
-//! (`WINMAC_HALVES_ORDER=1`, mac).
+//! (`SVX_HALVES_ORDER=1`, mac).
 
 use super::*;
 

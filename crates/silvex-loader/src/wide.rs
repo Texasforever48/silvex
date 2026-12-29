@@ -3,12 +3,12 @@
 //! Rosetta 2 cannot take a fault in the second page of a 32-byte store that
 //! began in a writable page: it aborts with "unexpectedly need to
 //! EmulateForward on a synchronous exception" before any handler runs
-//! (measured in ~/winmac-mac/rosetta-test/t2.c: `vmovdqu ymm`, `vmovups ymm`
+//! (measured in ~/silvex-mac/rosetta-test/t2.c: `vmovdqu ymm`, `vmovups ymm`
 //! and `vmaskmov ymm` die; 128-bit stores, `vextractf128` to memory and
 //! smaller stores fault and resume normally). Page guards over title memory
 //! therefore cannot be used while the title has such stores.
 //!
-//! `WINMAC_PATCH_WIDE=<file>` names a list of sites found offline with a
+//! `SVX_PATCH_WIDE=<file>` names a list of sites found offline with a
 //! disassembler (one line each: RVA in hex, bytes replaced, then pieces:
 //! `sN` a 256-bit store of N bytes, split; `cN` N bytes copied as they are;
 //! `jN:T` a jump of N bytes to RVA T, which ends the run). Each site becomes
@@ -362,7 +362,7 @@ pub fn patch(base: u64, list: &std::path::Path) -> (usize, usize) {
     };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     let Ok(text) = std::fs::read_to_string(list) else {
-        tracing::warn!(?list, "WINMAC_PATCH_WIDE: the site list cannot be read");
+        tracing::warn!(?list, "SVX_PATCH_WIDE: the site list cannot be read");
         return (0, 0);
     };
     let sites: Vec<_> = text.lines().filter_map(parse).collect();
@@ -511,7 +511,7 @@ pub fn patch(base: u64, list: &std::path::Path) -> (usize, usize) {
         refused,
         bytes = used,
         pool = format_args!("{:#x}", pool as u64),
-        "wide stores split into 128-bit halves (WINMAC_PATCH_WIDE)"
+        "wide stores split into 128-bit halves (SVX_PATCH_WIDE)"
     );
     (patched, refused)
 }
@@ -661,12 +661,12 @@ mod tests {
 #[cfg(test)]
 mod offline {
     use super::*;
-    /// `WINMAC_WIDE_IMAGE=<pe file> WINMAC_WIDE_LIST=<list> cargo test offline -- --nocapture`
+    /// `SVX_WIDE_IMAGE=<pe file> SVX_WIDE_LIST=<list> cargo test offline -- --nocapture`
     #[test]
     fn replay() {
         let (Some(img), Some(list)) = (
-            std::env::var_os("WINMAC_WIDE_IMAGE"),
-            std::env::var_os("WINMAC_WIDE_LIST"),
+            std::env::var_os("SVX_WIDE_IMAGE"),
+            std::env::var_os("SVX_WIDE_LIST"),
         ) else {
             return;
         };
@@ -690,7 +690,7 @@ mod offline {
         let mut used = 0usize;
         let mut reasons = std::collections::BTreeMap::<String, usize>::new();
         let text = std::fs::read_to_string(list).unwrap();
-        let want = std::env::var("WINMAC_WIDE_AT")
+        let want = std::env::var("SVX_WIDE_AT")
             .ok()
             .and_then(|v| usize::from_str_radix(&v, 16).ok());
         for (rva, total, pieces, _route) in text.lines().filter_map(parse) {

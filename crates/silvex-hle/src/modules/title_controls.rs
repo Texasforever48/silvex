@@ -6,7 +6,7 @@
 //!
 //! On any other build nothing is read or hooked: the keys act as on foot and the mouse drives the right stick.
 //! It also sees whether the map is open and can keep a vehicle's camera from re-centring.
-//! `WINMAC_MOUSE_CAMERA=stick` leaves the camera unhooked.
+//! `SVX_MOUSE_CAMERA=stick` leaves the camera unhooked.
 
 /// The title as the last input poll saw it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -51,7 +51,7 @@ mod image {
     use std::sync::{LazyLock, Mutex};
     use std::time::Instant;
 
-    use winmac_loader::callhook::{self, Regs};
+    use silvex_loader::callhook::{self, Regs};
 
     use super::Title;
 
@@ -147,7 +147,7 @@ mod image {
     static BLEND_LATCH: Mutex<(usize, u64, i32, i32)> = Mutex::new((0, 0, 0, 0));
     static START: LazyLock<Instant> = LazyLock::new(Instant::now);
     static ENV_SPEED: LazyLock<f64> = LazyLock::new(|| {
-        std::env::var("WINMAC_MOUSE_SENS")
+        std::env::var("SVX_MOUSE_SENS")
             .ok()
             .and_then(|v| v.trim().parse::<f64>().ok())
             .filter(|v| v.is_finite() && (0.1..=8.0).contains(v))
@@ -199,7 +199,7 @@ mod image {
             Ok(()) => tracing::info!("controls: scroll zoom hooked"),
             Err(e) => tracing::warn!(error = %e, "controls: scroll zoom not hooked"),
         }
-        if std::env::var("WINMAC_MOUSE_CAMERA")
+        if std::env::var("SVX_MOUSE_CAMERA")
             .is_ok_and(|v| matches!(v.trim(), "0" | "off" | "stick"))
         {
             return;
@@ -216,7 +216,7 @@ mod image {
             Ok(()) => {
                 HOOKED.store(true, Ordering::Release);
                 tracing::info!(
-                    "controls: direct mouse look on (WINMAC_MOUSE_CAMERA=stick turns it off)"
+                    "controls: direct mouse look on (SVX_MOUSE_CAMERA=stick turns it off)"
                 );
             }
             Err(e) => {
@@ -548,7 +548,7 @@ mod image {
         false
     }
 
-    /// `WINMAC_HUD_LOG=1`: logs each HUD component the title starts or stops showing, by its name's hash (and the
+    /// `SVX_HUD_LOG=1`: logs each HUD component the title starts or stops showing, by its name's hash (and the
     /// name, where it is one of a few guesses), to find which one the phone is.
     ///
     /// # Safety
@@ -556,7 +556,7 @@ mod image {
     unsafe fn log_hud(base: usize) {
         use std::sync::Mutex;
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if !*ON.get_or_init(|| std::env::var("WINMAC_HUD_LOG").is_ok_and(|v| v.trim() == "1")) {
+        if !*ON.get_or_init(|| std::env::var("SVX_HUD_LOG").is_ok_and(|v| v.trim() == "1")) {
             return;
         }
         static SHOWN: Mutex<Vec<u32>> = Mutex::new(Vec::new());

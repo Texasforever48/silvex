@@ -842,7 +842,7 @@ fn missed(ty: u32) -> [u32; 4] {
     }
 }
 
-/// With `Mac::bvh_miss` (`WINMAC_BVH_MISS`) every node misses, whatever
+/// With `Mac::bvh_miss` (`SVX_BVH_MISS`) every node misses, whatever
 /// it holds, in both pointer widths and from title memory.
 #[test]
 fn with_bvh_miss_every_node_misses_on_the_gpu() {
@@ -861,7 +861,7 @@ fn intersections_with_64_bit_pointers_on_the_gpu_equal_the_reference() {
     run_cases(true, 8, false);
 }
 
-/// With `Mac::bvh_branch` (`WINMAC_BVH_BRANCH`) 1, each test in a branch
+/// With `Mac::bvh_branch` (`SVX_BVH_BRANCH`) 1, each test in a branch
 /// on the node's kind, and 2, the box bounds decoded on
 /// a branch per layout too. Mode 3 simplifies the plane tests. Check both
 /// pointer widths and from title memory.

@@ -1,5 +1,5 @@
 //! mac: coalesce cross-queue and bottom-of-pipe dependent held pieces
-//! (`WINMAC_COALESCE_PIECES=1`, off by default).
+//! (`SVX_COALESCE_PIECES=1`, off by default).
 //!
 //! Without it, each queue's ready heads go to the host GPU as a piece of
 //! their own, and a head whose wait reads what another queue's piece
@@ -33,16 +33,16 @@ use std::sync::OnceLock;
 
 use super::{Held, Item, Pumped, ValueWait, World};
 
-/// Whether the pump joins pieces across queues (`WINMAC_COALESCE_PIECES=1`;
+/// Whether the pump joins pieces across queues (`SVX_COALESCE_PIECES=1`;
 /// off unless set, read once).
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = rule(std::env::var("WINMAC_COALESCE_PIECES").ok().as_deref());
+        let on = rule(std::env::var("SVX_COALESCE_PIECES").ok().as_deref());
         if on {
             tracing::info!(
                 cap = cap(),
-                "WINMAC_COALESCE_PIECES=1: ready heads of every queue join one host submission, and a wait the \
+                "SVX_COALESCE_PIECES=1: ready heads of every queue join one host submission, and a wait the \
                  piece's own bottom-of-pipe writes or Signals meet joins it behind a barrier"
             );
         }
@@ -50,17 +50,17 @@ pub(crate) fn on() -> bool {
     })
 }
 
-/// `WINMAC_COALESCE_PIECES`'s rule: on only for `1`.
+/// `SVX_COALESCE_PIECES`'s rule: on only for `1`.
 fn rule(value: Option<&str>) -> bool {
     value.map(str::trim) == Some("1")
 }
 
 /// The most host lists a piece is joined to across queues
-/// (`WINMAC_JOIN_LISTS`, default 64; one queue's heads in a
+/// (`SVX_JOIN_LISTS`, default 64; one queue's heads in a
 /// row are never split for it).
 pub(crate) fn cap() -> usize {
     static CAP: OnceLock<usize> = OnceLock::new();
-    *CAP.get_or_init(|| cap_rule(std::env::var("WINMAC_JOIN_LISTS").ok().as_deref()))
+    *CAP.get_or_init(|| cap_rule(std::env::var("SVX_JOIN_LISTS").ok().as_deref()))
 }
 
 fn cap_rule(value: Option<&str>) -> usize {

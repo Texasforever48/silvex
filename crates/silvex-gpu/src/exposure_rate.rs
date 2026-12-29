@@ -1,4 +1,4 @@
-//! The auto-exposure adapts at the clock's rate (`WINMAC_EXPOSURE_REALTIME`,
+//! The auto-exposure adapts at the clock's rate (`SVX_EXPOSURE_REALTIME`,
 //! off by default). Mac. Plain std, so its tests run everywhere.
 //!
 //! After some cuts in the opening the picture stays white for 11 to 13 s
@@ -8,19 +8,19 @@
 //! 0x3a4) of its constant buffer b6 and `speed` from dword 236. The title
 //! fills that `dt` with its timer step, which it clamps to 1/15 s; at the
 //! 0.3 to 0.9 s our frames take, the eye adapts 5 to 13 times slower than
-//! on the console, in real time. `WINMAC_TIME_STEP_MAX` (winmac-loader)
+//! on the console, in real time. `SVX_TIME_STEP_MAX` (silvex-loader)
 //! lifts the clamp, but for all seven clamped timers (physics, AI,
 //! animation too).
 //!
 //! With the switch on, that program alone reads its `dt` from a user-data
-//! dword the host fills ([`winmac_shader::emit::USER_FRAME_SECONDS`],
+//! dword the host fills ([`silvex_shader::emit::USER_FRAME_SECONDS`],
 //! `emit::Options::frame_seconds_at`): the time between the last two
 //! presents, clamped to [1/60 s, 1 s]. The rate clamps (dwords 234/235),
 //! the snap threshold (237) and the speed (236) stay the title's. No other
 //! program and no timer changes. The translation of that one program
 //! differs, so the shader cache keys on it (`shader_cache`).
 //!
-//! `WINMAC_EXPOSURE_REALTIME=1` (or `on`): the measured frame time. A
+//! `SVX_EXPOSURE_REALTIME=1` (or `on`): the measured frame time. A
 //! number of seconds instead (`0.5`): that step every frame, for replays
 //! and tests (clamped likewise). Unset, empty, `0` or `off`: off, and
 //! nothing here runs.
@@ -46,7 +46,7 @@ pub(crate) enum Rule {
     Fixed(f32),
 }
 
-/// `WINMAC_EXPOSURE_REALTIME`'s rule.
+/// `SVX_EXPOSURE_REALTIME`'s rule.
 pub(crate) fn rule_of(value: Option<&str>) -> Rule {
     let value = value.unwrap_or_default().trim();
     match value.to_ascii_lowercase().as_str() {
@@ -62,7 +62,7 @@ pub(crate) fn rule_of(value: Option<&str>) -> Rule {
 /// This run's rule, read once.
 pub(crate) fn rule() -> Rule {
     static RULE: OnceLock<Rule> = OnceLock::new();
-    *RULE.get_or_init(|| rule_of(std::env::var("WINMAC_EXPOSURE_REALTIME").ok().as_deref()))
+    *RULE.get_or_init(|| rule_of(std::env::var("SVX_EXPOSURE_REALTIME").ok().as_deref()))
 }
 
 /// The byte whose dword the translation of the program with hash `hash`
@@ -129,7 +129,7 @@ pub(crate) fn announce() {
     let program = match crate::title_defaults::exposure() {
         Some((program, _)) => program,
         None if rule() != Rule::Off => {
-            tracing::warn!("WINMAC_EXPOSURE_REALTIME: no exposure program is known (the title profile has no [shaders] exposure): nothing changes");
+            tracing::warn!("SVX_EXPOSURE_REALTIME: no exposure program is known (the title profile has no [shaders] exposure): nothing changes");
             return;
         }
         None => return,
@@ -137,10 +137,10 @@ pub(crate) fn announce() {
     match rule() {
         Rule::Off => {}
         Rule::Clock => tracing::info!(
-            "WINMAC_EXPOSURE_REALTIME=1: PS_CalculateExposure ({program}) steps by the time between presents (1/60 to 1 s), not the title's clamped step"
+            "SVX_EXPOSURE_REALTIME=1: PS_CalculateExposure ({program}) steps by the time between presents (1/60 to 1 s), not the title's clamped step"
         ),
         Rule::Fixed(s) => tracing::info!(
-            "WINMAC_EXPOSURE_REALTIME={s}: PS_CalculateExposure ({program}) steps by {s} s every frame"
+            "SVX_EXPOSURE_REALTIME={s}: PS_CalculateExposure ({program}) steps by {s} s every frame"
         ),
     }
 }

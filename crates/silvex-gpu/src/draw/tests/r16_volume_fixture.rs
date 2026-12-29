@@ -1,6 +1,6 @@
 //! The generated R16_FLOAT volume. Keep the DXC executable and
 //! its DLLs together. Run this ignored test in a fresh process with
-//! `WINMAC_PC_DXC` set and `WINMAC_GPU_TIMING` unset.
+//! `SVX_PC_DXC` set and `SVX_GPU_TIMING` unset.
 
 use std::path::Path;
 
@@ -131,17 +131,17 @@ fn expected(x: usize, y: usize, z: usize) -> u32 {
 #[ignore = "requires PC DXC and hardware D3D12; see #242"]
 fn r16_volume_validate_uav_srv_prelude_split() {
     assert!(
-        !crate::switch::on("WINMAC_GPU_TIMING"),
-        "unset WINMAC_GPU_TIMING to exercise batched submissions"
+        !crate::switch::on("SVX_GPU_TIMING"),
+        "unset SVX_GPU_TIMING to exercise batched submissions"
     );
-    let dxc = std::env::var_os("WINMAC_PC_DXC").expect("set WINMAC_PC_DXC to dxc.exe");
+    let dxc = std::env::var_os("SVX_PC_DXC").expect("set SVX_PC_DXC to dxc.exe");
     let shaders = tempfile::tempdir().expect("temporary fixture shader directory");
     let produce = compile(Path::new(&dxc), shaders.path(), "produce", PRODUCE);
     let consume = compile(Path::new(&dxc), shaders.path(), "consume", CONSUME);
     let host = crate::host::host().expect("hardware host required");
     let write = pipeline(host, &produce, WRITES);
     let read = pipeline(host, &consume, READS);
-    let split = crate::switch::on("WINMAC_GPU_SPLIT_UAV_SRV_PRELUDE");
+    let split = crate::switch::on("SVX_GPU_SPLIT_UAV_SRV_PRELUDE");
     let words_count = WIDTH * HEIGHT * SLICES.len();
     use Layout::*;
     let forward = [SameList, SplitBatch, SplitSeparate, SplitTail];

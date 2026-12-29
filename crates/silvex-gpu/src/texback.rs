@@ -1,11 +1,11 @@
 //! Textures shaders write that the title's own code then reads on the CPU
-//! (`WINMAC_TEXTURE_BACK`, off by default), with a check that a landing's
+//! (`SVX_TEXTURE_BACK`, off by default), with a check that a landing's
 //! memory is still the texture's.
 //!
 //! On the console the CPU and the GPU share memory, so what a compute pass
 //! stores into a texture is in title memory for the CPU to read. Here it
 //! stays in the texture's host copy. The title's water is such a case
-//! (found with `WINMAC_READ_WATCH=1`): its simulation writes
+//! (found with `SVX_READ_WATCH=1`): its simulation writes
 //! a 256x256 height map (R32_FLOAT, `f41`) and displacement map
 //! (R32G32_FLOAT, `f16`), its min/max passes a 64x64 R32G32_FLOAT and a
 //! 128x128 R16G16_UINT (`f36`) texture, and its CPU code samples all four.
@@ -24,7 +24,7 @@
 //! 3. once the list has run (`Host::finish`: after the copy-back of
 //!    buffers, before the lists' work for after and their bottom-of-pipe
 //!    writes, so before any fence of the title's moves past it), the texels
-//!    are tiled into the console's layout (`winmac_formats`
+//!    are tiled into the console's layout (`silvex_formats`
 //!    `Layout::tile`, the inverse of the detile `crate::texture` uploads
 //!    with) and written into the texture's title memory as the layer writes
 //!    its other results there (`crate::list::read_back`,
@@ -39,7 +39,7 @@
 //! (`crate::texture::title_written`), so our write there is not taken for
 //! The title's and uploads nothing.
 //!
-//! `WINMAC_TEXTURE_BACK=256x256f41,256x256f16,64x64f16,128x128f36`: the
+//! `SVX_TEXTURE_BACK=256x256f41,256x256f16,64x64f16,128x128f36`: the
 //! water's four kinds, as `<width>x<height>f<DXGI format>` separated by
 //! commas. `1` (or `on`) stands for the same four. Unset,
 //! empty, `0` or `off`: nothing is copied back, and nothing here runs but
@@ -85,7 +85,7 @@ pub(crate) type Kind = (u64, u32, u32);
 /// The water's four kinds, and what `1` stands for.
 const WATER: &str = "256x256f41,256x256f16,64x64f16,128x128f36";
 
-/// The kinds value `value` of `WINMAC_TEXTURE_BACK` names (none: off), or
+/// The kinds value `value` of `SVX_TEXTURE_BACK` names (none: off), or
 /// the first entry not understood.
 pub(crate) fn parse(value: Option<&str>) -> Result<Vec<Kind>, String> {
     let value = value.map(str::trim).unwrap_or_default();
@@ -130,7 +130,7 @@ fn describe(&(w, h, f): &Kind) -> String {
 fn start_line(kinds: &[Kind]) -> String {
     let kinds: Vec<String> = kinds.iter().map(describe).collect();
     format!(
-        "WINMAC_TEXTURE_BACK: textures of these kinds that shaders write are copied back into \
+        "SVX_TEXTURE_BACK: textures of these kinds that shaders write are copied back into \
          title memory once their list has run: {}",
         kinds.join(", ")
     )
@@ -155,12 +155,12 @@ fn kinds() -> &'static [Kind] {
     }
     static KINDS: OnceLock<Vec<Kind>> = OnceLock::new();
     KINDS.get_or_init(|| {
-        let value = crate::title_defaults::switch("WINMAC_TEXTURE_BACK");
+        let value = crate::title_defaults::switch("SVX_TEXTURE_BACK");
         parse(value.as_deref()).unwrap_or_else(|entry| {
             tracing::warn!(
                 value = value.as_deref().unwrap_or_default(),
                 entry,
-                "WINMAC_TEXTURE_BACK takes kinds as <width>x<height>f<format> separated by commas \
+                "SVX_TEXTURE_BACK takes kinds as <width>x<height>f<format> separated by commas \
                  (the water's: {WATER}), or 1 for those: nothing is copied back"
             );
             Vec::new()
@@ -309,7 +309,7 @@ fn count(what: usize, n: u64) {
 fn frame_line(n: [u64; 8], frames: f64) -> String {
     let per = |i: usize| n[i] as f64 / frames.max(1.0);
     format!(
-        "texture copy-back (WINMAC_TEXTURE_BACK): {:.1} textures/frame landed in title memory, \
+        "texture copy-back (SVX_TEXTURE_BACK): {:.1} textures/frame landed in title memory, \
          {:.2} MB/frame in {:.1} ms/frame (part of the copying back); {:.1}/frame copied on the GPU; \
          per frame {:.1} left to a later copy in the same submission, {:.1} skipped as the title \
          freed, replaced or remapped the memory, {:.1} as it was not all committed, {:.1} not tiled",
@@ -350,12 +350,12 @@ pub(crate) struct Sub {
 /// covers keeps its bytes. On an error, the subresource (mip, slice) and
 /// why; nothing of it or of those after it is tiled.
 fn tile_all(
-    layout: &winmac_formats::texture::Layout,
+    layout: &silvex_formats::texture::Layout,
     mips: u32,
     subs: &[Sub],
     mapped: &[u8],
     tiled: &mut [u8],
-) -> Result<(), (winmac_formats::texture::Error, u32, u32)> {
+) -> Result<(), (silvex_formats::texture::Error, u32, u32)> {
     let mips = mips.max(1);
     for (i, s) in subs.iter().enumerate() {
         let (mip, slice) = (i as u32 % mips, i as u32 / mips);
@@ -401,7 +401,7 @@ pub(crate) fn wanted(resource: This) -> bool {
 #[cfg(windows)]
 pub(crate) struct Target {
     pub(crate) copy: Arc<crate::resource::HostTexture>,
-    layout: winmac_formats::texture::Layout,
+    layout: silvex_formats::texture::Layout,
     ticket: Arc<Ticket>,
 }
 
@@ -470,7 +470,7 @@ pub(crate) struct Back {
     bytes: u64,
     subs: Vec<Sub>,
     mips: u32,
-    layout: winmac_formats::texture::Layout,
+    layout: silvex_formats::texture::Layout,
     ticket: Arc<Ticket>,
 }
 
@@ -652,7 +652,7 @@ fn land(back: &Back) {
 #[cfg(windows)]
 fn land_raw(
     ticket: &Ticket,
-    layout: &winmac_formats::texture::Layout,
+    layout: &silvex_formats::texture::Layout,
     mips: u32,
     subs: &[Sub],
     data: usize,
@@ -691,7 +691,7 @@ fn land_raw(
 #[cfg(windows)]
 pub(crate) struct MetalTarget {
     texture: Arc<crate::metal::texture::MetalTexture>,
-    layout: winmac_formats::texture::Layout,
+    layout: silvex_formats::texture::Layout,
     ticket: Arc<Ticket>,
 }
 
@@ -797,7 +797,7 @@ pub(crate) struct MetalBack {
     alloc_bytes: usize,
     subs: Vec<Sub>,
     mips: u32,
-    layout: winmac_formats::texture::Layout,
+    layout: silvex_formats::texture::Layout,
     ticket: Arc<Ticket>,
 }
 
@@ -937,7 +937,7 @@ fn write_title(at: usize, bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winmac_formats::texture::{Dimension, Error, Swizzle, Texture, TextureDesc};
+    use silvex_formats::texture::{Dimension, Error, Swizzle, Texture, TextureDesc};
 
     #[test]
     fn the_switch_names_its_kinds() {
@@ -1035,7 +1035,7 @@ mod tests {
         (subs, end)
     }
 
-    fn layout(swizzle: Swizzle) -> winmac_formats::texture::Layout {
+    fn layout(swizzle: Swizzle) -> silvex_formats::texture::Layout {
         let t = Texture::new(&TextureDesc {
             dimension: Dimension::Tex2d,
             width: 64,

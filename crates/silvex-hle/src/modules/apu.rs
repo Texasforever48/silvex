@@ -217,10 +217,10 @@ struct WorkerJob {
 
 /// Opus decoding on worker threads, off the title's audio mixer thread.
 /// On by default with `(logical_cpus / 4).clamp(1, 4)` workers; set
-/// `WINMAC_APU_ASYNC=0` to decode synchronously or `WINMAC_APU_WORKERS=<n>`
+/// `SVX_APU_ASYNC=0` to decode synchronously or `SVX_APU_WORKERS=<n>`
 /// (0..=8) to choose the worker count explicitly.
 fn async_worker_count() -> usize {
-    if let Ok(raw) = std::env::var("WINMAC_APU_ASYNC") {
+    if let Ok(raw) = std::env::var("SVX_APU_ASYNC") {
         let v = raw.trim();
         if v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off") {
             return 0;
@@ -228,7 +228,7 @@ fn async_worker_count() -> usize {
     } else if cfg!(test) {
         return 0;
     }
-    if let Ok(raw) = std::env::var("WINMAC_APU_WORKERS")
+    if let Ok(raw) = std::env::var("SVX_APU_WORKERS")
         && let Ok(n) = raw.trim().parse::<usize>()
     {
         return n.min(8);
@@ -241,16 +241,16 @@ fn async_worker_count() -> usize {
 /// and, through the Metal bridge, to a Mach real-time or precedence policy
 /// (Wine's priorities do not reach macOS's scheduler), so it is not starved
 /// by streaming, shader compilation or rendering threads.
-/// `WINMAC_AUDIO_PRIORITY=1` turns it on; `WINMAC_AUDIO_RT=0` then keeps
+/// `SVX_AUDIO_PRIORITY=1` turns it on; `SVX_AUDIO_RT=0` then keeps
 /// the mixer off the real-time policy.
 pub(crate) fn promote_audio_thread(role: &'static str) {
-    // Told apart for `WINMAC_SLEEP_DIRECT` whether or not the priority is raised.
+    // Told apart for `SVX_SLEEP_DIRECT` whether or not the priority is raised.
     super::sleep_direct::mark_audio_thread();
     #[cfg(windows)]
     {
         static ENABLED: OnceLock<bool> = OnceLock::new();
         if !*ENABLED.get_or_init(|| {
-            std::env::var_os("WINMAC_AUDIO_PRIORITY").is_some_and(|v| v == "1")
+            std::env::var_os("SVX_AUDIO_PRIORITY").is_some_and(|v| v == "1")
         }) {
             return;
         }
@@ -267,11 +267,11 @@ pub(crate) fn promote_audio_thread(role: &'static str) {
             };
             // SAFETY: elevates only the calling thread to `THREAD_PRIORITY_HIGHEST`.
             let ok = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) } != 0;
-            // The thread that writes each 10 ms period to the device: real-time only with WINMAC_AUDIO_OUTPUT_RT=1.
-            let output_rt = role == "audio-output" && std::env::var_os("WINMAC_AUDIO_OUTPUT_RT").is_some_and(|v| v == "1");
+            // The thread that writes each 10 ms period to the device: real-time only with SVX_AUDIO_OUTPUT_RT=1.
+            let output_rt = role == "audio-output" && std::env::var_os("SVX_AUDIO_OUTPUT_RT").is_some_and(|v| v == "1");
             let realtime = (matches!(role, "apu-mixer" | "apu-caller" | "dsp-caller") || output_rt)
-                && std::env::var_os("WINMAC_AUDIO_RT").is_none_or(|v| v != "0");
-            let (qos_ok, qos_status, qos_rc, rt_kr) = winmac_gpu::promote_current_thread_qos(realtime);
+                && std::env::var_os("SVX_AUDIO_RT").is_none_or(|v| v != "0");
+            let (qos_ok, qos_status, qos_rc, rt_kr) = silvex_gpu::promote_current_thread_qos(realtime);
             // SAFETY: plain query of calling thread's Windows TID.
             let tid = unsafe { GetCurrentThreadId() };
             tracing::info!(
@@ -297,7 +297,7 @@ pub(crate) static DSP_DIAG_MAX_US: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn audio_diag_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WINMAC_AUDIO_DIAG").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var_os("SILVEX_AUDIO_DIAG").is_some_and(|v| v == "1"))
 }
 
 struct AudioDiag {
@@ -485,7 +485,7 @@ fn spawn_workers(
         let (tx, rx) = mpsc::channel::<WorkerJob>();
         let ready = Arc::clone(ready);
         let handle = std::thread::Builder::new()
-            .name(format!("winmac APU worker {idx}"))
+            .name(format!("silvex APU worker {idx}"))
             .spawn(move || {
                 promote_audio_thread("apu-worker");
                 let mut decoders: Vec<Option<OpusDecoder>> = (0..streams).map(|_| None).collect();

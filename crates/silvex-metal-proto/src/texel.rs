@@ -1,4 +1,4 @@
-//! Typed buffers as Metal texture buffers (`WINMAC_METAL_TYPED=1`):
+//! Typed buffers as Metal texture buffers (`SVX_METAL_TYPED=1`):
 //! the pure part, shared by both sides.
 //!
 //! Metal Shader Converter reads a typed buffer view (`Buffer<T>`,
@@ -12,7 +12,7 @@
 //! a shader has to add the misalignment to every index and take it off
 //! `GetDimensions` (the emitter's typed accesses do, `Options::typed_gap`,
 //! from the view-stride table's gap bits). Without
-//! `WINMAC_METAL_TYPED_FOLD=1` only views that need no fold are served.
+//! `SVX_METAL_TYPED_FOLD=1` only views that need no fold are served.
 
 /// A D3D12 typed buffer format as Metal has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

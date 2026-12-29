@@ -1,5 +1,5 @@
 //! End-to-end test of native render passes under Wine (`Cmd::BeginPass`,
-//! `RenderState`, `Draw`, `DrawIndirect`): `winmac-metal-host` injected,
+//! `RenderState`, `Draw`, `DrawIndirect`): `silvex-metal-host` injected,
 //! textures and pipelines of the bridge's own (Metal source), the pixels
 //! read back into private memory (NoCopy) and checked from the CPU.
 //!   render_pass.exe
@@ -18,7 +18,7 @@ fn main() {
 #[cfg(windows)]
 mod win {
     use std::time::{Duration, Instant};
-    use winmac_metal_proto::{Binding, Client, PassColor, PassDepth, Raster, Record, RenderState};
+    use silvex_metal_proto::{Binding, Client, PassColor, PassDepth, Raster, Record, RenderState};
     use windows_sys::Win32::System::Memory::*;
 
     const T: Duration = Duration::from_secs(20);
@@ -42,16 +42,16 @@ mod win {
 #include <metal_stdlib>
 using namespace metal;
 struct V { float4 pos [[position]]; float4 color; };
-vertex V winmac_test_vs(uint vid [[vertex_id]], device const float4 *v [[buffer(0)]]) {
+vertex V silvex_test_vs(uint vid [[vertex_id]], device const float4 *v [[buffer(0)]]) {
     V o;
     o.pos = v[2 * vid];
     o.color = v[2 * vid + 1];
     return o;
 }
-fragment float4 winmac_test_fs(V in [[stage_in]]) { return in.color; }
+fragment float4 silvex_test_fs(V in [[stage_in]]) { return in.color; }
 using Tri = metal::mesh<V, void, 3, 1, metal::topology::triangle>;
 // Group 0 draws the lower left half, group 1 the upper right one.
-[[mesh]] void winmac_test_mesh(Tri m, uint g [[threadgroup_position_in_grid]], uint t [[thread_index_in_threadgroup]]) {
+[[mesh]] void silvex_test_mesh(Tri m, uint g [[threadgroup_position_in_grid]], uint t [[thread_index_in_threadgroup]]) {
     if (t == 0) {
         float s = g == 0 ? 1.0 : -1.0;
         V a;
@@ -64,8 +64,8 @@ using Tri = metal::mesh<V, void, 3, 1, metal::topology::triangle>;
     }
 }
 struct Top { device const float4 *pixel; };
-fragment float4 winmac_test_fs_ptr(V in [[stage_in]], device const Top &top [[buffer(2)]]) { return top.pixel[0]; }
-kernel void winmac_test_nothing(device uint *x [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+fragment float4 silvex_test_fs_ptr(V in [[stage_in]], device const Top &top [[buffer(2)]]) { return top.pixel[0]; }
+kernel void silvex_test_nothing(device uint *x [[buffer(0)]], uint i [[thread_position_in_grid]]) {
     if (i == 0) { x[0] += 1; }
 }
 "#;
@@ -163,9 +163,9 @@ kernel void winmac_test_nothing(device uint *x [[buffer(0)]], uint i [[thread_po
         r.c.push(&Record::make_texture(COLOR, RGBA8, SIDE, SIDE));
         r.c.push(&Record::make_texture(DEPTH, D32, SIDE, SIDE));
         r.c.push(&Record::make_library_source(1, SHADERS));
-        r.c.push(&Record::make_render_source(PLAIN, 1, &[RGBA8], 0, "winmac_test_vs", "winmac_test_fs"));
-        r.c.push(&Record::make_render_source(DEPTHED, 1, &[RGBA8], D32, "winmac_test_vs", "winmac_test_fs"));
-        r.c.push(&Record::make_compute(1, 1, "winmac_test_nothing"));
+        r.c.push(&Record::make_render_source(PLAIN, 1, &[RGBA8], 0, "silvex_test_vs", "silvex_test_fs"));
+        r.c.push(&Record::make_render_source(DEPTHED, 1, &[RGBA8], D32, "silvex_test_vs", "silvex_test_fs"));
+        r.c.push(&Record::make_compute(1, 1, "silvex_test_nothing"));
         // Depth on, writes, LESS (D3D12's 2), no stencil.
         r.c.push(&Record::make_depth_stencil(LESS, &[1, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0));
         let clear = |c: [f32; 4]| color(PassColor { texture: COLOR, load: 1, store: 0, clear: c });
@@ -230,7 +230,7 @@ kernel void winmac_test_nothing(device uint *x [[buffer(0)]], uint i [[thread_po
         //    the whole target draws where the stencil is not 1.
         const D24S8: u32 = 45;
         r.c.push(&Record::make_texture(3, D24S8, SIDE, SIDE));
-        r.c.push(&Record::make_render_source(3, 1, &[RGBA8], D24S8, "winmac_test_vs", "winmac_test_fs"));
+        r.c.push(&Record::make_render_source(3, 1, &[RGBA8], D24S8, "silvex_test_vs", "silvex_test_fs"));
         let face = |pass, func| [1, 1, pass, func];
         let stencil = |pass, func| {
             let f = face(pass, func);
@@ -287,7 +287,7 @@ kernel void winmac_test_nothing(device uint *x [[buffer(0)]], uint i [[thread_po
 
         // 10. and 11. Mesh dispatches: one group draws half, two the whole.
         const MESH: u32 = 4;
-        r.c.push(&Record::make_render_source_as(MESH, 1, true, &[RGBA8], 0, "winmac_test_mesh", "winmac_test_fs"));
+        r.c.push(&Record::make_render_source_as(MESH, 1, true, &[RGBA8], 0, "silvex_test_mesh", "silvex_test_fs"));
         let cyan = [0, 255, 255, 255];
         for (name, groups, outside) in [("a mesh dispatch of 1 group", 1, [64, 128, 191, 255]), ("a mesh dispatch of 2 groups", 2, cyan)] {
             r.c.push(&Record::begin_pass(&[clear(blue)], None));
@@ -318,8 +318,8 @@ kernel void winmac_test_nothing(device uint *x [[buffer(0)]], uint i [[thread_po
         for k in 0..1000 {
             recs[3 * k..3 * k + 3].copy_from_slice(&[1, 1, 1]);
         }
-        let calls: Vec<winmac_metal_proto::IndirectCall> = (0..1000)
-            .map(|k| winmac_metal_proto::IndirectCall { kind: 3, args: r.at(RECS + 12 * k, 0), dest: r.at(OUT + 12 * k, 0) })
+        let calls: Vec<silvex_metal_proto::IndirectCall> = (0..1000)
+            .map(|k| silvex_metal_proto::IndirectCall { kind: 3, args: r.at(RECS + 12 * k, 0), dest: r.at(OUT + 12 * k, 0) })
             .collect();
         let t = Instant::now();
         r.c.push(&Record::clamp_indirect_run(1 << 20, &calls));
@@ -362,7 +362,7 @@ kernel void winmac_test_nothing(device uint *x [[buffer(0)]], uint i [[thread_po
         if gpu == 0 {
             return Err("no GPU address for the second buffer".into());
         }
-        r.c.push(&Record::make_render_source(5, 1, &[RGBA8], 0, "winmac_test_vs", "winmac_test_fs_ptr"));
+        r.c.push(&Record::make_render_source(5, 1, &[RGBA8], 0, "silvex_test_vs", "silvex_test_fs_ptr"));
         // SAFETY: inside the committed memory, aligned.
         unsafe {
             (mem.add(TOP) as *mut u64).write(gpu + PIXEL as u64);

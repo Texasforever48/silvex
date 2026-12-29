@@ -1,9 +1,9 @@
-//! Run with `cargo run --release -p winmac-formats --example texture_layout_bench`.
+//! Run with `cargo run --release -p silvex-formats --example texture_layout_bench`.
 
 use std::hint::black_box;
 use std::time::Instant;
 
-use winmac_formats::texture::{Dimension, Swizzle, Texture, TextureDesc};
+use silvex_formats::texture::{Dimension, Swizzle, Texture, TextureDesc};
 
 fn main() {
     const CALLS: u64 = 50_000;

@@ -12,7 +12,7 @@
 //! handler emulates it where it traps, one exception each time.
 
 use iced_x86::{Decoder, DecoderOptions, Instruction};
-use winmac_pe::{ImageInfo, layout::section_flags::MEM_EXECUTE};
+use silvex_pe::{ImageInfo, layout::section_flags::MEM_EXECUTE};
 
 /// Size of one `RUNTIME_FUNCTION` entry of the exception table: begin, end and unwind RVAs.
 const FUNCTION_ENTRY: usize = 12;
@@ -139,7 +139,7 @@ pub fn translate_clear_loops_found(base: usize, info: &ImageInfo) -> (usize, Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winmac_pe::SectionInfo;
+    use silvex_pe::SectionInfo;
 
     fn section(name: &str, rva: u32, size: u32, characteristics: u32) -> SectionInfo {
         SectionInfo { name: name.to_owned(), rva, virtual_size: size, file_offset: rva, file_size: size, characteristics }

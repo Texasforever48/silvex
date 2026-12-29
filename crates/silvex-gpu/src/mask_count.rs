@@ -1,4 +1,4 @@
-//! mac: `WINMAC_MASK_COUNT=1` (off by default), log only.
+//! mac: `SVX_MASK_COUNT=1` (off by default), log only.
 //!
 //! Newer lists' method 0x470 `(u64)` is the title's per-draw sample mask:
 //! 16 bits for each pixel of a 2x2 quad (pixel i = bits 16i..16i+15), full =
@@ -26,7 +26,7 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::object::This;
 
-const NAME: &str = "WINMAC_MASK_COUNT";
+const NAME: &str = "SVX_MASK_COUNT";
 
 /// The mask that keeps every sample.
 pub(crate) const FULL: u64 = u64::MAX;
@@ -263,7 +263,7 @@ mod tests {
         w.draw(Some(FULL), (0, 0));
         assert_eq!(
             w.line(2.0),
-            "WINMAC_MASK_COUNT: 0x470 3.0 calls/frame, 2 values (0xffffffffffffffff 2.0 calls 0.5 draws; \
+            "SVX_MASK_COUNT: 0x470 3.0 calls/frame, 2 values (0xffffffffffffffff 2.0 calls 0.5 draws; \
              0xffff00000000ffff 1.0 calls 3.5 draws); 3.5 of 4.0 draws/frame under non-full masks, 0.0 \
              before their list's first 0x470; 2 pipelines, top PS/VS by draws/frame under non-full masks: \
              0123456789abcdef/0fedcba987654321 3.0, 0000000000000012/- 0.5"
@@ -290,7 +290,7 @@ mod tests {
     fn an_empty_window_still_says_so() {
         assert_eq!(
             Window::default().line(0.0),
-            "WINMAC_MASK_COUNT: 0x470 0.0 calls/frame, 0 values (); 0.0 of 0.0 draws/frame under \
+            "SVX_MASK_COUNT: 0x470 0.0 calls/frame, 0 values (); 0.0 of 0.0 draws/frame under \
              non-full masks, 0.0 before their list's first 0x470; 0 pipelines, top PS/VS by draws/frame \
              under non-full masks: "
         );

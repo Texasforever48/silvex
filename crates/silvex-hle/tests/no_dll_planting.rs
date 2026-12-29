@@ -2,12 +2,12 @@
 //! current folder (e.g. a title's folder shipping its own `msvcp140_*.dll`).
 #![cfg(windows)]
 
-use winmac_hle::{HleResolver, HostPolicy};
-use winmac_pe::ImportSymbol;
+use silvex_hle::{HleResolver, HostPolicy};
+use silvex_pe::ImportSymbol;
 
 #[test]
 fn ignores_dlls_in_current_folder() {
-    let name = "msvcp140_winmactest.dll";
+    let name = "msvcp140_silvextest.dll";
     assert!(
         HostPolicy::default().allows(name),
         "test needs an allow-listed name"

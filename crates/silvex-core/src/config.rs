@@ -1,7 +1,7 @@
 //! Where the user's files live.
 //!
 //! Resolution order for each value: environment variable, then the config
-//! file (`WINMAC_CONFIG`, else `./winmac.toml`), then the default.
+//! file (`SVX_CONFIG`, else `./silvex.toml`), then the default.
 //! See `silvex.example.toml` at the repository root.
 
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ pub struct Config {
     /// The user's copy of AMD FidelityFX for PC (the folder with its
     /// upscaler DLL), which replaces a title's console build.
     pub fidelityfx_dir: Option<PathBuf>,
-    /// The user's title profile (`crate::profile`). `WINMAC_TITLE_PROFILE` is
+    /// The user's title profile (`crate::profile`). `SVX_TITLE_PROFILE` is
     /// read there, as it can also turn profiles off.
     pub title_profile: Option<PathBuf>,
     /// The config file that was read, if any.
@@ -57,14 +57,14 @@ impl Config {
         let explicit = explicit_config_path(|k| std::env::var_os(k));
         let path = explicit
             .clone()
-            .unwrap_or_else(|| PathBuf::from("winmac.toml"));
+            .unwrap_or_else(|| PathBuf::from("silvex.toml"));
         let file = if path.is_file() {
             let text = std::fs::read_to_string(&path)
                 .with_context(|| format!("reading {}", path.display()))?;
             Some((path, text))
         } else if let Some(p) = explicit {
             anyhow::bail!(
-                "WINMAC_CONFIG points at {}, which does not exist",
+                "SVX_CONFIG points at {}, which does not exist",
                 p.display()
             );
         } else {
@@ -91,7 +91,7 @@ impl Config {
                 .filter(|v| !v.is_empty())
                 .map(|v| normalize_host_path(PathBuf::from(v)))
         };
-        let test_titles = match env("WINMAC_TEST_TITLES") {
+        let test_titles = match env("SVX_TEST_TITLES") {
             Some(v) if !v.is_empty() => std::env::split_paths(&v)
                 .filter(|p| !p.as_os_str().is_empty())
                 .map(normalize_host_path)
@@ -102,18 +102,18 @@ impl Config {
                 .map(normalize_host_path)
                 .collect(),
         };
-        let cache_dir = env_path("WINMAC_CACHE_DIR")
+        let cache_dir = env_path("SVX_CACHE_DIR")
             .or_else(|| file.cache_dir.map(normalize_host_path))
             .map_or_else(|| default_dir("cache"), Ok)?;
-        let data_dir = env_path("WINMAC_DATA_DIR")
+        let data_dir = env_path("SVX_DATA_DIR")
             .or_else(|| file.data_dir.map(normalize_host_path))
             .map_or_else(|| default_dir("data"), Ok)?;
         Ok(Config {
-            game_dir: env_path("WINMAC_GAME_DIR").or_else(|| file.game_dir.map(normalize_host_path)),
+            game_dir: env_path("SVX_GAME_DIR").or_else(|| file.game_dir.map(normalize_host_path)),
             cache_dir,
             data_dir,
             test_titles,
-            fidelityfx_dir: env_path("WINMAC_FIDELITYFX_DIR")
+            fidelityfx_dir: env_path("SVX_FIDELITYFX_DIR")
                 .or_else(|| file.fidelityfx_dir.map(normalize_host_path)),
             title_profile: file.title_profile.map(normalize_host_path),
             source,
@@ -133,7 +133,7 @@ impl Config {
 
 /// Translates Wine drive paths (`Z:\...` and `C:\...` when `WINEPREFIX` is
 /// set) into native macOS POSIX paths so native macOS tools share the exact
-/// same config files and environment variables as Wine `winmac.exe`.
+/// same config files and environment variables as Wine `silvex.exe`.
 pub fn normalize_host_path(path: PathBuf) -> PathBuf {
     #[cfg(target_os = "macos")]
     {
@@ -168,9 +168,9 @@ fn normalize_host_path_with(path: PathBuf, wineprefix: Option<&std::ffi::OsStr>)
 }
 
 /// The config file explicitly named by the environment, if any. An empty
-/// `WINMAC_CONFIG` means unset, like the other path variables.
+/// `SVX_CONFIG` means unset, like the other path variables.
 fn explicit_config_path(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
-    env("WINMAC_CONFIG")
+    env("SVX_CONFIG")
         .filter(|v| !v.is_empty())
         .map(|v| normalize_host_path(PathBuf::from(v)))
 }
@@ -182,8 +182,8 @@ fn subdir(root: &Path, sub: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// `%LOCALAPPDATA%/winmac/<name>` (on macOS with `WINEPREFIX`, matches Wine's
-/// `drive_c/users/<crossover|$USER>/AppData/Local/winmac/<name>`; elsewhere
+/// `%LOCALAPPDATA%/silvex/<name>` (on macOS with `WINEPREFIX`, matches Wine's
+/// `drive_c/users/<crossover|$USER>/AppData/Local/silvex/<name>`; elsewhere
 /// the XDG or home cache).
 fn default_dir(name: &str) -> Result<PathBuf> {
     default_dir_with(name, |k| std::env::var_os(k))
@@ -194,7 +194,7 @@ fn default_dir_with(
     env: impl Fn(&str) -> Option<std::ffi::OsString>,
 ) -> Result<PathBuf> {
     if let Some(local) = env("LOCALAPPDATA").filter(|v| !v.is_empty()) {
-        return Ok(normalize_host_path(PathBuf::from(local)).join("winmac").join(name));
+        return Ok(normalize_host_path(PathBuf::from(local)).join("silvex").join(name));
     }
     #[cfg(target_os = "macos")]
     if let Some(prefix) = env("WINEPREFIX").filter(|v| !v.is_empty()) {
@@ -212,15 +212,15 @@ fn default_dir_with(
         return Ok(user_dir
             .join("AppData")
             .join("Local")
-            .join("winmac")
+            .join("silvex")
             .join(name));
     }
     let base = env("XDG_CACHE_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .context("cannot determine a user directory; set WINMAC_CACHE_DIR and WINMAC_DATA_DIR")?;
-    Ok(base.join("winmac").join(name))
+        .context("cannot determine a user directory; set SVX_CACHE_DIR and SVX_DATA_DIR")?;
+    Ok(base.join("silvex").join(name))
 }
 
 #[cfg(test)]
@@ -235,7 +235,7 @@ mod tests {
             cache_dir: Some("cache-from-file".into()),
             ..Default::default()
         };
-        let env = |k: &str| (k == "WINMAC_GAME_DIR").then(|| OsString::from("from-env"));
+        let env = |k: &str| (k == "SVX_GAME_DIR").then(|| OsString::from("from-env"));
         let cfg = Config::resolve(file, None, env).unwrap();
         assert_eq!(cfg.game_dir.unwrap(), PathBuf::from("from-env"));
         assert_eq!(cfg.cache_dir, PathBuf::from("cache-from-file"));
@@ -247,7 +247,7 @@ mod tests {
             game_dir: Some("from-file".into()),
             ..Default::default()
         };
-        let env = |k: &str| (k == "WINMAC_GAME_DIR").then(OsString::new);
+        let env = |k: &str| (k == "SVX_GAME_DIR").then(OsString::new);
         let cfg = Config::resolve(file, None, env).unwrap();
         assert_eq!(cfg.game_dir.unwrap(), PathBuf::from("from-file"));
     }
@@ -258,7 +258,7 @@ mod tests {
             test_titles: vec!["from-file".into()],
             ..Default::default()
         };
-        let env = |k: &str| (k == "WINMAC_TEST_TITLES").then(OsString::new);
+        let env = |k: &str| (k == "SVX_TEST_TITLES").then(OsString::new);
         let cfg = Config::resolve(file, None, env).unwrap();
         assert_eq!(cfg.test_titles, vec![PathBuf::from("from-file")]);
     }
@@ -267,7 +267,7 @@ mod tests {
     fn test_titles_env_splits_paths() {
         let value = std::env::join_paths(["first", "second"]).unwrap();
         let file = FilePaths::default();
-        let env = |k: &str| (k == "WINMAC_TEST_TITLES").then(|| value.clone());
+        let env = |k: &str| (k == "SVX_TEST_TITLES").then(|| value.clone());
         let cfg = Config::resolve(file, None, env).unwrap();
         assert_eq!(
             cfg.test_titles,
@@ -277,9 +277,9 @@ mod tests {
 
     #[test]
     fn empty_config_env_is_ignored() {
-        let empty = |k: &str| (k == "WINMAC_CONFIG").then(OsString::new);
+        let empty = |k: &str| (k == "SVX_CONFIG").then(OsString::new);
         assert_eq!(explicit_config_path(empty), None);
-        let set = |k: &str| (k == "WINMAC_CONFIG").then(|| OsString::from("custom.toml"));
+        let set = |k: &str| (k == "SVX_CONFIG").then(|| OsString::from("custom.toml"));
         assert_eq!(
             explicit_config_path(set),
             Some(PathBuf::from("custom.toml"))
@@ -321,10 +321,10 @@ mod tests {
         );
         assert_eq!(
             normalize_host_path_with(
-                PathBuf::from(r"C:\users\crossover\AppData\Local\winmac\cache"),
+                PathBuf::from(r"C:\users\crossover\AppData\Local\silvex\cache"),
                 Some(std::ffi::OsStr::new("/tmp/pfx"))
             ),
-            PathBuf::from("/tmp/pfx/drive_c/users/crossover/AppData/Local/winmac/cache")
+            PathBuf::from("/tmp/pfx/drive_c/users/crossover/AppData/Local/silvex/cache")
         );
         assert_eq!(
             normalize_host_path_with(PathBuf::from("/Users/alice/Game"), None),
@@ -340,6 +340,6 @@ mod tests {
         std::fs::create_dir_all(&crossover).unwrap();
         let pfx = dir.path().as_os_str().to_os_string();
         let got = default_dir_with("cache", |k| (k == "WINEPREFIX").then(|| pfx.clone())).unwrap();
-        assert_eq!(got, crossover.join("AppData/Local/winmac/cache"));
+        assert_eq!(got, crossover.join("AppData/Local/silvex/cache"));
     }
 }

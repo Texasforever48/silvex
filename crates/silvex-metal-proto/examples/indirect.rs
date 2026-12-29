@@ -1,5 +1,5 @@
 //! End-to-end test of `Cmd::ClampIndirect` and `Cmd::DispatchIndirect`
-//! under Wine: `winmac-metal-host` injected, the title's dispatch records
+//! under Wine: `silvex-metal-host` injected, the title's dispatch records
 //! in private memory (NoCopy), clamped on the GPU and dispatched from, with
 //! a counting kernel compiled from source (`Cmd::MakeLibrarySource`). No
 //! metallib.
@@ -19,7 +19,7 @@ fn main() {
 #[cfg(windows)]
 mod win {
     use std::time::{Duration, Instant};
-    use winmac_metal_proto::{Binding, Client, IndirectCall, Record};
+    use silvex_metal_proto::{Binding, Client, IndirectCall, Record};
     use windows_sys::Win32::System::Memory::*;
 
     const T: Duration = Duration::from_secs(20);
@@ -29,16 +29,16 @@ mod win {
     const COUNT: usize = 0x80000;
     const HITS: usize = 0x90000;
 
-    /// A group's threads each add one to `hits[0]`; `winmac_test_write`
+    /// A group's threads each add one to `hits[0]`; `silvex_test_write`
     /// stores a dispatch record of 3 groups (as a title pass writes its
     /// arguments).
     const KERNELS: &str = r#"
 #include <metal_stdlib>
 using namespace metal;
-kernel void winmac_test_count(device atomic_uint *hits [[buffer(0)]], uint i [[thread_index_in_threadgroup]]) {
+kernel void silvex_test_count(device atomic_uint *hits [[buffer(0)]], uint i [[thread_index_in_threadgroup]]) {
     atomic_fetch_add_explicit(hits, 1, memory_order_relaxed);
 }
-kernel void winmac_test_write(device uint *record [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+kernel void silvex_test_write(device uint *record [[buffer(0)]], uint i [[thread_position_in_grid]]) {
     if (i == 0) { record[0] = 3; record[1] = 1; record[2] = 1; }
 }
 "#;
@@ -139,8 +139,8 @@ kernel void winmac_test_write(device uint *record [[buffer(0)]], uint i [[thread
         };
         r.c.push(&Record::make_buffer(1, mem as u64, LEN as u64));
         r.c.push(&Record::make_library_source(1, KERNELS));
-        r.c.push(&Record::make_compute(1, 1, "winmac_test_count"));
-        r.c.push(&Record::make_compute(2, 1, "winmac_test_write"));
+        r.c.push(&Record::make_compute(1, 1, "silvex_test_count"));
+        r.c.push(&Record::make_compute(2, 1, "silvex_test_write"));
 
         // 1. A record the CPU wrote: 4x2 groups of 64.
         r.words(ARGS, 3).copy_from_slice(&[4, 2, 1]);

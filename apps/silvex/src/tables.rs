@@ -1,5 +1,5 @@
 //! Where each patch of the title's code takes its table from: the section
-//! of the user's title profile (`winmac_core::profile`, its offsets checked
+//! of the user's title profile (`silvex_core::profile`, its offsets checked
 //! against the executable when it was read), else the table built in, until
 //! the built-in tables are taken out. A section that is there but cannot be
 //! read, or names a function or a global the profile does not have, is said
@@ -10,9 +10,9 @@
 
 use std::fmt;
 
-use winmac_core::profile::{self, Profile};
-use winmac_game::profile as sec;
-use winmac_loader::{map_budget, probe_guard, resolution, stream_budget, time_step, upscaler, virtual_ui};
+use silvex_core::profile::{self, Profile};
+use silvex_game::profile as sec;
+use silvex_loader::{map_budget, probe_guard, resolution, stream_budget, time_step, upscaler, virtual_ui};
 
 /// Where a table came from, for the start-up lines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,8 +39,8 @@ pub struct Entry {
     pub rip_relative: Vec<usize>,
 }
 
-impl From<&winmac_game::hooks::Function> for Entry {
-    fn from(f: &winmac_game::hooks::Function) -> Self {
+impl From<&silvex_game::hooks::Function> for Entry {
+    fn from(f: &silvex_game::hooks::Function) -> Self {
         Entry { rva: f.rva, entry: f.entry.to_vec(), rip_relative: f.rip_relative.to_vec() }
     }
 }
@@ -84,7 +84,7 @@ fn choose<T>(found: Option<Result<T, String>>, built_in: impl FnOnce() -> T) -> 
     }
 }
 
-/// `WINMAC_GUARD_LOOKUP` (`winmac_loader::probe_guard`).
+/// `SVX_GUARD_LOOKUP` (`silvex_loader::probe_guard`).
 pub fn probe_guard(profile: Option<&Profile>) -> Result<(probe_guard::Table, Origin), String> {
     let found = from_profile(profile, "probe_guard", |p| {
         Some(p.section::<sec::ProbeGuard>("probe_guard")?.map(|s| probe_guard::Table {
@@ -96,7 +96,7 @@ pub fn probe_guard(profile: Option<&Profile>) -> Result<(probe_guard::Table, Ori
     choose(found, probe_guard::built_in)
 }
 
-/// `WINMAC_MAPDATA_BUDGET` (`winmac_loader::map_budget`).
+/// `SVX_MAPDATA_BUDGET` (`silvex_loader::map_budget`).
 pub fn map_budget(profile: Option<&Profile>) -> Result<(map_budget::Table, Origin), String> {
     let found = from_profile(profile, "map_budget", |p| {
         Some(p.section::<sec::MapBudget>("map_budget")?.map(|s| map_budget::Table {
@@ -112,7 +112,7 @@ pub fn map_budget(profile: Option<&Profile>) -> Result<(map_budget::Table, Origi
     choose(found, map_budget::built_in)
 }
 
-/// `WINMAC_TIME_STEP_MAX` (`winmac_loader::time_step`).
+/// `SVX_TIME_STEP_MAX` (`silvex_loader::time_step`).
 pub fn time_step(profile: Option<&Profile>) -> Result<(time_step::Table, Origin), String> {
     let found = from_profile(profile, "time_step", |p| {
         Some(p.section::<sec::TimeStep>("time_step")?.map(|s| time_step::Table {
@@ -125,7 +125,7 @@ pub fn time_step(profile: Option<&Profile>) -> Result<(time_step::Table, Origin)
     choose(found, time_step::built_in)
 }
 
-/// `WINMAC_OUTPUT` (`winmac_loader::resolution`).
+/// `SVX_OUTPUT` (`silvex_loader::resolution`).
 pub fn resolution(profile: Option<&Profile>) -> Result<(resolution::Table, Origin), String> {
     let found = from_profile(profile, "resolution", |p| {
         Some(p.section::<sec::Resolution>("resolution")?.map(|s| resolution::Table {
@@ -139,7 +139,7 @@ pub fn resolution(profile: Option<&Profile>) -> Result<(resolution::Table, Origi
     choose(found, resolution::built_in)
 }
 
-/// `WINMAC_UPSCALER`, `WINMAC_RENDER_SCALE`, `WINMAC_RENDER_SIZE` (`winmac_loader::upscaler`).
+/// `SVX_UPSCALER`, `SVX_RENDER_SCALE`, `SVX_RENDER_SIZE` (`silvex_loader::upscaler`).
 pub fn upscaler(profile: Option<&Profile>) -> Result<(upscaler::Table, Origin), String> {
     let found = from_profile(profile, "upscaler", |p| {
         Some(p.section::<sec::Upscaler>("upscaler")?.map(|s| upscaler::Table {
@@ -154,7 +154,7 @@ pub fn upscaler(profile: Option<&Profile>) -> Result<(upscaler::Table, Origin), 
     choose(found, upscaler::built_in)
 }
 
-/// `WINMAC_VIRTUAL_4K_UI` (`winmac_loader::virtual_ui`).
+/// `SVX_VIRTUAL_4K_UI` (`silvex_loader::virtual_ui`).
 pub fn virtual_ui(profile: Option<&Profile>) -> Result<(virtual_ui::Table, Origin), String> {
     let found = from_profile(profile, "virtual_ui", |p| {
         Some(p.section::<sec::VirtualUi>("virtual_ui")?.map(|s| virtual_ui::Table {
@@ -178,7 +178,7 @@ pub fn virtual_ui(profile: Option<&Profile>) -> Result<(virtual_ui::Table, Origi
     choose(found, virtual_ui::built_in)
 }
 
-/// `WINMAC_STREAM_BUDGET` (`winmac_loader::stream_budget`): the pager's
+/// `SVX_STREAM_BUDGET` (`silvex_loader::stream_budget`): the pager's
 /// init and the budgets by name.
 pub fn stream_budget(profile: Option<&Profile>) -> Result<(stream_budget::Table, Origin), String> {
     let found = from_profile(profile, "stream_budget", |p| {
@@ -202,21 +202,21 @@ pub fn stream_budget(profile: Option<&Profile>) -> Result<(stream_budget::Table,
     choose(found, stream_budget::built_in)
 }
 
-/// `WINMAC_HEAP_REPORTS` (`winmac_loader::descriptor_sites`): the stores,
-/// owned; `winmac_loader::descriptor_sites::Site` borrows from them.
+/// `SVX_HEAP_REPORTS` (`silvex_loader::descriptor_sites`): the stores,
+/// owned; `silvex_loader::descriptor_sites::Site` borrows from them.
 pub fn descriptor_sites(profile: Option<&Profile>) -> Result<(Vec<sec::DescriptorSite>, Origin), String> {
     let found = from_profile(profile, "descriptor_sites", |p| {
         Some(p.section::<sec::DescriptorSites>("descriptor_sites")?.map(|s| s.sites))
     });
     choose(found, || {
-        winmac_loader::descriptor_sites::SITES
+        silvex_loader::descriptor_sites::SITES
             .iter()
             .map(|s| sec::DescriptorSite { window: s.window as u32, store: s.store, len: s.len, bytes: s.bytes.to_vec() })
             .collect()
     })
 }
 
-/// The ray-tracing structures' memory (`WINMAC_METAL_RT_FREE`): the two
+/// The ray-tracing structures' memory (`SVX_METAL_RT_FREE`): the two
 /// functions detoured, the structure arena and the failures' counter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bvh {
@@ -245,7 +245,7 @@ pub fn bvh(profile: Option<&Profile>) -> Result<Option<(Bvh, Origin)>, String> {
     match found {
         Some(table) => table.map(|t| Some((t, Origin::Profile))),
         None => {
-            let h = winmac_game::hooks::hooks();
+            let h = silvex_game::hooks::hooks();
             Ok(match (&h.bvh_alloc, &h.bvh_free, h.bvh_arena) {
                 (Some(alloc), Some(free), Some(arena)) => Some((
                     Bvh { alloc: alloc.into(), free: free.into(), arena, alloc_fail: h.bvh_alloc_fail },
@@ -260,12 +260,12 @@ pub fn bvh(profile: Option<&Profile>) -> Result<Option<(Bvh, Origin)>, String> {
 /// A function of `profile` to replace or detour, as the built-in tables
 /// hold one: its entry and RIP-relative offsets borrowed from the profile,
 /// which lives as long as the run.
-fn replaced(profile: &'static Profile, name: &str) -> Result<winmac_game::hooks::Function, String> {
+fn replaced(profile: &'static Profile, name: &str) -> Result<silvex_game::hooks::Function, String> {
     let f = profile.function(name).ok_or_else(|| format!("no function {name} in [functions]"))?;
     if f.entry.is_empty() {
         return Err(format!("function {name} has no entry"));
     }
-    Ok(winmac_game::hooks::Function { rva: f.rva as usize, entry: &f.entry, rip_relative: &f.rip_relative })
+    Ok(silvex_game::hooks::Function { rva: f.rva as usize, entry: &f.entry, rip_relative: &f.rip_relative })
 }
 
 /// The offset of a function of `profile` that is only called.
@@ -273,14 +273,14 @@ fn called(profile: &Profile, name: &str) -> Result<usize, String> {
     profile.function(name).map(|f| f.rva as usize).ok_or_else(|| format!("no function {name} in [functions]"))
 }
 
-/// The mip streaming's replacement (`WINMAC_MIPS_ON_CARD`, `crate::mips`).
+/// The mip streaming's replacement (`SVX_MIPS_ON_CARD`, `crate::mips`).
 /// Called once, before the title runs: a table made from the profile is
 /// kept for the run.
-pub fn mips(profile: Option<&'static Profile>) -> Result<(&'static winmac_game::mips::Mips, Origin), String> {
-    use winmac_game::mips::{CallSite, Calls, Globals, Mips, ViewFill, ViewLayout, ViewTexture};
-    let Some(p) = profile.or(profile::get()) else { return Ok((winmac_game::mips::mips(), Origin::BuiltIn)) };
+pub fn mips(profile: Option<&'static Profile>) -> Result<(&'static silvex_game::mips::Mips, Origin), String> {
+    use silvex_game::mips::{CallSite, Calls, Globals, Mips, ViewFill, ViewLayout, ViewTexture};
+    let Some(p) = profile.or(profile::get()) else { return Ok((silvex_game::mips::mips(), Origin::BuiltIn)) };
     let s = match p.section::<sec::Mips>("mips") {
-        None => return Ok((winmac_game::mips::mips(), Origin::BuiltIn)),
+        None => return Ok((silvex_game::mips::mips(), Origin::BuiltIn)),
         Some(read) => read.map_err(|e| format!("the profile's [mips]: {e}"))?,
     };
     let made = (|| -> Result<Mips, String> {
@@ -411,12 +411,12 @@ pub fn mips(profile: Option<&'static Profile>) -> Result<(&'static winmac_game::
     Ok((Box::leak(Box::new(made)), Origin::Profile))
 }
 
-/// The pager's replacement (`WINMAC_PAGER_ARENA`, `crate::pager`). Called
+/// The pager's replacement (`SVX_PAGER_ARENA`, `crate::pager`). Called
 /// once, before the title runs: a table made from the profile is kept for
 /// the run. The functions keep the built-in table's names for what is said.
-pub fn pager(profile: Option<&'static Profile>) -> Result<(&'static winmac_game::pager::Pager, Origin), String> {
-    use winmac_game::pager::{Entry, Pager};
-    let built_in = winmac_game::pager::pager();
+pub fn pager(profile: Option<&'static Profile>) -> Result<(&'static silvex_game::pager::Pager, Origin), String> {
+    use silvex_game::pager::{Entry, Pager};
+    let built_in = silvex_game::pager::pager();
     let Some(p) = profile.or(profile::get()) else { return Ok((built_in, Origin::BuiltIn)) };
     let s = match p.section::<sec::Pager>("pager") {
         None => return Ok((built_in, Origin::BuiltIn)),
@@ -469,28 +469,28 @@ fn kept_slice<T>(items: Vec<T>) -> &'static [T] {
 
 /// A site of the recording threads' table, its bytes borrowed from the
 /// section, which is kept for the run.
-fn subrender_site(code: &'static sec::Code) -> winmac_game::subrender::Site {
-    winmac_game::subrender::Site { rva: code.rva as usize, old: &code.bytes }
+fn subrender_site(code: &'static sec::Code) -> silvex_game::subrender::Site {
+    silvex_game::subrender::Site { rva: code.rva as usize, old: &code.bytes }
 }
 
 /// `N` sites, or why not.
-fn subrender_sites<const N: usize>(what: &str, codes: &'static [sec::Code]) -> Result<[winmac_game::subrender::Site; N], String> {
+fn subrender_sites<const N: usize>(what: &str, codes: &'static [sec::Code]) -> Result<[silvex_game::subrender::Site; N], String> {
     let sites: Vec<_> = codes.iter().map(subrender_site).collect();
     sites.try_into().map_err(|v: Vec<_>| format!("{} {what}, not {N}", v.len()))
 }
 
 /// A direct call of five bytes.
-fn subrender_call(code: &sec::Code) -> Result<winmac_game::subrender::CallSite, String> {
+fn subrender_call(code: &sec::Code) -> Result<silvex_game::subrender::CallSite, String> {
     let bytes: [u8; 5] = code.bytes.as_slice().try_into().map_err(|_| format!("the call at {:#x} is not five bytes", code.rva))?;
-    Ok(winmac_game::subrender::CallSite { rva: code.rva as usize, bytes })
+    Ok(silvex_game::subrender::CallSite { rva: code.rva as usize, bytes })
 }
 
-/// The recording threads (`WINMAC_SUBRENDER_WORKERS`, `crate::subrender`):
+/// The recording threads (`SVX_SUBRENDER_WORKERS`, `crate::subrender`):
 /// the profile's `[subrender]`, its offsets inline (every byte it would
 /// change is compared before any is). Called once, before the image's code
 /// is changed: a table made from the profile is kept for the run.
-pub fn subrender(profile: Option<&'static Profile>) -> Result<(&'static winmac_game::subrender::Subrender, Origin), String> {
-    use winmac_game::subrender as w;
+pub fn subrender(profile: Option<&'static Profile>) -> Result<(&'static silvex_game::subrender::Subrender, Origin), String> {
+    use silvex_game::subrender as w;
     let Some(p) = profile.or(profile::get()) else { return Ok((w::subrender(), Origin::BuiltIn)) };
     let s: &'static sec::Subrender = match p.section::<sec::Subrender>("subrender") {
         None => return Ok((w::subrender(), Origin::BuiltIn)),
@@ -601,11 +601,11 @@ pub fn subrender(profile: Option<&'static Profile>) -> Result<(&'static winmac_g
 }
 
 /// The defaults of the switches that name the title's shader programs
-/// (`winmac_gpu::title_defaults`): the profile's `[shaders]`, else the
+/// (`silvex_gpu::title_defaults`): the profile's `[shaders]`, else the
 /// built-in values.
-pub fn shaders(profile: Option<&Profile>) -> Result<(winmac_gpu::title_defaults::Defaults, Origin), String> {
+pub fn shaders(profile: Option<&Profile>) -> Result<(silvex_gpu::title_defaults::Defaults, Origin), String> {
     let found = from_profile(profile, "shaders", |p| {
-        Some(p.section::<sec::Shaders>("shaders")?.map(|s| winmac_gpu::title_defaults::Defaults {
+        Some(p.section::<sec::Shaders>("shaders")?.map(|s| silvex_gpu::title_defaults::Defaults {
             uav_size_level0: s.uav_size_level0,
             halves_whole_wave_lds: s.halves_whole_wave_lds,
             no_depth_write: s.no_depth_write,
@@ -613,14 +613,14 @@ pub fn shaders(profile: Option<&Profile>) -> Result<(winmac_gpu::title_defaults:
             exposure: s.exposure.map(|e| (e.program, e.step_byte)),
         }))
     });
-    choose(found, winmac_gpu::title_defaults::built_in)
+    choose(found, silvex_gpu::title_defaults::built_in)
 }
 
 /// The same defaults for a command other than `run`, which has no
 /// executable to check a profile against: the `[shaders]` of the profile
-/// `WINMAC_TITLE_PROFILE` or `title_profile` names (read, not checked), else
+/// `SVX_TITLE_PROFILE` or `title_profile` names (read, not checked), else
 /// the built-in values, so that a cache `translate` warms keys as a run's.
-pub fn shaders_for_tools(cfg: &winmac_core::Config) -> winmac_gpu::title_defaults::Defaults {
+pub fn shaders_for_tools(cfg: &silvex_core::Config) -> silvex_gpu::title_defaults::Defaults {
     let source = profile::source(std::env::var_os(profile::SWITCH), cfg.title_profile.as_deref(), &cfg.data_dir);
     if let profile::Source::File(path) = source {
         match profile::read(&path).and_then(|p| shaders(Some(&p))) {
@@ -628,19 +628,19 @@ pub fn shaders_for_tools(cfg: &winmac_core::Config) -> winmac_gpu::title_default
             Err(why) => tracing::warn!("{}: {why}: the shader switches take the built-in defaults", path.display()),
         }
     }
-    winmac_gpu::title_defaults::built_in()
+    silvex_gpu::title_defaults::built_in()
 }
 
 /// A patch site: its offset, the bytes there, the bytes put there.
 pub type PatchSite = (u32, Vec<u8>, Vec<u8>);
 
-/// The hang watchdog's patches (`WINMAC_NO_HANG_WATCHDOG`): the profile's
+/// The hang watchdog's patches (`SVX_NO_HANG_WATCHDOG`): the profile's
 /// `[patches.hang_watchdog]`, else the built-in ones.
 pub fn hang_watchdog(profile: Option<&Profile>) -> (Vec<PatchSite>, Origin) {
     match profile.or(profile::get()).and_then(|p| p.patches("hang_watchdog")) {
         Some(patches) => (patches.sites.iter().map(|s| (s.rva, s.old.clone(), s.new.clone())).collect(), Origin::Profile),
         None => (
-            winmac_game::KNOWN_BUILD
+            silvex_game::KNOWN_BUILD
                 .hang_watchdog
                 .iter()
                 .map(|p| (p.rva, p.original.to_vec(), p.replacement.to_vec()))
@@ -655,7 +655,7 @@ pub fn hang_watchdog(profile: Option<&Profile>) -> (Vec<PatchSite>, Origin) {
 pub fn startup_archive(profile: Option<&Profile>) -> (String, Origin) {
     match profile.or(profile::get()).and_then(|p| p.image.startup_archive.clone()) {
         Some(name) => (name, Origin::Profile),
-        None => (winmac_game::KNOWN_BUILD.startup_archive.to_owned(), Origin::BuiltIn),
+        None => (silvex_game::KNOWN_BUILD.startup_archive.to_owned(), Origin::BuiltIn),
     }
 }
 
@@ -672,7 +672,7 @@ mod tests {
         let mb = map_budget::built_in();
         let ts = time_step::built_in();
         let sb = stream_budget::built_in();
-        let h = winmac_game::hooks::hooks();
+        let h = silvex_game::hooks::hooks();
         let (alloc, free) = (h.bvh_alloc.unwrap(), h.bvh_free.unwrap());
         let bytes = |b: &[u8]| format!("{b:?}");
         let code = |(at, b): &(u32, Vec<u8>)| format!("{{ rva = {at}, bytes = {} }}", bytes(b));
@@ -764,7 +764,7 @@ arena = "arena"
         assert_eq!(stream_budget(Some(&p)).unwrap(), (stream_budget::built_in(), Origin::Profile));
         let (bvh_table, origin) = bvh(Some(&p)).unwrap().unwrap();
         assert_eq!(origin, Origin::Profile);
-        assert_eq!(bvh_table.alloc, (&winmac_game::hooks::hooks().bvh_alloc.unwrap()).into());
+        assert_eq!(bvh_table.alloc, (&silvex_game::hooks::hooks().bvh_alloc.unwrap()).into());
         assert_eq!(bvh_table.alloc_fail, None);
         assert_eq!(hang_watchdog(Some(&p)), (vec![(16, vec![1, 2], vec![3, 4])], Origin::Profile));
         assert_eq!(startup_archive(Some(&p)), ("other.rpf".to_owned(), Origin::Profile));
@@ -787,7 +787,7 @@ arena = "arena"
     /// its functions and globals) gives the built-in table back.
     #[test]
     fn the_pagers_table_comes_back_from_a_profile() {
-        let b = winmac_game::pager::pager();
+        let b = silvex_game::pager::pager();
         let entries = [&b.init, &b.alloc_map, &b.free_map, &b.span_encode, &b.readback_dest];
         let called = [
             ("substitute", b.substitute),
@@ -844,19 +844,19 @@ arena = "arena"
     }
 
     /// A profile written by `cargo xtask export-profile` from the same build
-    /// gives every table the built-in one: `WINMAC_TEST_PROFILE=<file>` and
+    /// gives every table the built-in one: `SVX_TEST_PROFILE=<file>` and
     /// `-- --ignored` (the file is the user's own; none is shipped).
     #[test]
-    #[ignore = "needs WINMAC_TEST_PROFILE, a profile of the build the built-in tables are for"]
+    #[ignore = "needs SVX_TEST_PROFILE, a profile of the build the built-in tables are for"]
     fn an_exported_profile_gives_the_built_in_tables() {
-        let path = std::env::var("WINMAC_TEST_PROFILE").expect("WINMAC_TEST_PROFILE names a profile");
+        let path = std::env::var("SVX_TEST_PROFILE").expect("SVX_TEST_PROFILE names a profile");
         let p = kept(&std::fs::read_to_string(&path).unwrap());
         let same = |what: &str, mine: String, built: String| assert_eq!(mine, built, "{what}");
         let (m, origin) = mips(Some(p)).unwrap();
         assert_eq!(origin, Origin::Profile);
-        same("mips", format!("{m:?}"), format!("{:?}", winmac_game::mips::mips()));
+        same("mips", format!("{m:?}"), format!("{:?}", silvex_game::mips::mips()));
         let (pg, origin) = pager(Some(p)).unwrap();
-        assert_eq!((pg, origin), (winmac_game::pager::pager(), Origin::Profile));
+        assert_eq!((pg, origin), (silvex_game::pager::pager(), Origin::Profile));
         assert_eq!(probe_guard(Some(p)).unwrap(), (probe_guard::built_in(), Origin::Profile));
         assert_eq!(map_budget(Some(p)).unwrap(), (map_budget::built_in(), Origin::Profile));
         assert_eq!(time_step(Some(p)).unwrap(), (time_step::built_in(), Origin::Profile));
@@ -865,33 +865,33 @@ arena = "arena"
         assert_eq!(origin, Origin::Profile);
         same("descriptor sites", format!("{sites:?}"), format!("{:?}", descriptor_sites(None).unwrap().0));
         let (b, origin) = bvh(Some(p)).unwrap().unwrap();
-        let h = winmac_game::hooks::hooks();
+        let h = silvex_game::hooks::hooks();
         assert_eq!(origin, Origin::Profile);
         assert_eq!(b.alloc, (&h.bvh_alloc.unwrap()).into());
         assert_eq!(b.free, (&h.bvh_free.unwrap()).into());
         assert_eq!((b.arena, b.alloc_fail), (h.bvh_arena.unwrap(), h.bvh_alloc_fail));
         let (sub, origin) = subrender(Some(p)).unwrap();
         assert_eq!(origin, Origin::Profile);
-        same("subrender", format!("{sub:?}"), format!("{:?}", winmac_game::subrender::subrender()));
-        assert_eq!(shaders(Some(p)).unwrap(), (winmac_gpu::title_defaults::built_in(), Origin::Profile));
+        same("subrender", format!("{sub:?}"), format!("{:?}", silvex_game::subrender::subrender()));
+        assert_eq!(shaders(Some(p)).unwrap(), (silvex_gpu::title_defaults::built_in(), Origin::Profile));
         assert_eq!(hang_watchdog(Some(p)).0, hang_watchdog(None).0);
-        assert_eq!(startup_archive(Some(p)).0, winmac_game::KNOWN_BUILD.startup_archive);
+        assert_eq!(startup_archive(Some(p)).0, silvex_game::KNOWN_BUILD.startup_archive);
     }
 
     #[test]
     fn a_section_the_profile_lacks_is_the_built_in_one() {
         let p = Profile::parse("format = 1\n[image]\nunverified = true\n", Path::new("p.toml")).unwrap();
         assert_eq!(probe_guard(Some(&p)).unwrap().1, Origin::BuiltIn);
-        assert_eq!(descriptor_sites(Some(&p)).unwrap().0.len(), winmac_loader::descriptor_sites::SITES.len());
+        assert_eq!(descriptor_sites(Some(&p)).unwrap().0.len(), silvex_loader::descriptor_sites::SITES.len());
         assert_eq!(hang_watchdog(Some(&p)).1, Origin::BuiltIn);
-        assert_eq!(startup_archive(Some(&p)).0, winmac_game::KNOWN_BUILD.startup_archive);
+        assert_eq!(startup_archive(Some(&p)).0, silvex_game::KNOWN_BUILD.startup_archive);
         assert_eq!(bvh(Some(&p)).unwrap().unwrap().1, Origin::BuiltIn);
     }
 
     #[test]
     fn the_output_size_comes_from_the_profile_else_built_in() {
         let none = Profile::parse("format = 1\n[image]\nunverified = true\n", Path::new("p.toml")).unwrap();
-        assert_eq!(resolution(Some(&none)), Ok((winmac_loader::resolution::built_in(), Origin::BuiltIn)));
+        assert_eq!(resolution(Some(&none)), Ok((silvex_loader::resolution::built_in(), Origin::BuiltIn)));
         let text = "format = 1\n[image]\nunverified = true\n[resolution]\n\
                     output = { rva = 0x10, bytes = [1, 2] }\npool_check = { rva = 0x20, bytes = [3] }\n\
                     divide = { rva = 0x30, bytes = [4] }\npadding = { rva = 0x40, bytes = [0xcc] }\n\
@@ -908,7 +908,7 @@ arena = "arena"
     #[test]
     fn the_upscaler_table_comes_from_the_profile_else_built_in() {
         let none = Profile::parse("format = 1\n[image]\nunverified = true\n", Path::new("p.toml")).unwrap();
-        assert_eq!(upscaler(Some(&none)), Ok((winmac_loader::upscaler::built_in(), Origin::BuiltIn)));
+        assert_eq!(upscaler(Some(&none)), Ok((silvex_loader::upscaler::built_in(), Origin::BuiltIn)));
         let text = "format = 1\n[image]\nunverified = true\n[upscaler]\n\
                     picker = { rva = 0x10, bytes = [1, 2] }\npicker_copy = { rva = 0x20, bytes = [3] }\n\
                     own_scale = { rva = 0x30, bytes = [4] }\nown_scale_max = { rva = 0x40, bytes = [5] }\n\
@@ -924,7 +924,7 @@ arena = "arena"
     #[test]
     fn the_virtual_ui_table_comes_from_the_profile_else_built_in() {
         let none = Profile::parse("format = 1\n[image]\nunverified = true\n", Path::new("p.toml")).unwrap();
-        assert_eq!(virtual_ui(Some(&none)), Ok((winmac_loader::virtual_ui::built_in(), Origin::BuiltIn)));
+        assert_eq!(virtual_ui(Some(&none)), Ok((silvex_loader::virtual_ui::built_in(), Origin::BuiltIn)));
         let text = "format = 1\n[image]\nunverified = true\n[virtual_ui]\n\
                     ui_res_w = { rva = 0x10, bytes = [1] }\nui_res_h = { rva = 0x20, bytes = [2] }\n\
                     ui_res_wh = { rva = 0x30, bytes = [3] }\nui_grc_vp = { rva = 0x40, bytes = [4] }\n\

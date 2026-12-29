@@ -1,5 +1,5 @@
 //! Residency of the textures shaders reach through heap entries
-//! (`WINMAC_METAL_TEXTURE_RESIDENCY=1`, off by default).
+//! (`SVX_METAL_TEXTURE_RESIDENCY=1`, off by default).
 //!
 //! A converted shader reads a texture through the `gpuResourceID` in a
 //! descriptor table entry, which Metal does not follow: the texture has to
@@ -28,10 +28,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 type Texture = Retained<ProtocolObject<dyn MTLTexture>>;
 type ResidencySet = Retained<ProtocolObject<dyn MTLResidencySet>>;
 
-/// Whether the switch is on (`WINMAC_METAL_TEXTURE_RESIDENCY=1`).
+/// Whether the switch is on (`SVX_METAL_TEXTURE_RESIDENCY=1`).
 pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("WINMAC_METAL_TEXTURE_RESIDENCY").is_ok_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var("SVX_METAL_TEXTURE_RESIDENCY").is_ok_and(|v| v == "1"))
 }
 
 /// A residency set of textures with its uncommitted changes counted.
@@ -162,7 +162,7 @@ pub fn attach(
     }
     let Some(set) = Set::new(device, 4096) else {
         eprintln!(
-            "winmac-metal: WINMAC_METAL_TEXTURE_RESIDENCY=1 but this Metal has no residency sets"
+            "silvex-metal: SVX_METAL_TEXTURE_RESIDENCY=1 but this Metal has no residency sets"
         );
         return false;
     };
@@ -175,7 +175,7 @@ pub fn attach(
         set.add_all(&kept);
         set.commit();
         eprintln!(
-            "winmac-metal: texture residency set attached, {} textures so far",
+            "silvex-metal: texture residency set attached, {} textures so far",
             set.len()
         );
     }
@@ -570,11 +570,11 @@ mod tests {
         // SAFETY: this test is the only reader and writer of the variable
         // before `enabled` reads it, and no other thread reads the
         // environment meanwhile.
-        unsafe { std::env::set_var("WINMAC_METAL_TEXTURE_RESIDENCY", "1") };
+        unsafe { std::env::set_var("SVX_METAL_TEXTURE_RESIDENCY", "1") };
         assert!(enabled());
         let base = textures(&rig.device, &rig.queue, 1).remove(0);
         // One kept before the set exists, found when it starts.
-        let v = |id: u32| winmac_metal_proto::TextureView {
+        let v = |id: u32| silvex_metal_proto::TextureView {
             view: id,
             texture: 1,
             texture_type: 2,
@@ -709,7 +709,7 @@ mod tests {
     /// the number of textures: the CPU time a pass takes to encode, the time
     /// to commit and finish a command buffer of such passes, and the set's
     /// own costs (making it, adding, removing). Run with
-    /// `cargo test -p winmac-metal-host --release --target x86_64-apple-darwin -- --ignored --nocapture cost_of_residency_per_pass`.
+    /// `cargo test -p silvex-metal-host --release --target x86_64-apple-darwin -- --ignored --nocapture cost_of_residency_per_pass`.
     #[test]
     #[ignore = "a measurement: prints a table"]
     fn cost_of_residency_per_pass() {

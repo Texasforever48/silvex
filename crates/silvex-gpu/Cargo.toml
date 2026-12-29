@@ -1,5 +1,5 @@
 [package]
-name = "winmac-gpu"
+name = "silvex-gpu"
 description = "D3D12.X command streams and GPU memory, translated onto host D3D12."
 version.workspace = true
 edition.workspace = true
@@ -12,9 +12,9 @@ blake3.workspace = true
 miniz_oxide.workspace = true
 tracing.workspace = true
 anyhow.workspace = true
-winmac-formats.workspace = true
-winmac-shader = { workspace = true, features = ["host"] }
-winmac-metal-proto = { path = "../silvex-metal-proto" }
+silvex-formats.workspace = true
+silvex-shader = { workspace = true, features = ["host"] }
+silvex-metal-proto = { path = "../silvex-metal-proto" }
 # The runtime's global allocator under the heap profiler (feature `mimalloc`; MIT, Microsoft's mimalloc). Off: the
 # system allocator, which under Wine is the Wine heap.
 mimalloc = { version = "0.1", default-features = false, optional = true }
@@ -25,7 +25,7 @@ tracing-subscriber.workspace = true
 tempfile.workspace = true
 # Itself, with what its own tests of the frame recorder need
 # (`tests/replay.rs` runs a made-up frame through the host layer).
-winmac-gpu = { path = ".", features = ["replay-testing"] }
+silvex-gpu = { path = ".", features = ["replay-testing"] }
 
 [features]
 # Debugging switches (frame capture, the host debug layer, per-draw data).
@@ -40,8 +40,8 @@ mimalloc = ["dep:mimalloc"]
 workspace = true
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-winmac-core.workspace = true
-winmac-pipeline.workspace = true
+silvex-core.workspace = true
+silvex-pipeline.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 rayon.workspace = true

@@ -56,7 +56,7 @@ impl Pair {
 #[test]
 fn version_and_builtin_tables_match_reference() {
     assert_eq!(TABLES_SIZE, reference::TABLES_SIZE);
-    assert_eq!(TABLES_VAR, "WINMAC_BCPACK_TABLES");
+    assert_eq!(TABLES_VAR, "SVX_BCPACK_TABLES");
     assert_eq!(old_bc7_reading(), reference::old_bc7_reading());
     assert_eq!(fast_bcpack::VERSION, "0.2.0");
     assert!(Tables::builtin().is_ok());
@@ -64,7 +64,7 @@ fn version_and_builtin_tables_match_reference() {
 
 #[test]
 fn from_user_file_honors_tables_var() {
-    let dir = std::env::temp_dir().join(format!("winmac-bcpack-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("silvex-bcpack-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let good = dir.join("tables.bin");
     std::fs::write(&good, BUILTIN).unwrap();

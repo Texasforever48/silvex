@@ -1,5 +1,5 @@
 // WinMac by sahib453 and the WinMac contributors, https://github.com/sahib453/WinMac. GPL-3.0-or-later, credit required: see NOTICE.
-//! macOS port (`WINMAC_SLEEP_DIRECT`; off in the code, the Mac launcher sets `1`): the title's `Sleep`
+//! macOS port (`SVX_SLEEP_DIRECT`; off in the code, the Mac launcher sets `1`): the title's `Sleep`
 //! without Wine's yield.
 //!
 //! Wine's `NtDelayExecution` calls `sched_yield` before every sleep, and for
@@ -8,7 +8,7 @@
 //! real-time threads included. The title's mixer paces its 5.33 ms blocks
 //! with `Sleep(2)` and its output thread calls `Sleep(0)` between the 10 ms
 //! periods it writes: under CPU load those calls were measured
-//! (`WINMAC_FRAME_WAITS=1`) at exactly 10.0 ms again and again, the mixer
+//! (`SVX_FRAME_WAITS=1`) at exactly 10.0 ms again and again, the mixer
 //! fell from 187.5 to 155-176 blocks a second and the sound stuttered.
 //!
 //! With the switch a timed sleep is a wait with a time limit on an event
@@ -24,7 +24,7 @@ use std::sync::OnceLock;
 use crate::{HleModule, hle_export};
 
 /// The switch.
-pub(crate) const SWITCH: &str = "WINMAC_SLEEP_DIRECT";
+pub(crate) const SWITCH: &str = "SVX_SLEEP_DIRECT";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Mode {

@@ -1,4 +1,4 @@
-//! mac: `WINMAC_WIRE_OVERLAY=1` (set by the launcher; `0` turns it off): overhead wires drawn again at output resolution after the
+//! mac: `SVX_WIRE_OVERLAY=1` (set by the launcher; `0` turns it off): overhead wires drawn again at output resolution after the
 //! temporal upscale.
 //!
 //! The title draws power lines and similar thin geometry with conservative rasterization, which lights
@@ -29,24 +29,24 @@
 //! Adapted from earlier GPL-3.0-or-later projects (see NOTICE).
 //!
 //! Switches (read once):
-//! - `WINMAC_WIRE_OVERLAY=1`: on (the launcher sets it; unset or `0`: off).
-//! - `WINMAC_WIRE_OVERLAY_COLOR=r,g,b` (or one value): linear colour wires darken toward (0.05).
-//! - `WINMAC_WIRE_OVERLAY_SAMPLES=1|4|9`: draws per wire at sub-pixel offsets (9, a 3x3 grid).
-//! - `WINMAC_WIRE_OVERLAY_GAIN`: coverage multiplier (0.85).
-//! - `WINMAC_WIRE_OVERLAY_BIAS`: relative depth tolerance (0.01).
-//! - `WINMAC_WIRE_OVERLAY_FADE=<metres>`: fades wires out toward this distance (140; 0: none; reversed
+//! - `SVX_WIRE_OVERLAY=1`: on (the launcher sets it; unset or `0`: off).
+//! - `SVX_WIRE_OVERLAY_COLOR=r,g,b` (or one value): linear colour wires darken toward (0.05).
+//! - `SVX_WIRE_OVERLAY_SAMPLES=1|4|9`: draws per wire at sub-pixel offsets (9, a 3x3 grid).
+//! - `SVX_WIRE_OVERLAY_GAIN`: coverage multiplier (0.85).
+//! - `SVX_WIRE_OVERLAY_BIAS`: relative depth tolerance (0.01).
+//! - `SVX_WIRE_OVERLAY_FADE=<metres>`: fades wires out toward this distance (140; 0: none; reversed
 //!   depth only).
-//! - `WINMAC_WIRE_OVERLAY_DARK` (read by the bridge, `wire-overlay.h`): a wire is at most this part as bright as what is
+//! - `SVX_WIRE_OVERLAY_DARK` (read by the bridge, `wire-overlay.h`): a wire is at most this part as bright as what is
 //!   behind it (0.2; 0: the colour alone, which is no darker than a sky at dawn or by night).
-//! - `WINMAC_WIRE_OVERLAY_OPACITY`: how strongly the title's own opacity of a wire counts (4: a wire it
+//! - `SVX_WIRE_OVERLAY_OPACITY`: how strongly the title's own opacity of a wire counts (4: a wire it
 //!   draws in a quarter of its pixels or more is drawn in full, one it fades out is not drawn; 0: not at all).
-//! - `WINMAC_WIRE_OVERLAY_STEADY=0`: draws the wires with the jitter in them and shifts the coverage by all of it.
-//! - `WINMAC_WIRE_OVERLAY_ONCE=1`: the title's own wires are left out of the G-buffer where the overlay draws them. Else
+//! - `SVX_WIRE_OVERLAY_STEADY=0`: draws the wires with the jitter in them and shifts the coverage by all of it.
+//! - `SVX_WIRE_OVERLAY_ONCE=1`: the title's own wires are left out of the G-buffer where the overlay draws them. Else
 //!   they stay under it as broken lines the upscaler cannot hold, and the wires get dark beads that flicker as the camera
 //!   moves, the more the smaller the render size. Fades at 250 metres instead of 140 then.
-//! - `WINMAC_WIRE_OVERLAY_SPREAD=1`: the 9 draws of a wire at 9 different heights and sides of the pixel instead of a 3x3
+//! - `SVX_WIRE_OVERLAY_SPREAD=1`: the 9 draws of a wire at 9 different heights and sides of the pixel instead of a 3x3
 //!   grid, whose 3 heights make a nearly level wire change its weight in steps of a third.
-//! - `WINMAC_WIRE_OVERLAY_JITTER=1|-1|0`: takes the upscaler's jitter out of the coverage (1), adds it
+//! - `SVX_WIRE_OVERLAY_JITTER=1|-1|0`: takes the upscaler's jitter out of the coverage (1), adds it
 //!   (-1) or leaves it (0).
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -76,7 +76,7 @@ fn env_f32(name: &str) -> Option<f32> {
 fn config() -> &'static Config {
     static C: OnceLock<Config> = OnceLock::new();
     C.get_or_init(|| {
-        let color = std::env::var("WINMAC_WIRE_OVERLAY_COLOR")
+        let color = std::env::var("SVX_WIRE_OVERLAY_COLOR")
             .ok()
             .and_then(|v| {
                 let parts: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse::<f32>().ok()).collect();
@@ -87,19 +87,19 @@ fn config() -> &'static Config {
                 }
             })
             .map_or([0.05; 3], |c| c.map(|x| x.max(0.0)));
-        let n = std::env::var("WINMAC_WIRE_OVERLAY_SAMPLES").ok().and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(9);
-        let once = crate::switch::on("WINMAC_WIRE_OVERLAY_ONCE");
+        let n = std::env::var("SVX_WIRE_OVERLAY_SAMPLES").ok().and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(9);
+        let once = crate::switch::on("SVX_WIRE_OVERLAY_ONCE");
         let c = Config {
-            on: crate::switch::on("WINMAC_WIRE_OVERLAY"),
+            on: crate::switch::on("SVX_WIRE_OVERLAY"),
             color,
-            gain: env_f32("WINMAC_WIRE_OVERLAY_GAIN").map_or(0.85, |g| g.max(0.0)),
-            bias: env_f32("WINMAC_WIRE_OVERLAY_BIAS").map_or(0.01, |b| b.clamp(0.0, 1.0)),
-            fade: env_f32("WINMAC_WIRE_OVERLAY_FADE").map_or(if once { 250.0 } else { 140.0 }, |f| f.max(0.0)),
-            jitter: env_f32("WINMAC_WIRE_OVERLAY_JITTER").map_or(1.0, |j| j.clamp(-1.0, 1.0)),
-            opacity: env_f32("WINMAC_WIRE_OVERLAY_OPACITY").map_or(4.0, |o| o.max(0.0)),
-            steady: std::env::var("WINMAC_WIRE_OVERLAY_STEADY").map_or(true, |v| v.trim() != "0"),
+            gain: env_f32("SVX_WIRE_OVERLAY_GAIN").map_or(0.85, |g| g.max(0.0)),
+            bias: env_f32("SVX_WIRE_OVERLAY_BIAS").map_or(0.01, |b| b.clamp(0.0, 1.0)),
+            fade: env_f32("SVX_WIRE_OVERLAY_FADE").map_or(if once { 250.0 } else { 140.0 }, |f| f.max(0.0)),
+            jitter: env_f32("SVX_WIRE_OVERLAY_JITTER").map_or(1.0, |j| j.clamp(-1.0, 1.0)),
+            opacity: env_f32("SVX_WIRE_OVERLAY_OPACITY").map_or(4.0, |o| o.max(0.0)),
+            steady: std::env::var("SVX_WIRE_OVERLAY_STEADY").map_or(true, |v| v.trim() != "0"),
             once,
-            samples: if crate::switch::on("WINMAC_WIRE_OVERLAY_SPREAD") && n > 4 { spread_offsets() } else { sample_offsets(n) },
+            samples: if crate::switch::on("SVX_WIRE_OVERLAY_SPREAD") && n > 4 { spread_offsets() } else { sample_offsets(n) },
         };
         if c.on {
             tracing::info!(
@@ -112,7 +112,7 @@ fn config() -> &'static Config {
                 opacity = c.opacity,
                 steady = c.steady,
                 once = c.once,
-                "WINMAC_WIRE_OVERLAY: wires drawn again at output resolution after the upscale"
+                "SVX_WIRE_OVERLAY: wires drawn again at output resolution after the upscale"
             );
         }
         c
@@ -132,7 +132,7 @@ fn sample_offsets(n: u32) -> Vec<(f32, f32)> {
     (0..grid * grid).map(|i| (first + (i % grid) as f32 * step, first + (i / grid) as f32 * step)).collect()
 }
 
-/// `WINMAC_WIRE_OVERLAY_SPREAD`: 9 offsets of which no two share a row or a column of a 9x9 grid over the pixel.
+/// `SVX_WIRE_OVERLAY_SPREAD`: 9 offsets of which no two share a row or a column of a 9x9 grid over the pixel.
 fn spread_offsets() -> Vec<(f32, f32)> {
     [4u8, 8, 2, 6, 0, 5, 1, 7, 3].iter().enumerate().map(|(x, &y)| ((x as f32 - 4.0) / 9.0, (f32::from(y) - 4.0) / 9.0)).collect()
 }
@@ -140,7 +140,7 @@ fn spread_offsets() -> Vec<(f32, f32)> {
 /// The frame of the last [`resolve`] that had something to draw over.
 static RESOLVED: AtomicU64 = AtomicU64::new(u64::MAX);
 
-/// `WINMAC_WIRE_OVERLAY_ONCE`: whether a kept wire draw with these viewports needs no place in the scene: the overlay ran in
+/// `SVX_WIRE_OVERLAY_ONCE`: whether a kept wire draw with these viewports needs no place in the scene: the overlay ran in
 /// one of the last frames and takes it (the main view's).
 pub(crate) fn alone(viewports: &[[f32; 6]]) -> bool {
     config().once
@@ -148,7 +148,7 @@ pub(crate) fn alone(viewports: &[[f32; 6]]) -> bool {
         && lock(&LAST).is_some_and(|t| viewports.first().is_some_and(|v| scale(v, t.output).is_some()))
 }
 
-/// Whether `WINMAC_WIRE_OVERLAY` is on for this run.
+/// Whether `SVX_WIRE_OVERLAY` is on for this run.
 pub(crate) fn on() -> bool {
     config().on
 }
@@ -412,7 +412,7 @@ pub(crate) fn resolve(t: &Target) -> Option<Stream> {
             steady = STEADY[0].load(Ordering::Relaxed),
             shifted = STEADY[1].load(Ordering::Relaxed),
             mixed = STEADY[2].load(Ordering::Relaxed),
-            "WINMAC_WIRE_OVERLAY: wires drawn again"
+            "SVX_WIRE_OVERLAY: wires drawn again"
         );
     }
     Some(s)

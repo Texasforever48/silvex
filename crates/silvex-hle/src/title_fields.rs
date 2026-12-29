@@ -1,8 +1,8 @@
-//! The title's own render settings, by name: `WINMAC_TITLE_SET` and `WINMAC_TITLE_DUMP`.
+//! The title's own render settings, by name: `SVX_TITLE_SET` and `SVX_TITLE_DUMP`.
 //!
 //! The title keeps its video and advanced graphics settings in one 0x6F8-byte block (the one the frame-rate
-//! limit and motion blur are written into, [`super::settings`]). `WINMAC_TITLE_SET=name=value,name=value`
-//! writes the named fields at every apply; `WINMAC_TITLE_DUMP=1` logs what the block holds for every field of
+//! limit and motion blur are written into, [`super::settings`]). `SVX_TITLE_SET=name=value,name=value`
+//! writes the named fields at every apply; `SVX_TITLE_DUMP=1` logs what the block holds for every field of
 //! [`FIELDS`] at the first apply, before anything is written (which is how to see what a console profile
 //! chose). Field offsets as found by earlier GPL-3.0-or-later projects (see NOTICE); beyond the frame-rate
 //! limit and motion blur none has been checked in play here, so a field is written only where the block
@@ -111,7 +111,7 @@ const FIELDS: &[(&str, usize, Kind)] = &[
 /// The block's size: a field must lie inside it.
 const BLOCK: usize = 0x6F8;
 
-/// `WINMAC_TITLE_SET`'s fields: offset, kind and the value's bytes (little endian; one for a bool).
+/// `SVX_TITLE_SET`'s fields: offset, kind and the value's bytes (little endian; one for a bool).
 type Field = (&'static str, usize, Kind, [u8; 4]);
 
 /// `SILVEX_LIVE`'s fields ([`super::live_file`]), and what the title held before each was first written.
@@ -125,19 +125,19 @@ pub(crate) fn live(text: &str) {
 
 fn asked() -> &'static [Field] {
     static ASKED: OnceLock<Vec<(&'static str, usize, Kind, [u8; 4])>> = OnceLock::new();
-    ASKED.get_or_init(|| parse(std::env::var("WINMAC_TITLE_SET").ok().as_deref().unwrap_or("")))
+    ASKED.get_or_init(|| parse(std::env::var("SVX_TITLE_SET").ok().as_deref().unwrap_or("")))
 }
 
 fn parse(text: &str) -> Vec<(&'static str, usize, Kind, [u8; 4])> {
     let mut out = Vec::new();
     for part in text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
         let Some((name, value)) = part.split_once('=') else {
-            tracing::warn!(part, "WINMAC_TITLE_SET: not name=value, ignored");
+            tracing::warn!(part, "SVX_TITLE_SET: not name=value, ignored");
             continue;
         };
         let (name, value) = (name.trim(), value.trim());
         let Some(&(key, at, kind)) = FIELDS.iter().find(|f| f.0 == name) else {
-            tracing::warn!(name, "WINMAC_TITLE_SET: no such field, ignored");
+            tracing::warn!(name, "SVX_TITLE_SET: no such field, ignored");
             continue;
         };
         let bytes = match kind {
@@ -152,7 +152,7 @@ fn parse(text: &str) -> Vec<(&'static str, usize, Kind, [u8; 4])> {
         };
         match bytes {
             Some(b) => out.push((key, at, kind, b)),
-            None => tracing::warn!(name, value, "WINMAC_TITLE_SET: not a value of this field's kind, ignored"),
+            None => tracing::warn!(name, value, "SVX_TITLE_SET: not a value of this field's kind, ignored"),
         }
     }
     out
@@ -178,14 +178,14 @@ unsafe fn held(settings: *const u8, at: usize, kind: Kind) -> Option<String> {
     }
 }
 
-/// Logs the block's fields once (`WINMAC_TITLE_DUMP=1`), then writes `WINMAC_TITLE_SET`'s.
+/// Logs the block's fields once (`SVX_TITLE_DUMP=1`), then writes `SVX_TITLE_SET`'s.
 ///
 /// # Safety
 /// `settings` points to the title's writable settings block of [`BLOCK`] bytes, on the applying thread.
 pub(crate) unsafe fn applying(settings: *mut u8) {
     static DUMP: std::sync::Once = std::sync::Once::new();
     DUMP.call_once(|| {
-        if std::env::var("WINMAC_TITLE_DUMP").is_ok_and(|v| v.trim() == "1") {
+        if std::env::var("SVX_TITLE_DUMP").is_ok_and(|v| v.trim() == "1") {
             for &(name, at, kind) in FIELDS {
                 // SAFETY: the caller's block.
                 let value = unsafe { held(settings, at, kind) };
@@ -211,7 +211,7 @@ pub(crate) unsafe fn applying(settings: *mut u8) {
         // SAFETY: the caller's block.
         let Some(was) = (unsafe { held(settings, at, kind) }) else {
             static SAID: std::sync::Once = std::sync::Once::new();
-            SAID.call_once(|| tracing::warn!(name, "WINMAC_TITLE_SET: the settings block holds no value of this field's kind there; left alone"));
+            SAID.call_once(|| tracing::warn!(name, "SVX_TITLE_SET: the settings block holds no value of this field's kind there; left alone"));
             continue;
         };
         let n = if kind == Kind::Bool { 1 } else { 4 };
@@ -220,7 +220,7 @@ pub(crate) unsafe fn applying(settings: *mut u8) {
         if !same {
             // SAFETY: as above.
             unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), settings.add(at), n) };
-            tracing::info!(name, was, "WINMAC_TITLE_SET: written into the title's settings");
+            tracing::info!(name, was, "SVX_TITLE_SET: written into the title's settings");
         }
     }
 }

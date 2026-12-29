@@ -1,6 +1,6 @@
-//! The title's output size, set by the layer: `WINMAC_OUTPUT=<w>x<h>`, one of
+//! The title's output size, set by the layer: `SVX_OUTPUT=<w>x<h>`, one of
 //! the title's display modes. Off unless set. Its places in the title's code
-//! come from the title profile's `[resolution]` (`winmac_game::profile::Resolution`),
+//! come from the title profile's `[resolution]` (`silvex_game::profile::Resolution`),
 //! else from [`built_in`]; every place is compared before anything is written.
 //!
 //! The title reads its output size from its saved settings and hands it to its
@@ -30,7 +30,7 @@
 //! and every site is compared with the image before anything is written.
 
 /// The switch.
-pub const SWITCH: &str = "WINMAC_OUTPUT";
+pub const SWITCH: &str = "SVX_OUTPUT";
 
 /// The places in the title's code (offsets in its image and the bytes found
 /// there) and its display modes.
@@ -158,7 +158,7 @@ fn fits_divide_guard(table: &Table) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// `table` for an image the ultrawide and 16:10 patches (`winmac-ultrawide`)
+/// `table` for an image the ultrawide and 16:10 patches (`silvex-ultrawide`)
 /// are in: their code takes the `int3` padding, so the divide guard goes to the
 /// zeros that end the last page of the title's code, past theirs.
 pub fn over_ultrawide(mut table: Table) -> Table {
@@ -238,7 +238,7 @@ pub type Site = (u32, Vec<u8>, Vec<u8>);
 
 /// The two divide-guard sites (`padding -> guard` and `divide -> call`), used
 /// both by [`sites`] and standalone when upscaler routing or render-scale
-/// overrides run without `WINMAC_OUTPUT`.
+/// overrides run without `SVX_OUTPUT`.
 pub fn divide_guard_sites(table: &Table) -> Result<Vec<Site>, &'static str> {
     fits_divide_guard(table)?;
     let (drva, dbytes) = &table.divide;
@@ -321,7 +321,7 @@ pub fn patch(base: u64, width: u32, height: u32, table: &Table) -> Result<(), St
 
 /// Installs only the divide-by-zero guard into the image mapped at `base`,
 /// before any title thread runs. Used when upscaler routing or render scale
-/// overrides run without `WINMAC_OUTPUT`.
+/// overrides run without `SVX_OUTPUT`.
 #[cfg(windows)]
 pub fn patch_divide_guard(base: u64, table: &Table) -> Result<(), String> {
     let sites = divide_guard_sites(table)?;

@@ -1,10 +1,10 @@
 //! The defaults of the switches that name the title's shader programs:
-//! `WINMAC_UAV_SIZE_LEVEL0`, `WINMAC_HALVES_WHOLE_WAVE_LDS`,
-//! `WINMAC_TEXTURE_BACK`, and the program `WINMAC_EXPOSURE_REALTIME`
+//! `SVX_UAV_SIZE_LEVEL0`, `SVX_HALVES_WHOLE_WAVE_LDS`,
+//! `SVX_TEXTURE_BACK`, and the program `SVX_EXPOSURE_REALTIME`
 //! changes. They come from the user's title profile (its `[shaders]`, which
 //! `apps/silvex` gives here at start), else from the values built in, until
 //! every profile carries them; a switch set in the environment wins over
-//! both. `WINMAC_NO_DEPTH_WRITE` is opt-in via the environment variable only
+//! both. `SVX_NO_DEPTH_WRITE` is opt-in via the environment variable only
 //! (never auto-enabled from defaults or profiles).
 //!
 //! Given once, before the first shader is translated; until then (and in a
@@ -68,10 +68,10 @@ pub(crate) fn switch(name: &str) -> Option<String> {
 
 fn default_of(d: &Defaults, name: &str) -> Option<String> {
     match name {
-        "WINMAC_UAV_SIZE_LEVEL0" => d.uav_size_level0.clone(),
-        "WINMAC_HALVES_WHOLE_WAVE_LDS" => d.halves_whole_wave_lds.clone(),
-        "WINMAC_NO_DEPTH_WRITE" => d.no_depth_write.clone(),
-        "WINMAC_TEXTURE_BACK" => d.texture_back.clone(),
+        "SVX_UAV_SIZE_LEVEL0" => d.uav_size_level0.clone(),
+        "SVX_HALVES_WHOLE_WAVE_LDS" => d.halves_whole_wave_lds.clone(),
+        "SVX_NO_DEPTH_WRITE" => d.no_depth_write.clone(),
+        "SVX_TEXTURE_BACK" => d.texture_back.clone(),
         _ => None,
     }
 }
@@ -88,10 +88,10 @@ mod tests {
     #[test]
     fn each_switch_has_its_own_default() {
         let d = Defaults { uav_size_level0: Some("a".into()), no_depth_write: Some("b".into()), ..Default::default() };
-        assert_eq!(default_of(&d, "WINMAC_UAV_SIZE_LEVEL0").as_deref(), Some("a"));
-        assert_eq!(default_of(&d, "WINMAC_NO_DEPTH_WRITE").as_deref(), Some("b"));
-        assert_eq!(default_of(&d, "WINMAC_TEXTURE_BACK"), None);
-        assert_eq!(default_of(&d, "WINMAC_SOMETHING_ELSE"), None);
+        assert_eq!(default_of(&d, "SVX_UAV_SIZE_LEVEL0").as_deref(), Some("a"));
+        assert_eq!(default_of(&d, "SVX_NO_DEPTH_WRITE").as_deref(), Some("b"));
+        assert_eq!(default_of(&d, "SVX_TEXTURE_BACK"), None);
+        assert_eq!(default_of(&d, "SVX_SOMETHING_ELSE"), None);
     }
 
     #[test]

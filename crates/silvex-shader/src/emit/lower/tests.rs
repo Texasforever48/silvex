@@ -2153,7 +2153,7 @@ fn a_title_memory_read_looks_up_the_next_page_only_with_the_setting() {
     assert_eq!(on.raw_load_args.len(), off.raw_load_args.len() + 2 + 4, "{:?}", on.raw_load_args);
 }
 
-/// Mac (`Mac::frame_seconds_at`, `WINMAC_EXPOSURE_REALTIME`): an
+/// Mac (`Mac::frame_seconds_at`, `SVX_EXPOSURE_REALTIME`): an
 /// `s_buffer_load_dwordx4` at byte `offset` of the view at table dword 0
 /// (of kind `kind`), each dword stored so all are read, lowered with
 /// `frame_seconds_at` = `at`: the user-data dwords the program reads that
