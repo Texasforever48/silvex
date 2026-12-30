@@ -11,6 +11,11 @@
 #define SVX_HAVE_MTL4FX 0
 #endif
 
+#if SVX_HAVE_MTL4
+// Protected by submit_lock, published with the matching depth and motion snapshot.
+static unsigned fg_snap_finish;
+#endif
+
 #if SVX_HAVE_MTL4FX
 
 #ifndef GT_MFX_TEMPORAL
@@ -979,6 +984,8 @@ static BOOL present_mtl4_body_impl(
     // Stage 1: offscreen FG interpolation / seeding on q4 (never blocks q4 on drawables).
     if (__builtin_expect(mfx_fg_enabled && mfx_fg_ok && (mfx_fg_mtl4_ok || fg_many()), 0)) {
         int has_snap = atomic_exchange_explicit(&fg_snap_valid, 0, memory_order_acq_rel);
+        const unsigned finish = has_snap && !fg_snap_from_pass ? fg_snap_finish : 0;
+        fg_snap_finish = 0;
         if (fg_pass_capture_enabled()) {
             if (!has_snap && src && pipeline) has_snap = fg_pass_capture_mtl4(src, q4, frame_id);
             fg_pass_reset_frame();
@@ -1059,7 +1066,10 @@ static BOOL present_mtl4_body_impl(
                 if (project) out_u |= MTLTextureUsageShaderWrite;
                 BOOL cut = project && (fg_snap_reset || fg_snap_dt > 0.180f
                     || (fg_prev_time_ns && now_ns() - fg_prev_time_ns > 180000000ull));
+                // Re-seed on a change of finish. Never interpolate across two colour treatments.
+                static unsigned prev_finish;
                 int prev_matches = atomic_load_explicit(&fg_prev_ready, memory_order_acquire)
+                    && prev_finish == finish
                     && fg_prev_split == split && !cut
                     && fg_prev_color != nil
                     && fg_prev_w == (u64)out_w && fg_prev_h == (u64)out_h
@@ -1072,6 +1082,7 @@ static BOOL present_mtl4_body_impl(
                         &fg_prev_color, &fg_prev_w, &fg_prev_h, &fg_prev_fmt, &fg_prev_usage,
                         out_w, out_h, src.pixelFormat, col_u, nil);
                     if (seed) {
+                        prev_finish = finish;
                         fg_seed_dst = seed;
                         fg_seeded_this_frame = 1;
                         atomic_store_explicit(&fg_prev_ready, 1, memory_order_release);
@@ -1328,6 +1339,7 @@ static BOOL present_mtl4_body_impl(
                             disp_half_dt = half_dt;
                             disp_bail_hold = bail_hold;
 
+                            prev_finish = finish;
                             present_src = split ? src : cur_c;
                             id<MTLTexture> tmp_t = fg_prev_color; fg_prev_color = fg_curr_color; fg_curr_color = tmp_t;
                             u64 tmp_u;
