@@ -81,8 +81,6 @@ Once setup finishes, open **Play** and choose how the game should run. One of th
    ```
 5. **Wait for shader preparation.** On the first native Metal launch, WinMac translates the shader pack before starting the game automatically. This can take several minutes. Subsequent launches reuse the cache. Metal builds pipelines as you play, so new effects can still cause short pauses.
 
-Using an AI agent? Point it at [AGENTS.md](../AGENTS.md): it has the setup, the run command, the defaults and what to tell you about the first run.
-
 `tools/macos/play-main-mac.sh "<title executable>"` alone runs the D3DMetal path, which has no Metal ray tracing.
 
 ---

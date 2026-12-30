@@ -9,6 +9,9 @@
 #include "native-batch.h"
 #include "native-position-tiles.h"
 #include "native-index-tiles.h"
+#if SVX_HAVE_MTL4FX
+#include "native-aa.h"
+#endif
 
 #ifndef GT_ACCEL
 #define GT_ACCEL 0xACCE10ull
@@ -1523,6 +1526,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                                     [cb_retain addObject:ow_slot->depth];
                                     [cb_retain addObject:ow_slot->motion];
                                     fg_pass_populate_snap_meta(ow_slot, rev);
+                                    fg_snap_finish = 0;
                                     atomic_store_explicit(&fg_snap_valid, 1, memory_order_release);
                                     fg_pass_log_once("m4-pre-overwrite", ow_slot->depth, ow_slot->motion, rev, smv_sx, smv_sy);
                                 }
@@ -2897,6 +2901,8 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                     [cb_retain addObject:color_view];
                 }
                 int did_mfx = 0;
+                unsigned finish = 0;
+                mfx_fg_init();
                 // HAND-OFF: the title's rendered frame -> the chosen upscaler (silvex-upscale.h) -> the title's own full-size texture.
                 // Nothing after this knows which one it was: the title draws its text on that texture and presents it, present()
                 // takes the real frame's screen texture first as ever, and the made frames start from the same picture.
@@ -2904,7 +2910,8 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                 static int up_was;
                 up_seen++;
                 int up_now = umode == 0 ? up_mode() : UP_METALFX, up_cas_on = umode == 0 && up_cas(), up_left = 0;
-                int up_after = up_cas_on || (umode == 0 && use_sharp > 0.001f && up_detail()); // the step after MetalFX is not its plain sharpening
+                int detail = umode == 0 && up_detail();
+                int up_after = up_cas_on || (use_sharp > 0.001f && detail); // the step after MetalFX is not its plain sharpening
                 struct up_frame uf = { color_view, depth_tex, motion_tex, (uflags & 0x20ull) ? nil : exp_tex, reactive_tex, dst_tex, in_w, in_h, out_w, out_h, jx, jy, mvx, mvy,
                                        pre_exp, use_sharp, cam_near, cam_far, cam_dt,
                                        // as for MetalFX below: a title without an exposure gets 1, or its own one with SVX_METALFX_AUTO_EXPOSURE=1
@@ -3210,7 +3217,25 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                                 // `SVX_METALFX_CALM` (mfx-calm.h): what blinks is held, then the rest goes on as before.
                                 static u64 upscaled4, calmed4;
                                 upscaled4++;
-                                float calm = (uflags & 0x8ull) != 0 && (depth_tex.usage & MTLTextureUsageShaderRead) != 0
+                                // One finish on the real picture, before UI composition and interpolation.
+                                // Keep the usual path if any required resource is unavailable.
+                                id<MTLComputePipelineState> native = nil;
+                                bool sky = false;
+                                bool smart = mfx_fg_enabled && fg_multiplier == 2 && mfx_fg_mtl4_ok
+                                    && fg_project_enabled && !fg_two_ahead()
+                                    && fg_settle_mode() == 1 && fg_settle_now() && fg_flow_div() == 2;
+                                if (native_aa_eligible(in_w, in_h, out_w, out_h, up_now == UP_METALFX,
+                                                       up_cas_on, hdr_on(), mfx_fg_enabled, smart)
+                                    && out_tex.pixelFormat == MTLPixelFormatRGBA16Float && native_aa_enabled()) {
+                                    sky = color_view.width == in_w && color_view.height == in_h
+                                        && native_aa_sky_depth(depth_tex, uflags, in_w, in_h);
+                                    native = native_aa_variant(dst_rgb9e5, sky, detail);
+                                    if (!native && sky) {
+                                        sky = false;
+                                        native = native_aa_variant(dst_rgb9e5, false, detail);
+                                    }
+                                }
+                                float calm = !native && (uflags & 0x8ull) != 0 && (depth_tex.usage & MTLTextureUsageShaderRead) != 0
                                     && (motion_tex.usage & MTLTextureUsageShaderRead) != 0 ? mfx_calm_amount() : 0.0f;
                                 float rim = calm > 0.0f ? mfx_rim_amount() : 0.0f;
                                 int packs = dst_rgb9e5 && use_sharp <= 0.001f && rim <= 0.0f && !up_cas_on;
@@ -3242,10 +3267,11 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                                         if (rim > 0.0f) rim_tex = ct.rim;
                                     }
                                 }
-                                id<MTLComputePipelineState> fp = did_mfx ? nil : rim_tex ? mfx_calm_pipeline(dst_rgb9e5 ? 4 : 3) : nil;
+                                id<MTLComputePipelineState> fp = native;
+                                if (!fp && !did_mfx && rim_tex) fp = mfx_calm_pipeline(dst_rgb9e5 ? 4 : 3);
                                 if (!fp) rim_tex = nil;
                                 // CAS or silvex-detail.h in place of the sharpening here; the soft outlines come first, unsharpened.
-                                if (up_after && !did_mfx && up_ready()) {
+                                if (!native && up_after && !did_mfx && up_ready()) {
                                     if (rim_tex) {
                                         static id<MTLTexture> soft_tex;
                                         static u64 sw, sh, sf, su;
@@ -3281,7 +3307,14 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                                         M4_RESET_C();
                                         [at_c setTexture:out_tex.gpuResourceID atIndex:0];
                                         [at_c setTexture:dst_tex.gpuResourceID atIndex:1];
-                                        if (rim_tex) [at_c setTexture:rim_tex.gpuResourceID atIndex:2];
+                                        if (native) {
+                                            fa.a.pad = native_aa_daylight();
+                                            [at_c setTexture:native_grade_table().gpuResourceID atIndex:2];
+                                            if (sky) [at_c setTexture:depth_tex.gpuResourceID atIndex:3];
+                                            finish = 1u | (sky ? 2u : 0u) | (detail ? 4u : 0u);
+                                        } else if (rim_tex) {
+                                            [at_c setTexture:rim_tex.gpuResourceID atIndex:2];
+                                        }
                                         [at_c setAddress:M4_TLAB(&fa, sizeof(fa)) atIndex:0];
                                         [ce4 dispatchThreadgroups:MTLSizeMake((out_w + 7) / 8, (out_h + 7) / 8, 1)
                                             threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
@@ -3471,7 +3504,6 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                     }
                 }
                 // Snapshot depth & motion vectors for MetalFX Frame Generation natively on Metal 4.
-                mfx_fg_init();
                 if (mfx_fg_enabled && mfx_fg_ok && depth_tex && motion_tex
                     && depth_tex.width == motion_tex.width && depth_tex.height == motion_tex.height
                     && (depth_tex.usage & MTLTextureUsageShaderRead) != 0
@@ -3555,6 +3587,7 @@ static NTSTATUS submit_mtl4_impl(struct submit_args *a) API_AVAILABLE(macos(26.0
                                 fg_snap_fov = cam_fov; fg_snap_dt = cam_dt;
                                 fg_snap_depth_rev = (uflags & 0x8ull) != 0 ? 1 : 0;
                                 fg_snap_reset = reset ? 1 : 0;
+                                fg_snap_finish = ok ? finish : 0;
                                 atomic_store_explicit(&fg_snap_valid, 1, memory_order_release);
                             }
                         }

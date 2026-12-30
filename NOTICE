@@ -13,8 +13,9 @@ ambient-smooth.h, and changes in other files. Changed from the original in Decem
 
 Added by Texasforever48 (https://github.com/Texasforever48), GPL-3.0-or-later, adapted by Silvex:
 tools/metal/bridge/native-position-tiles.h and native-batch.h, from pull request 10 of
-https://github.com/zidhuship/silvex, native-index-tiles.h from pull request 12, and the repaired checks of pull
-request 13.
+https://github.com/zidhuship/silvex, native-index-tiles.h from pull request 12, the repaired checks of pull
+request 13, and tools/metal/bridge/native-aa.h with its test and the audio switches of the engine's launcher from
+pull request 16.
 
 Added by Matheus Lopes (https://github.com/inolopesm), GPL-3.0-or-later:
 whole refreshes for frame spacing on screens of up to 75 Hz, from pull request 19.

@@ -363,6 +363,8 @@ struct LauncherTests {
 
     static func main() throws {
         precondition(Settings.validCustomKey("SVX_OVERRIDE_2"))
+        precondition(!Settings.validCustomKey("SILVEX_AUDIO_UNKNOWN"))
+        precondition(!Settings.validCustomKey("SILVEX_AUDIO_DIAG_EXTRA"))
         precondition(!Settings.validCustomKey("SVX_BAD; echo"))
         precondition(!Settings.validCustomKey("PATH"))
         let fm = FileManager.default
