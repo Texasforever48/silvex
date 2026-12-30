@@ -383,7 +383,11 @@ struct Settings: Codable {
     }
 
     static func validCustomKey(_ name: String) -> Bool {
-        name.hasPrefix("SVX_") && name.utf8.count > 4 && name.utf8.dropFirst(4).allSatisfy {
+        // The audio driver still reads these three catalogue keys under their full names.
+        if name == "SILVEX_AUDIO_CUSHION_MS" || name == "SILVEX_AUDIO_DIAG" || name == "SILVEX_AUDIO_FOLLOW_DEFAULT" {
+            return true
+        }
+        return name.hasPrefix("SVX_") && name.utf8.count > 4 && name.utf8.dropFirst(4).allSatisfy {
             (65...90).contains($0) || (48...57).contains($0) || $0 == 95
         }
     }
