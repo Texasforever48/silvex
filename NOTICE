@@ -16,6 +16,9 @@ tools/metal/bridge/native-position-tiles.h and native-batch.h, from pull request
 https://github.com/zidhuship/silvex, native-index-tiles.h from pull request 12, and the repaired checks of pull
 request 13.
 
+Added by Matheus Lopes (https://github.com/inolopesm), GPL-3.0-or-later:
+whole refreshes for frame spacing on screens of up to 75 Hz, from pull request 19.
+
 WinMac
 Copyright (C) 2026 WinMac contributors
 
