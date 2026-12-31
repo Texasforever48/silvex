@@ -378,6 +378,9 @@ static BOOL fg_project_compile(id<MTLDevice> d)
             @"    half4 rgb = mix(b, c, prevWeight);\n"
             @"    output.write(half4(rgb.rgb, actual.a), p);\n"
             @"}\n";
+        const char *contact = getenv("SVX_METALFX_FG_CONTACT");
+        if (fg_settle_mode() && contact && !strcmp(contact, "1"))
+            code = [code stringByAppendingString:@"#define SVX_FG_CONTACT 1\n"];
         if (fg_settle_mode()) code = [code stringByAppendingString:FG_SETTLE_SOURCE];
         MTLCompileOptions *opts = [MTLCompileOptions new];
         opts.mathMode = MTLMathModeSafe;
